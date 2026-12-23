@@ -1,0 +1,6 @@
+packages/widget
+pnpm-lock.yaml
+**/dist
+packages/api/openapi.json
+packages/core/drizzle
+.superpowers

@@ -1,7 +1,4 @@
-import {
-  DEFAULT_PROMPT_TEMPLATES,
-  type PromptTemplates,
-} from "@janua/core";
+import { DEFAULT_PROMPT_TEMPLATES, type PromptTemplates } from "@janua/core";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -69,7 +66,12 @@ function parseAgentConfigFile(path: string): Record<string, unknown> {
     const parsed = JSON.parse(readFileSync(path, "utf8"));
     return readObject(parsed);
   } catch (error) {
-    throw new Error(`Failed to read agent config at ${path}: ${error instanceof Error ? error.message : "invalid JSON"}`);
+    throw new Error(
+      `Failed to read agent config at ${path}: ${error instanceof Error ? error.message : "invalid JSON"}`,
+      {
+        cause: error,
+      },
+    );
   }
 }
 
@@ -79,15 +81,17 @@ function resolveProvider(value: string | undefined): LlmProviderName {
 }
 
 function defaultTriggerWords(env: NodeJS.ProcessEnv): string[] {
-  return readStringArrayFromText(env.JANUA_INTENT_TRIGGER_WORDS) ?? [
-    "talk to someone",
-    "get a quote",
-    "interested",
-    "contact me",
-    "book",
-    "appointment",
-    "pricing",
-  ];
+  return (
+    readStringArrayFromText(env.JANUA_INTENT_TRIGGER_WORDS) ?? [
+      "talk to someone",
+      "get a quote",
+      "interested",
+      "contact me",
+      "book",
+      "appointment",
+      "pricing",
+    ]
+  );
 }
 
 function readPromptTemplates(value: unknown): Partial<PromptTemplates> {
@@ -121,5 +125,5 @@ function readStringArrayFromText(value: string | undefined): string[] | undefine
 }
 
 function readObject(value: unknown): Record<string, unknown> {
-  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 }

@@ -55,7 +55,9 @@ export function buildKnowledgeContext(input: BuildKnowledgeContextInput): Knowle
 }
 
 function selectRelevantPairs(qaPairs: QAPair[], userMessage: string): QAPair[] {
-  const terms = normalize(userMessage).split(/\s+/).filter((term) => term.length > 2);
+  const terms = normalize(userMessage)
+    .split(/\s+/)
+    .filter((term) => term.length > 2);
   return [...qaPairs].sort((a, b) => {
     const scoreDiff = scorePair(b, terms) - scorePair(a, terms);
     if (scoreDiff !== 0) return scoreDiff;

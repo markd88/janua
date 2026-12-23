@@ -79,17 +79,33 @@ serve(
   },
   (info) => {
     console.log(`Janua API listening on http://localhost:${info.port}`);
-    console.log(JSON.stringify({
-      ts: new Date().toISOString(),
-      level: "info",
-      event: "agent.config",
-      source: agentConfig.sourcePath ?? "env/defaults",
-      provider: agentConfig.llm.provider,
-    }));
-    console.log(JSON.stringify({ ts: new Date().toISOString(), level: "info", event: "hardware.recommendation", ...hardwareRecommendation }));
+    console.log(
+      JSON.stringify({
+        ts: new Date().toISOString(),
+        level: "info",
+        event: "agent.config",
+        source: agentConfig.sourcePath ?? "env/defaults",
+        provider: agentConfig.llm.provider,
+      }),
+    );
+    console.log(
+      JSON.stringify({
+        ts: new Date().toISOString(),
+        level: "info",
+        event: "hardware.recommendation",
+        ...hardwareRecommendation,
+      }),
+    );
     if (ollamaRuntime && process.env.JANUA_OLLAMA_PREWARM !== "false") {
       void ollamaRuntime.prewarm().then((result) => {
-        console.log(JSON.stringify({ ts: new Date().toISOString(), level: result.ok ? "info" : "error", event: "ollama.prewarm", ...result }));
+        console.log(
+          JSON.stringify({
+            ts: new Date().toISOString(),
+            level: result.ok ? "info" : "error",
+            event: "ollama.prewarm",
+            ...result,
+          }),
+        );
       });
     }
     console.log(

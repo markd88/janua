@@ -1,12 +1,7 @@
 import type { Context, MiddlewareHandler } from "hono";
 
 export type ErrorCode =
-  | "AUTH_INVALID"
-  | "CORS_ORIGIN_DENIED"
-  | "RATE_LIMITED"
-  | "REQUEST_INVALID"
-  | "SITE_TOKEN_INVALID"
-  | "SERVER_ERROR";
+  "AUTH_INVALID" | "CORS_ORIGIN_DENIED" | "RATE_LIMITED" | "REQUEST_INVALID" | "SITE_TOKEN_INVALID" | "SERVER_ERROR";
 
 export type ApiErrorBody = {
   error: {
@@ -86,7 +81,9 @@ export function createRequestLoggingMiddleware(): MiddlewareHandler {
   };
 }
 
-export function createSecurityHeadersMiddleware(options: SecurityHeadersOptions = { enabled: true }): MiddlewareHandler {
+export function createSecurityHeadersMiddleware(
+  options: SecurityHeadersOptions = { enabled: true },
+): MiddlewareHandler {
   return async (c, next) => {
     if (options.enabled) {
       c.header("Content-Security-Policy", buildContentSecurityPolicy());
@@ -117,7 +114,10 @@ export function resolveCorsOrigin(allowedOrigins: string[]) {
   };
 }
 
-export function createRateLimitMiddleware(options: RateLimitOptions, resolveKey?: RateLimitKeyResolver): MiddlewareHandler {
+export function createRateLimitMiddleware(
+  options: RateLimitOptions,
+  resolveKey?: RateLimitKeyResolver,
+): MiddlewareHandler {
   const buckets = new Map<string, RateLimitBucket>();
 
   return async (c, next) => {

@@ -27,12 +27,7 @@ import {
   Typography,
   createTheme,
 } from "@mui/material";
-import type {
-  BusinessInfo,
-  ConversationMessage,
-  LeadRecord,
-  QAPair,
-} from "@janua/core";
+import type { BusinessInfo, ConversationMessage, LeadRecord, QAPair } from "@janua/core";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Link, Navigate, NavLink, Route, Routes } from "react-router-dom";
 
@@ -157,8 +152,7 @@ const adminTheme = createTheme({
     divider: "rgba(29, 29, 31, 0.1)",
   },
   typography: {
-    fontFamily:
-      'Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+    fontFamily: 'Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
   },
   shape: {
     borderRadius: 14,
@@ -235,8 +229,12 @@ function App() {
     try {
       const [settingsBody, knowledge, leadBody] = await Promise.all([
         api.get<{ settings: AdminSettingsPayload }>("/api/admin/settings"),
-        api.get<{ qaPairs: QAPair[]; pagination: PaginationState }>(adminListPath("/api/admin/knowledge", knowledgePagination)),
-        api.get<{ leads: LeadRecord[]; pagination: PaginationState }>(adminListPath("/api/admin/leads", leadPagination)),
+        api.get<{ qaPairs: QAPair[]; pagination: PaginationState }>(
+          adminListPath("/api/admin/knowledge", knowledgePagination),
+        ),
+        api.get<{ leads: LeadRecord[]; pagination: PaginationState }>(
+          adminListPath("/api/admin/leads", leadPagination),
+        ),
       ]);
       setBusinessInfo(settingsBody.settings.businessInfo);
       setQaPairs(knowledge.qaPairs);
@@ -344,16 +342,19 @@ function App() {
     await loadTranscript(conversationId);
   }
 
-  const saveBusinessInfo = useCallback(async (next: BusinessInfo): Promise<void> => {
-    try {
-      await api.put("/api/admin/business-info", next);
-      setBusinessInfo(next);
-      setToast("Business info saved");
-    } catch (error) {
-      if (handleAuthError(error)) return;
-      setStatus({ message: errorMessage(error), isError: true });
-    }
-  }, [api, handleAuthError]);
+  const saveBusinessInfo = useCallback(
+    async (next: BusinessInfo): Promise<void> => {
+      try {
+        await api.put("/api/admin/business-info", next);
+        setBusinessInfo(next);
+        setToast("Business info saved");
+      } catch (error) {
+        if (handleAuthError(error)) return;
+        setStatus({ message: errorMessage(error), isError: true });
+      }
+    },
+    [api, handleAuthError],
+  );
 
   async function createKnowledge(input: KnowledgeInput): Promise<void> {
     try {
@@ -436,14 +437,25 @@ function App() {
             },
           }}
         >
-          <Box sx={{ display: "flex", alignItems: "center", justifyContent: isCollapsed ? "center" : "space-between", gap: 1.5 }}>
+          <Box
+            sx={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: isCollapsed ? "center" : "space-between",
+              gap: 1.5,
+            }}
+          >
             <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, minWidth: 0 }}>
               <Box className="brand__mark" component="span">
                 J
               </Box>
               {!isCollapsed ? (
                 <Box sx={{ minWidth: 0 }}>
-                  <Typography variant="h5" component="h1" sx={{ fontWeight: 760, letterSpacing: "-0.03em", lineHeight: 1 }}>
+                  <Typography
+                    variant="h5"
+                    component="h1"
+                    sx={{ fontWeight: 760, letterSpacing: "-0.03em", lineHeight: 1 }}
+                  >
                     Janua
                   </Typography>
                 </Box>
@@ -560,9 +572,7 @@ function App() {
           </Box>
         </Box>
       </Box>
-      {transcript ? (
-        <ConversationModal transcript={transcript} onClose={() => setTranscript(null)} />
-      ) : null}
+      {transcript ? <ConversationModal transcript={transcript} onClose={() => setTranscript(null)} /> : null}
       {toast ? <div className="toast">{toast}</div> : null}
     </>
   );
@@ -590,7 +600,8 @@ function AdminLogin({
           Enter your Admin password. The default is <code>admin-key</code>.
         </p>
         <p>
-          For production, set a stronger password in <code>config/agent-config.json</code> under <code>admin.password</code>.
+          For production, set a stronger password in <code>config/agent-config.json</code> under{" "}
+          <code>admin.password</code>.
         </p>
         {status ? <div className={`status ${status.isError ? "status--error" : ""}`}>{status.message}</div> : null}
         <label>
@@ -894,7 +905,11 @@ function BusinessInfoForm({
     <section className="card">
       <h4>Business basics</h4>
       <form className="stack" onSubmit={submit}>
-        <TextField label="Business name" value={draft.business_name} onChange={(value) => update("business_name", value)} />
+        <TextField
+          label="Business name"
+          value={draft.business_name}
+          onChange={(value) => update("business_name", value)}
+        />
         <TextField label="Phone" value={draft.phone} onChange={(value) => update("phone", value)} />
         <TextField label="Email" value={draft.email} onChange={(value) => update("email", value)} />
         <TextField label="Address" value={draft.address} onChange={(value) => update("address", value)} />
@@ -1005,16 +1020,22 @@ function KnowledgeList({
                           <form className="stack" onSubmit={(event) => submitEdit(pair.id, event)}>
                             <input
                               value={editDraft.question}
-                              onChange={(event) => setEditDraft((draft) => ({ ...draft, question: event.currentTarget.value }))}
+                              onChange={(event) =>
+                                setEditDraft((draft) => ({ ...draft, question: event.currentTarget.value }))
+                              }
                               required
                             />
                             <textarea
                               value={editDraft.answer}
-                              onChange={(event) => setEditDraft((draft) => ({ ...draft, answer: event.currentTarget.value }))}
+                              onChange={(event) =>
+                                setEditDraft((draft) => ({ ...draft, answer: event.currentTarget.value }))
+                              }
                               required
                             />
                             <div className="actions">
-                              <Button variant="contained" type="submit">Save</Button>
+                              <Button variant="contained" type="submit">
+                                Save
+                              </Button>
                               <Button variant="outlined" type="button" onClick={() => setEditingId(null)}>
                                 Cancel
                               </Button>
@@ -1041,7 +1062,13 @@ function KnowledgeList({
                             <Button variant="outlined" size="small" type="button" onClick={() => startEdit(pair)}>
                               Edit
                             </Button>
-                            <Button color="error" variant="outlined" size="small" type="button" onClick={() => void onDelete(pair.id)}>
+                            <Button
+                              color="error"
+                              variant="outlined"
+                              size="small"
+                              type="button"
+                              onClick={() => void onDelete(pair.id)}
+                            >
                               Delete
                             </Button>
                           </Box>
@@ -1159,7 +1186,11 @@ function SiteInstallPage({ settings }: { settings: SiteSettings }) {
             <li>Open your website and test the chat widget.</li>
           </ol>
           <pre>
-            {hasEmbedCode ? <HighlightedHtmlCode code={settings.embedCode} /> : <code>Loading widget install code...</code>}
+            {hasEmbedCode ? (
+              <HighlightedHtmlCode code={settings.embedCode} />
+            ) : (
+              <code>Loading widget install code...</code>
+            )}
           </pre>
           <button type="button" onClick={() => void copyEmbedCode()} disabled={!hasEmbedCode}>
             Copy install code
@@ -1264,7 +1295,10 @@ function ConversationModal({
             <p>No conversation messages yet.</p>
           ) : null}
           {transcript.messages.map((message, index) => (
-            <div className={`transcript__message transcript__message--${message.role}`} key={`${message.createdAt}-${index}`}>
+            <div
+              className={`transcript__message transcript__message--${message.role}`}
+              key={`${message.createdAt}-${index}`}
+            >
               <strong>{message.role}</strong>
               <p>{message.content}</p>
               <small>{formatDate(message.createdAt)}</small>
@@ -1276,15 +1310,7 @@ function ConversationModal({
   );
 }
 
-function TextField({
-  label,
-  value,
-  onChange,
-}: {
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-}) {
+function TextField({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
   return (
     <label>
       {label}
@@ -1340,56 +1366,6 @@ function TextAreaField({
         onChange={(event) => onChange(event.currentTarget.value)}
       />
     </label>
-  );
-}
-
-function ReadonlyField({ label, value }: { label: string; value: string }) {
-  return (
-    <label>
-      {label}
-      <input value={value} disabled />
-    </label>
-  );
-}
-
-function PaginationControls({
-  pagination,
-  onPageChange,
-}: {
-  pagination: PaginationState;
-  onPageChange: (page: number) => void;
-}) {
-  const totalPages = Math.max(1, Math.ceil(pagination.total / pagination.limit));
-  const start = pagination.total === 0 ? 0 : (pagination.page - 1) * pagination.limit + 1;
-  const end = Math.min(pagination.total, pagination.page * pagination.limit);
-
-  return (
-    <div className="pagination">
-      <span>
-        {start}-{end} of {pagination.total}
-      </span>
-      <div className="actions">
-        <button
-          className="button-secondary"
-          type="button"
-          disabled={pagination.page <= 1}
-          onClick={() => onPageChange(pagination.page - 1)}
-        >
-          Previous
-        </button>
-        <span>
-          Page {pagination.page} / {totalPages}
-        </span>
-        <button
-          className="button-secondary"
-          type="button"
-          disabled={pagination.page >= totalPages}
-          onClick={() => onPageChange(pagination.page + 1)}
-        >
-          Next
-        </button>
-      </div>
-    </div>
   );
 }
 

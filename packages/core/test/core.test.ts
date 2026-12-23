@@ -66,9 +66,9 @@ describe("ConversationStore", () => {
 
       const second = await SqliteStore.create({ filename });
 
-      expect(second.loadRecentMessages({ conversationId: "conv_sqlite", visitorId: "visitor_sqlite", limit: 50 })).toHaveLength(
-        1,
-      );
+      expect(
+        second.loadRecentMessages({ conversationId: "conv_sqlite", visitorId: "visitor_sqlite", limit: 50 }),
+      ).toHaveLength(1);
       expect(second.listQAPairs().some((pair) => pair.id === "qa_sqlite")).toBe(true);
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -100,16 +100,19 @@ describe("ConversationStore", () => {
     try {
       const first = await SqliteStore.create({ filename });
       first.setSetting("site_name", "Janua Demo");
-      first.setSetting("business_info", JSON.stringify({
-        business_name: "Janua Demo Business",
-        phone: "+1-555-0100",
-        email: "hello@example.com",
-        address: "123 Demo Street",
-        store_hours: "Mon-Fri 9am-5pm",
-        services: ["consultation", "quotes", "support"],
-        service_area: "Local area",
-        custom_fields: {},
-      }));
+      first.setSetting(
+        "business_info",
+        JSON.stringify({
+          business_name: "Janua Demo Business",
+          phone: "+1-555-0100",
+          email: "hello@example.com",
+          address: "123 Demo Street",
+          store_hours: "Mon-Fri 9am-5pm",
+          services: ["consultation", "quotes", "support"],
+          service_area: "Local area",
+          custom_fields: {},
+        }),
+      );
       first.upsertQAPair({
         id: "qa_demo_1",
         question: "What services do you offer?",
@@ -392,6 +395,7 @@ describe("OpenAIProvider", () => {
     const provider = new OpenAIProvider({ apiKey: "bad-key", model: "gpt-test" });
 
     await expect(async () => {
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
       for await (const _chunk of provider.chat([{ role: "user", content: "hello" }])) {
         // Consume the stream to trigger provider errors.
       }

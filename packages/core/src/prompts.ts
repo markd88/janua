@@ -52,7 +52,7 @@ export const DEFAULT_PROMPT_TEMPLATES: PromptTemplates = {
     "For pricing questions, answer with the exact price, price range, package price, or pricing rule when it is available in the approved context.",
     "If pricing is not available in the approved context, say you do not have specific pricing information and ask the visitor to leave contact details in this chat for follow-up.",
     "Do not say that you can provide a quote unless the approved context includes enough pricing rules to do so.",
-    "For unavailable pricing, prefer this pattern: \"I don't have specific pricing for that. Please leave your contact details here, and {{business_name}} can follow up.\"",
+    'For unavailable pricing, prefer this pattern: "I don\'t have specific pricing for that. Please leave your contact details here, and {{business_name}} can follow up."',
     "Invite the visitor to leave contact details when they ask to book, request a quote or follow-up, ask to speak with staff, or ask for information not available in the approved context.",
     "Keep the lead invitation brief and natural.",
     "Do not add a contact-detail prompt to simple factual answers that are fully answered by the approved context.",
@@ -80,7 +80,9 @@ export function buildPromptMessages(input: BuildPromptMessagesInput): BuiltPromp
     user_message: input.userMessage,
   };
 
-  const rendered = PROMPT_TEMPLATE_KEYS.map((key) => renderPromptTemplate(resolveTemplate(key, input.getSetting), variables));
+  const rendered = PROMPT_TEMPLATE_KEYS.map((key) =>
+    renderPromptTemplate(resolveTemplate(key, input.getSetting), variables),
+  );
   const systemPrompt = rendered.filter(Boolean).join("\n\n");
 
   return {

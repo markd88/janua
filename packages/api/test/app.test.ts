@@ -215,7 +215,8 @@ describe("Janua API", () => {
 
   it("returns and stores an AI-generated redirect for unrelated messages regardless of confidence", async () => {
     const store = new InMemoryStore();
-    const redirectMessage = "I'm here to help with questions about Janua Spa. Please ask about our services or bookings.";
+    const redirectMessage =
+      "I'm here to help with questions about Janua Spa. Please ask about our services or bookings.";
     const llm = new QueuedLLMProvider([
       JSON.stringify({
         related: false,
@@ -275,7 +276,12 @@ describe("Janua API", () => {
 
   it("streams a lead event when AI judges that follow-up is useful", async () => {
     const llm = new QueuedLLMProvider([
-      JSON.stringify({ related: true, confidence: 0.93, reason: "The visitor asks about massage booking.", redirectMessage: null }),
+      JSON.stringify({
+        related: true,
+        confidence: 0.93,
+        reason: "The visitor asks about massage booking.",
+        redirectMessage: null,
+      }),
       "We offer relaxing facials and massages.",
       JSON.stringify({ shouldCapture: true, reason: "The visitor is asking about booking." }),
     ]);
@@ -304,7 +310,12 @@ describe("Janua API", () => {
 
   it("uses trigger words before asking AI to judge lead intent", async () => {
     const llm = new QueuedLLMProvider([
-      JSON.stringify({ related: true, confidence: 0.93, reason: "The visitor asks about pricing.", redirectMessage: null }),
+      JSON.stringify({
+        related: true,
+        confidence: 0.93,
+        reason: "The visitor asks about pricing.",
+        redirectMessage: null,
+      }),
       "ok",
     ]);
     const app = createApp({ llm });
@@ -1000,7 +1011,9 @@ describe("Janua API", () => {
   });
 
   it("does not trust spoofed proxy headers unless explicitly configured", async () => {
-    const app = createApp({ rateLimit: { enabled: true, windowMs: 60_000, max: 1, trustProxy: false, maxBuckets: 10 } });
+    const app = createApp({
+      rateLimit: { enabled: true, windowMs: 60_000, max: 1, trustProxy: false, maxBuckets: 10 },
+    });
 
     const first = await app.request("/api/widget-config?siteToken=dev-site-token", {
       headers: { "x-forwarded-for": "203.0.113.20" },
@@ -1108,7 +1121,9 @@ describe("Janua API", () => {
       expect(result.siteToken).toBe("dev-site-token");
       expect(store.getSetting("site_token")).toBe(result.siteToken);
       expect(logSpy).toHaveBeenCalledWith("Demo chat: https://janua.example/demo");
-      expect(logSpy).toHaveBeenCalledWith(expect.stringContaining("Embed snippet: <script src=\"https://janua.example/api/widget.js\""));
+      expect(logSpy).toHaveBeenCalledWith(
+        expect.stringContaining('Embed snippet: <script src="https://janua.example/api/widget.js"'),
+      );
       expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("production is using the default dev-site-token"));
     } finally {
       logSpy.mockRestore();

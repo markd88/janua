@@ -27,7 +27,8 @@ export async function classifyBusinessIntent(input: BusinessIntentInput): Promis
     return {
       related: true,
       confidence: 0,
-      reason: error instanceof Error ? `Intent classification failed: ${error.message}` : "Intent classification failed",
+      reason:
+        error instanceof Error ? `Intent classification failed: ${error.message}` : "Intent classification failed",
       redirectMessage: null,
       failed: true,
     };
@@ -41,7 +42,7 @@ export function buildBusinessIntentMessages(input: Omit<BusinessIntentInput, "ll
       content: [
         "You classify whether a visitor message is related to the configured business.",
         "Return only JSON in this exact shape:",
-        "{\"related\": boolean, \"confidence\": number, \"reason\": string, \"redirectMessage\": string | null}",
+        '{"related": boolean, "confidence": number, "reason": string, "redirectMessage": string | null}',
         "",
         "Rules:",
         "- related=true if the message asks about this business, its services, products, policies, pricing, booking, availability, location, hours, staff, contact details, or follow-up.",
@@ -82,12 +83,16 @@ export function parseBusinessIntentResponse(content: string, businessInfo: Busin
     };
     const related = parseRelated(parsed.related);
     const confidence = parseConfidence(parsed.confidence);
-    const reason = typeof parsed.reason === "string" && parsed.reason.trim()
-      ? parsed.reason.trim().slice(0, 500)
-      : "Intent classification returned no reason";
-    const redirectMessage = typeof parsed.redirectMessage === "string" && parsed.redirectMessage.trim()
-      ? parsed.redirectMessage.trim().slice(0, 1_000)
-      : related ? null : fallbackRedirectMessage(businessInfo);
+    const reason =
+      typeof parsed.reason === "string" && parsed.reason.trim()
+        ? parsed.reason.trim().slice(0, 500)
+        : "Intent classification returned no reason";
+    const redirectMessage =
+      typeof parsed.redirectMessage === "string" && parsed.redirectMessage.trim()
+        ? parsed.redirectMessage.trim().slice(0, 1_000)
+        : related
+          ? null
+          : fallbackRedirectMessage(businessInfo);
 
     return {
       related,

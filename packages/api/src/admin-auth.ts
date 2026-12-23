@@ -46,7 +46,11 @@ export function ensureAdminAccount(store: JanuaStore, options: EnsureAdminAccoun
   return { username, source: "default" };
 }
 
-export function createAdminSession(store: JanuaStore, username: string, now = new Date()): { session: AdminSession; token: string } {
+export function createAdminSession(
+  store: JanuaStore,
+  username: string,
+  now = new Date(),
+): { session: AdminSession; token: string } {
   const token = randomBytes(32).toString("base64url");
   const session: AdminSession = {
     id: randomUUID(),

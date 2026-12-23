@@ -102,7 +102,10 @@ export class OllamaRuntime {
       tokensPerSecond: Number(tokensPerSecond.toFixed(2)),
       durationMs,
       outputTokens,
-      warning: tokensPerSecond < 8 ? "This model may feel slow on your hardware. Consider OpenAI or a smaller Ollama model." : undefined,
+      warning:
+        tokensPerSecond < 8
+          ? "This model may feel slow on your hardware. Consider OpenAI or a smaller Ollama model."
+          : undefined,
     };
   }
 

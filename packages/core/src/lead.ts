@@ -1,4 +1,12 @@
-import type { BusinessInfo, ConversationMessage, LeadCaptureResult, LeadFormInput, LeadRecord, LLMProvider, Message } from "./types.js";
+import type {
+  BusinessInfo,
+  ConversationMessage,
+  LeadCaptureResult,
+  LeadFormInput,
+  LeadRecord,
+  LLMProvider,
+  Message,
+} from "./types.js";
 import type { JanuaStore } from "./store.js";
 
 export interface LeadCaptureFlowOptions {
@@ -105,7 +113,7 @@ function buildLeadJudgeMessages(input: LeadCaptureDecisionInput): Message[] {
       role: "system",
       content:
         "You decide whether a website visitor should be asked for contact details. " +
-        "Return only JSON in this exact shape: {\"shouldCapture\": boolean, \"reason\": string}. " +
+        'Return only JSON in this exact shape: {"shouldCapture": boolean, "reason": string}. ' +
         "Return true when the visitor shows intent to book, buy, get pricing, request a quote, schedule an appointment, talk to staff, or receive follow-up. " +
         "Return false for general questions, casual greetings, or browsing.",
     },

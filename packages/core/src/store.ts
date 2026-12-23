@@ -25,16 +25,8 @@ export interface JanuaStore {
   setPublicWidgetConfig(config: PublicWidgetConfig): void;
   assertSiteToken(siteToken: string | undefined): void;
   ensureConversation(input: { conversationId: string; visitorId: string }): ConversationRecord;
-  appendMessage(input: {
-    conversationId: string;
-    visitorId: string;
-    message: ConversationMessage;
-  }): void;
-  loadRecentMessages(input: {
-    conversationId: string;
-    visitorId: string;
-    limit: number;
-  }): ConversationMessage[];
+  appendMessage(input: { conversationId: string; visitorId: string; message: ConversationMessage }): void;
+  loadRecentMessages(input: { conversationId: string; visitorId: string; limit: number }): ConversationMessage[];
   loadConversationMessages(conversationId: string): ConversationMessage[];
   getConversation(conversationId: string): ConversationRecord | undefined;
   cleanupExpiredConversations(now: Date): { conversationsDeleted: number; messagesDeleted: number };
@@ -202,20 +194,12 @@ export class InMemoryStore implements JanuaStore {
     return conversation;
   }
 
-  appendMessage(input: {
-    conversationId: string;
-    visitorId: string;
-    message: ConversationMessage;
-  }): void {
+  appendMessage(input: { conversationId: string; visitorId: string; message: ConversationMessage }): void {
     this.ensureConversation({ conversationId: input.conversationId, visitorId: input.visitorId });
     this.messages.get(input.conversationId)?.push(input.message);
   }
 
-  loadRecentMessages(input: {
-    conversationId: string;
-    visitorId: string;
-    limit: number;
-  }): ConversationMessage[] {
+  loadRecentMessages(input: { conversationId: string; visitorId: string; limit: number }): ConversationMessage[] {
     this.ensureConversation({ conversationId: input.conversationId, visitorId: input.visitorId });
     const all = this.messages.get(input.conversationId) ?? [];
     return all.slice(-input.limit);
@@ -250,7 +234,13 @@ export class InMemoryStore implements JanuaStore {
       ? [...this.leads.values()].find((lead) => lead.email === input.email && Date.parse(lead.createdAt) >= since)
       : undefined;
     if (existing) {
-      const updated = { ...existing, ...input, id: existing.id, status: existing.status, createdAt: existing.createdAt };
+      const updated = {
+        ...existing,
+        ...input,
+        id: existing.id,
+        status: existing.status,
+        createdAt: existing.createdAt,
+      };
       this.leads.set(existing.id, updated);
       return { id: existing.id, isUpdate: true };
     }

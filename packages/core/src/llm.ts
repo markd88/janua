@@ -92,21 +92,24 @@ export class OpenAIProvider implements LLMProvider {
   constructor(private readonly options: OpenAIProviderOptions) {}
 
   async *chat(messages: Message[]): AsyncIterable<ChatChunk> {
-    const response = await fetch(`${(this.options.baseUrl ?? "https://api.openai.com/v1").replace(/\/$/, "")}/chat/completions`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${this.options.apiKey}`,
-        "Content-Type": "application/json",
+    const response = await fetch(
+      `${(this.options.baseUrl ?? "https://api.openai.com/v1").replace(/\/$/, "")}/chat/completions`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${this.options.apiKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          model: this.options.model,
+          stream: true,
+          messages: messages.map((message) => ({
+            role: message.role,
+            content: message.content,
+          })),
+        }),
       },
-      body: JSON.stringify({
-        model: this.options.model,
-        stream: true,
-        messages: messages.map((message) => ({
-          role: message.role,
-          content: message.content,
-        })),
-      }),
-    });
+    );
 
     if (!response.ok) {
       throw new Error(`OpenAI request failed: ${response.status}${await responseErrorSuffix(response)}`);

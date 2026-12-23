@@ -16,7 +16,6 @@ import {
   type LeadFormConfig,
   type LeadRecord,
   type LLMProvider,
-  type QAPair,
 } from "@janua/core";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
@@ -77,7 +76,13 @@ export function createApp(deps: AppDependencies = {}) {
   const llm = deps.llm ?? new FakeLLMProvider();
   const adminKey = deps.adminKey ?? DEFAULT_ADMIN_KEY;
   const allowedOrigins = parseAllowedOrigins(deps.allowedOrigins?.join(","));
-  const rateLimit = deps.rateLimit ?? { enabled: true, windowMs: 60_000, max: 60, trustProxy: false, maxBuckets: 10_000 };
+  const rateLimit = deps.rateLimit ?? {
+    enabled: true,
+    windowMs: 60_000,
+    max: 60,
+    trustProxy: false,
+    maxBuckets: 10_000,
+  };
   const chatRateLimit = deps.chatRateLimit ?? { ...rateLimit, max: Math.min(rateLimit.max, 10) };
   const adminRateLimit = deps.adminRateLimit ?? { ...rateLimit, max: 120 };
   const agentConfig = deps.agentConfig ?? defaultAgentConfig();
@@ -107,7 +112,10 @@ export function createApp(deps: AppDependencies = {}) {
 
   app.use("/api/widget-config", createRateLimitMiddleware(rateLimit));
   app.use("/api/conversation/restore", createRateLimitMiddleware(rateLimit));
-  app.use("/api/chat", createRateLimitMiddleware(chatRateLimit, createChatRateLimitKeyResolver(chatRateLimit.trustProxy)));
+  app.use(
+    "/api/chat",
+    createRateLimitMiddleware(chatRateLimit, createChatRateLimitKeyResolver(chatRateLimit.trustProxy)),
+  );
   app.use("/api/lead", createRateLimitMiddleware(rateLimit));
 
   app.get("/health", (c) => c.json({ ok: true }));
@@ -279,7 +287,9 @@ export function createApp(deps: AppDependencies = {}) {
     );
 
     if (shouldRejectOffTopic) {
-      const content = intent.redirectMessage ?? "I'm here to help with questions about this business. Could you ask something related to the business?";
+      const content =
+        intent.redirectMessage ??
+        "I'm here to help with questions about this business. Could you ask something related to the business?";
       trace.warn("intent.off_topic_rejected", {
         confidence: intent.confidence,
         reason: intent.reason,
@@ -406,11 +416,14 @@ export function createApp(deps: AppDependencies = {}) {
             assistantMessage: content,
           },
         );
-        trace.event("answer.assessment", assessAnswer({
-          answer: content,
-          grounding,
-          questionSignals,
-        }));
+        trace.event(
+          "answer.assessment",
+          assessAnswer({
+            answer: content,
+            grounding,
+            questionSignals,
+          }),
+        );
 
         store.appendMessage({
           conversationId: body.conversationId,
@@ -645,8 +658,26 @@ function selectedModelName(agentConfig: AgentRuntimeConfig): string {
 
 function detectQuestionSignals(message: string) {
   const normalized = message.toLowerCase();
-  const pricing = includesAny(normalized, ["price", "pricing", "quote", "cost", "fee", "多少钱", "价格", "报价", "费用"]);
-  const deployment = includesAny(normalized, ["deploy", "deployment", "self-host", "private", "私有化", "部署", "本地"]);
+  const pricing = includesAny(normalized, [
+    "price",
+    "pricing",
+    "quote",
+    "cost",
+    "fee",
+    "多少钱",
+    "价格",
+    "报价",
+    "费用",
+  ]);
+  const deployment = includesAny(normalized, [
+    "deploy",
+    "deployment",
+    "self-host",
+    "private",
+    "私有化",
+    "部署",
+    "本地",
+  ]);
   const contact = includesAny(normalized, ["phone", "email", "contact", "address", "电话", "邮箱", "联系", "地址"]);
   const booking = includesAny(normalized, ["book", "appointment", "schedule", "预约", "预订"]);
   return {
@@ -671,15 +702,15 @@ function businessInfoFields(businessInfo: BusinessInfo): string[] {
     ["store_hours", businessInfo.store_hours],
     ["services", businessInfo.services],
     ...Object.entries(businessInfo.custom_fields),
-  ].flatMap(([field, value]) => value.trim().length > 0 ? [field] : []);
+  ].flatMap(([field, value]) => (value.trim().length > 0 ? [field] : []));
 }
 
 function summarizeSources(sources: KnowledgeSource[]) {
   return {
     businessInfoCount: sources.filter((source) => source.type === "business_info").length,
     qaCount: sources.filter((source) => source.type === "qa").length,
-    fields: sources.flatMap((source) => source.type === "business_info" && source.field ? [source.field] : []),
-    qaIds: sources.flatMap((source) => source.type === "qa" && source.id ? [source.id] : []),
+    fields: sources.flatMap((source) => (source.type === "business_info" && source.field ? [source.field] : [])),
+    qaIds: sources.flatMap((source) => (source.type === "qa" && source.id ? [source.id] : [])),
   };
 }
 
@@ -762,7 +793,11 @@ function isSameOriginAdminRequest(c: Context): boolean {
   }
 }
 
-function authenticateAdminRequest(c: Context, store: JanuaStore, adminKey: string): { authenticated: boolean; username?: string } {
+function authenticateAdminRequest(
+  c: Context,
+  store: JanuaStore,
+  adminKey: string,
+): { authenticated: boolean; username?: string } {
   const token = readCookie(c, ADMIN_SESSION_COOKIE);
   if (token) {
     const tokenHash = hashSessionToken(token);
@@ -856,7 +891,9 @@ function createChatRateLimitKeyResolver(trustProxy: boolean) {
   };
 }
 
-function isRateLimitChatBody(value: unknown): value is { siteToken: string; visitorId: string; conversationId: string } {
+function isRateLimitChatBody(
+  value: unknown,
+): value is { siteToken: string; visitorId: string; conversationId: string } {
   if (!value || typeof value !== "object") return false;
   const candidate = value as Record<string, unknown>;
   return (
@@ -906,7 +943,10 @@ function parsePagination(c: Context): PaginationInput {
   };
 }
 
-function paginate<T>(items: T[], input: PaginationInput): { items: T[]; pagination: PaginationInput & { total: number } } {
+function paginate<T>(
+  items: T[],
+  input: PaginationInput,
+): { items: T[]; pagination: PaginationInput & { total: number } } {
   const start = (input.page - 1) * input.limit;
   return {
     items: items.slice(start, start + input.limit),
@@ -932,10 +972,7 @@ function validateLeadFormInput(
   return undefined;
 }
 
-function appendLeadSubmissionMessages(
-  store: JanuaStore,
-  input: { conversationId: string; visitorId: string },
-): void {
+function appendLeadSubmissionMessages(store: JanuaStore, input: { conversationId: string; visitorId: string }): void {
   const submittedAt = new Date().toISOString();
   store.appendMessage({
     conversationId: input.conversationId,
@@ -980,8 +1017,7 @@ function errorResponse(
 }
 
 function readAsset(packageName: "admin" | "widget", fileName: string): string {
-  const overrideDir =
-    packageName === "admin" ? process.env.JANUA_ADMIN_DIST_DIR : process.env.JANUA_WIDGET_DIST_DIR;
+  const overrideDir = packageName === "admin" ? process.env.JANUA_ADMIN_DIST_DIR : process.env.JANUA_WIDGET_DIST_DIR;
   const candidates = [
     overrideDir ? join(overrideDir, fileName) : "",
     join(process.cwd(), `../${packageName}/dist`, fileName),
@@ -1028,9 +1064,5 @@ function demoHtml(siteToken: string): string {
 }
 
 function escapeHtmlAttribute(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/"/g, "&quot;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
+  return value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }

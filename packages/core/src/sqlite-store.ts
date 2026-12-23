@@ -49,7 +49,11 @@ export class SqliteStore implements JanuaStore {
   }
 
   getSetting(key: string): string | undefined {
-    const row = this.orm.select({ value: schema.settings.value }).from(schema.settings).where(eq(schema.settings.key, key)).get();
+    const row = this.orm
+      .select({ value: schema.settings.value })
+      .from(schema.settings)
+      .where(eq(schema.settings.key, key))
+      .get();
     return row?.value;
   }
 
@@ -171,11 +175,7 @@ export class SqliteStore implements JanuaStore {
     return conversation;
   }
 
-  appendMessage(input: {
-    conversationId: string;
-    visitorId: string;
-    message: ConversationMessage;
-  }): void {
+  appendMessage(input: { conversationId: string; visitorId: string; message: ConversationMessage }): void {
     this.ensureConversation({ conversationId: input.conversationId, visitorId: input.visitorId });
     this.orm
       .insert(schema.messages)
@@ -190,11 +190,7 @@ export class SqliteStore implements JanuaStore {
       .run();
   }
 
-  loadRecentMessages(input: {
-    conversationId: string;
-    visitorId: string;
-    limit: number;
-  }): ConversationMessage[] {
+  loadRecentMessages(input: { conversationId: string; visitorId: string; limit: number }): ConversationMessage[] {
     this.ensureConversation({ conversationId: input.conversationId, visitorId: input.visitorId });
     const rows = this.orm
       .select({
@@ -227,11 +223,7 @@ export class SqliteStore implements JanuaStore {
   }
 
   getConversation(conversationId: string): ConversationRecord | undefined {
-    const row = this.orm
-      .select()
-      .from(schema.conversations)
-      .where(eq(schema.conversations.id, conversationId))
-      .get();
+    const row = this.orm.select().from(schema.conversations).where(eq(schema.conversations.id, conversationId)).get();
     if (!row) return undefined;
     return {
       id: row.id,
@@ -380,7 +372,8 @@ export class SqliteStore implements JanuaStore {
   }
 
   cleanupExpiredAdminSessions(now: Date): number {
-    return this.orm.delete(schema.adminSessions).where(lt(schema.adminSessions.expiresAt, now.toISOString())).run().changes;
+    return this.orm.delete(schema.adminSessions).where(lt(schema.adminSessions.expiresAt, now.toISOString())).run()
+      .changes;
   }
 
   private initialize(options: { seedDefaultSiteToken: boolean; migrationsFolder?: string }): void {

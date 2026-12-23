@@ -36,7 +36,10 @@ export async function deliverLeadWebhook(
   }
 }
 
-export function assertSafeWebhookUrl(url: string, options: Pick<DeliverLeadWebhookOptions, "allowPrivateNetwork"> = {}): void {
+export function assertSafeWebhookUrl(
+  url: string,
+  options: Pick<DeliverLeadWebhookOptions, "allowPrivateNetwork"> = {},
+): void {
   const parsed = new URL(url);
   if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
     throw new Error("Lead webhook URL must use http or https");
@@ -98,9 +101,9 @@ function isPrivateIpAddress(address: { family: 4 | 6; value: string }): boolean 
     first === 10 ||
     first === 127 ||
     first === 0 ||
-    first === 169 && second === 254 ||
-    first === 172 && second >= 16 && second <= 31 ||
-    first === 192 && second === 168 ||
+    (first === 169 && second === 254) ||
+    (first === 172 && second >= 16 && second <= 31) ||
+    (first === 192 && second === 168) ||
     first >= 224
   );
 }

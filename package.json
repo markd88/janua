@@ -10,12 +10,18 @@
     "build": "pnpm -r build",
     "dev": "concurrently -n core,api,widget,admin -c yellow,blue,magenta,cyan \"pnpm --filter @janua/core dev\" \"pnpm --filter @janua/api dev\" \"pnpm --filter @janua/widget dev\" \"pnpm --filter @janua/admin dev\"",
     "db:migrate": "pnpm --filter @janua/core db:migrate",
+    "lint": "eslint . && prettier --check .",
+    "format": "prettier --write .",
     "test": "pnpm -r test",
     "check": "pnpm build && pnpm -r --if-present typecheck && pnpm test"
   },
   "devDependencies": {
+    "@eslint/js": "10.0.1",
     "concurrently": "^10.1.0",
+    "eslint": "10.17.0",
+    "prettier": "3.10.3",
     "typescript": "^7.1.2",
+    "typescript-eslint": "8.77.0",
     "vitest": "^5.1.2"
   }
 }

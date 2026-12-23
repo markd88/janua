@@ -57,9 +57,7 @@ async function checkOllama(baseUrl: string): Promise<boolean> {
   }
 }
 
-function logStartupInstructions(
-  options: FirstRunOptions & { siteToken: string; ollamaReachable?: boolean },
-): void {
+function logStartupInstructions(options: FirstRunOptions & { siteToken: string; ollamaReachable?: boolean }): void {
   const adminUrl = `${options.publicBaseUrl}/admin`;
   const demoUrl = `${options.publicBaseUrl}/demo`;
   const embedCode = `<script src="${options.publicBaseUrl}/api/widget.js" data-token="${options.siteToken}" defer></script>`;
