@@ -10,9 +10,6 @@
     "declaration": true,
     "declarationMap": true,
     "sourceMap": true,
-    "forceConsistentCasingInFileNames": true,
-    "paths": {
-      "@janua/api/admin-contract": ["./packages/api/src/admin-contract.ts"]
-    }
+    "forceConsistentCasingInFileNames": true
   }
 }

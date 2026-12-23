@@ -2,8 +2,7 @@
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "noEmit": true,
-    "tsBuildInfoFile": "node_modules/.cache/typecheck.tsbuildinfo",
-    "rootDir": "../.."
+    "tsBuildInfoFile": "node_modules/.cache/typecheck.tsbuildinfo"
   },
   "include": [
     "src/**/*.ts",
@@ -12,9 +11,6 @@
     "test/**/*.tsx",
     "openapi-ts.config.ts",
     "vite.config.ts",
-    "vitest.config.ts",
-    "../api/src/admin-contract.ts",
-    "../api/src/**/*-types.ts"
-  ],
-  "exclude": ["../api/src/common/config/**"]
+    "vitest.config.ts"
+  ]
 }

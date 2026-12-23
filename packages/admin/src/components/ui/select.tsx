@@ -7,11 +7,10 @@ export const Select = SelectPrimitive.Root;
 export const SelectValue = SelectPrimitive.Value;
 
 export function SelectTrigger({ className, children, ...props }: ComponentProps<typeof SelectPrimitive.Trigger>) {
-  // Temporary, only undoes legacy.css: font-normal text-foreground hover:transform-none hover:border-input hover:bg-white hover:shadow-none
   return (
     <SelectPrimitive.Trigger
       className={cn(
-        "flex h-10 w-full cursor-pointer items-center justify-between gap-2 rounded-xl border border-input bg-white px-3 py-0 text-sm font-normal whitespace-nowrap text-foreground shadow-none transition-[color,box-shadow] outline-none hover:transform-none hover:border-input hover:bg-white hover:shadow-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/20 disabled:cursor-not-allowed disabled:opacity-50",
+        "flex h-10 w-full cursor-pointer items-center justify-between gap-2 rounded-xl border border-input bg-white px-3 py-0 text-sm whitespace-nowrap transition-[color,box-shadow] outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/20 disabled:cursor-not-allowed disabled:opacity-50",
         className,
       )}
       {...props}

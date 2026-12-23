@@ -1,13 +1,13 @@
-import type { BusinessInfo, ConversationMessage, LeadRecord, QaPair } from "@janua/api/admin-contract";
 import { http, HttpResponse } from "msw/http";
 import { setupServer, type SetupServer } from "msw/node";
+import type { BusinessInfo, ConversationMessage, Lead, QaPair } from "../src/lib/api.js";
 import { InvalidInput, parseBusinessInfo, parseLeadStatus, parseLogin, parseQaPair } from "./request-input.js";
 
 /** What the fake server stores. Tests may change it at any time. */
 export type FakeState = {
   authenticated: boolean;
   password: string;
-  leads: LeadRecord[];
+  leads: Lead[];
   knowledge: QaPair[];
   businessInfo: BusinessInfo;
   /** Messages by conversation id, oldest first. */
@@ -182,7 +182,7 @@ export function createFakeServer(seed: Partial<FakeState> = {}): {
   };
 }
 
-export function makeLead(overrides: Partial<LeadRecord> = {}): LeadRecord {
+export function makeLead(overrides: Partial<Lead> = {}): Lead {
   return {
     id: "lead_1",
     conversationId: "conversation_1",

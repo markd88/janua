@@ -228,7 +228,7 @@ Website widget -> Janua API -> SQLite + LLM provider -> Admin inbox and optional
 
 - `packages/api`: the server. Hono HTTP API with streaming chat, Admin auth, LLM clients, and SQLite storage with Drizzle migrations. Code is grouped by domain, such as `lead` and `knowledge`.
 - `packages/widget`: the embeddable widget, bundled without a framework.
-- `packages/admin`: the Admin UI, built with React, Vite, and MUI.
+- `packages/admin`: the Admin UI, built with React, Vite, and Tailwind CSS.
 - `config`: optional server-side config; `config/agent-config.json` is ignored by git.
 - `data`: runtime SQLite files, ignored by git.
 

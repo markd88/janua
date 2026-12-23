@@ -1,4 +1,5 @@
 import { screen, waitFor, within } from "@testing-library/react";
+import { http, HttpResponse } from "msw/http";
 import { describe, expect, it, vi } from "vitest";
 import { createFakeServer } from "./fake-server.js";
 import { renderAdmin } from "./render-admin.js";
@@ -37,10 +38,35 @@ describe("the install code", () => {
     await user.click(copy);
 
     expect(writeText).toHaveBeenCalledExactlyOnceWith(embedCode);
+    expect(await screen.findByText("Install code copied")).toBeVisible();
   });
 
-  it.todo("asks the merchant to copy by hand when the browser offers no clipboard");
-  it.todo("asks the merchant to copy by hand when the browser refuses to copy");
+  it.each([
+    ["offers no clipboard", undefined],
+    ["refuses to copy", { writeText: () => Promise.reject(new DOMException("Denied", "NotAllowedError")) }],
+  ])("asks the merchant to copy by hand when the browser %s", async (_name, clipboard) => {
+    createFakeServer({ embedCode });
+    const { user } = renderAdmin({ route: "/site" });
+    vi.spyOn(navigator, "clipboard", "get").mockReturnValue(clipboard as unknown as Clipboard);
+    const copy = await screen.findByRole("button", { name: "Copy install code" });
+    await waitFor(() => expect(copy).toBeEnabled());
+
+    await user.click(copy);
+
+    expect(await screen.findByText(/^Your browser did not copy the code\. It is selected now/)).toBeVisible();
+    expect(window.getSelection()?.toString()).toBe(embedCode);
+    expect(screen.queryByText("Install code copied")).not.toBeInTheDocument();
+  });
+
+  it("shows why the code could not be loaded, and offers nothing to copy", async () => {
+    const { server } = createFakeServer({ embedCode });
+    server.use(http.get("/api/admin/site", () => HttpResponse.json({})));
+    renderAdmin({ route: "/site" });
+
+    expect(await screen.findByText("The server sent a response the Admin could not read.")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Copy install code" })).toBeDisabled();
+    expect(screen.queryByText("Loading widget install code...")).not.toBeInTheDocument();
+  });
 });
 
 it("says that customizing the widget is coming soon", async () => {

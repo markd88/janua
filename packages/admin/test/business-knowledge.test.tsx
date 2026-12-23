@@ -1,11 +1,23 @@
 import { screen, waitFor, within } from "@testing-library/react";
+import { http, HttpResponse } from "msw/http";
+import type { SetupServer } from "msw/node";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { advanceClockTo } from "./fake-clock.js";
 import { createFakeServer, makeBusinessInfo, makeQaPair, type RecordedRequest } from "./fake-server.js";
+import { holdAnswer } from "./hold-answer.js";
 import { renderAdmin } from "./render-admin.js";
 
 const saves = (requests: RecordedRequest[]) =>
   requests.filter((request) => request.method === "PUT" && request.path === "/api/admin/business-info");
+
+/** Resolves once the fake server has answered the next request with this method. */
+function waitForAnswer(server: SetupServer, method: string): Promise<void> {
+  return new Promise((resolve) => {
+    server.events.on("request:end", ({ request }) => {
+      if (request.method === method) resolve();
+    });
+  });
+}
 
 /** Makes one edit, and checks that it is sent 800 ms later: not before, and not much after. */
 async function expectAutoSave(requests: RecordedRequest[], edit: () => Promise<void>): Promise<void> {
@@ -111,11 +123,197 @@ describe("business info", () => {
     expect(state.businessInfo.businessName).toBe("Harbor Dental");
   });
 
-  it.todo("keeps what is typed while a save is in progress, and saves that too");
-  it.todo("saves an edit when the merchant leaves the page before auto-save runs");
-  it.todo("saves once when Save Business Info is clicked and that save takes longer than the auto-save delay");
-  it.todo("does not offer an empty form that would overwrite the stored info when loading failed");
-  it.todo("saves nothing on load when a custom field has spaces around its value");
+  it("keeps an email address the server refuses, and says why", async () => {
+    const { requests, state } = createFakeServer({ businessInfo });
+    const { user } = renderAdmin({ route: "/knowledge" });
+    const email = await screen.findByRole("textbox", { name: "Email" });
+
+    await user.clear(email);
+    await expectAutoSave(requests, () => user.type(email, "front-desk@"));
+
+    expect(await screen.findByText("email: Invalid email address")).toBeVisible();
+    expect(email).toHaveValue("front-desk@");
+    expect(state.businessInfo.email).toBe(businessInfo.email);
+  });
+
+  it("keeps what is typed while a save is in progress, and saves that too", async () => {
+    const { server, requests } = createFakeServer({ businessInfo });
+    const { user } = renderAdmin({ route: "/knowledge" });
+    const name = await screen.findByDisplayValue("Harbor Dental");
+    const { release } = holdAnswer(server, "put", "/api/admin/business-info");
+
+    try {
+      await user.type(name, "s");
+      await vi.advanceTimersByTimeAsync(900);
+      await user.type(name, " &");
+      await vi.advanceTimersByTimeAsync(900);
+      await user.type(name, " Co");
+      await vi.advanceTimersByTimeAsync(900);
+      // The first save is still held back, and no other one has overtaken it.
+      expect(saves(requests)).toEqual([]);
+    } finally {
+      release();
+    }
+
+    await waitFor(() => expect(saves(requests)).toHaveLength(2));
+    await screen.findByText("Business info saved");
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(saves(requests).map((request) => request.body)).toEqual([
+      { ...businessInfo, businessName: "Harbor Dentals" },
+      { ...businessInfo, businessName: "Harbor Dentals & Co" },
+    ]);
+    expect(name).toHaveValue("Harbor Dentals & Co");
+  });
+
+  it("saves what was typed during a save that then fails", async () => {
+    const { server, requests, state, failNext } = createFakeServer({ businessInfo });
+    const { user } = renderAdmin({ route: "/knowledge" });
+    const name = await screen.findByDisplayValue("Harbor Dental");
+    failNext("PUT", "/api/admin/business-info", 500, "SERVER_ERROR", "The database is read-only");
+    const { release } = holdAnswer(server, "put", "/api/admin/business-info");
+
+    try {
+      await user.type(name, "s");
+      await vi.advanceTimersByTimeAsync(900);
+      await user.type(name, " Ltd");
+      await vi.advanceTimersByTimeAsync(900);
+    } finally {
+      release();
+    }
+
+    expect(await screen.findByText("Business info saved")).toBeVisible();
+    expect(saves(requests)).toHaveLength(2);
+    expect(state.businessInfo.businessName).toBe("Harbor Dentals Ltd");
+    await waitFor(() => expect(screen.queryByText("The database is read-only")).not.toBeInTheDocument());
+  });
+
+  it("saves an edit when the merchant leaves the page before auto-save runs", async () => {
+    const { requests } = createFakeServer({ businessInfo });
+    const { user } = renderAdmin({ route: "/knowledge" });
+    await user.type(await screen.findByDisplayValue("Harbor Dental"), "s");
+
+    await user.click(screen.getByRole("link", { name: "Website Widget" }));
+
+    // Sooner than auto-save would.
+    expect(await screen.findByText("Business info saved", {}, { timeout: 400 })).toBeVisible();
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(saves(requests).map((request) => request.body)).toEqual([
+      { ...businessInfo, businessName: "Harbor Dentals" },
+    ]);
+  });
+
+  it("saves an edit when the browser closes or reloads the page before auto-save runs", async () => {
+    const { requests } = createFakeServer({ businessInfo });
+    const { user } = renderAdmin({ route: "/knowledge" });
+    await user.type(await screen.findByDisplayValue("Harbor Dental"), "s");
+
+    window.dispatchEvent(new Event("pagehide"));
+
+    await waitFor(() => expect(saves(requests)).toHaveLength(1), { timeout: 400 });
+  });
+
+  it("shows the edit when the merchant comes back while it is still being saved", async () => {
+    const { server, requests } = createFakeServer({ businessInfo });
+    const { user } = renderAdmin({ route: "/knowledge" });
+    await user.type(await screen.findByDisplayValue("Harbor Dental"), "s");
+    const { release } = holdAnswer(server, "put", "/api/admin/business-info");
+
+    try {
+      await user.click(screen.getByRole("link", { name: "Website Widget" }));
+      await screen.findByRole("heading", { name: "Install widget" });
+      await user.click(screen.getByRole("link", { name: "Business Knowledge" }));
+      // Long enough for the info to load, which would still be the old one.
+      await vi.advanceTimersByTimeAsync(300);
+      expect(screen.queryByDisplayValue("Harbor Dental")).not.toBeInTheDocument();
+    } finally {
+      release();
+    }
+
+    expect(await screen.findByDisplayValue("Harbor Dentals")).toBeVisible();
+    expect(saves(requests)).toHaveLength(1);
+  });
+
+  it("saves once when Save Business Info is clicked and that save takes longer than the auto-save delay", async () => {
+    const { server, requests } = createFakeServer({ businessInfo });
+    const { user } = renderAdmin({ route: "/knowledge" });
+    await user.type(await screen.findByDisplayValue("Harbor Dental"), "s");
+    const { release } = holdAnswer(server, "put", "/api/admin/business-info");
+
+    try {
+      await user.click(screen.getByRole("button", { name: "Save Business Info" }));
+      await vi.advanceTimersByTimeAsync(2_000);
+    } finally {
+      release();
+    }
+
+    expect(await screen.findByText("Business info saved")).toBeVisible();
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(saves(requests)).toHaveLength(1);
+  });
+
+  it("does not offer an empty form that would overwrite the stored info when loading failed", async () => {
+    const { requests, failNext } = createFakeServer({ businessInfo });
+    failNext("GET", "/api/admin/business-info", 500, "SERVER_ERROR", "The database is unavailable");
+    renderAdmin({ route: "/knowledge" });
+
+    expect(await screen.findByText("The database is unavailable")).toBeVisible();
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save Business Info" })).not.toBeInTheDocument();
+    expect(saves(requests)).toEqual([]);
+  });
+
+  it.each([
+    ["nothing", {}],
+    // Saving without them would delete those that are stored.
+    ["no custom fields", { businessInfo: { ...businessInfo, customFields: undefined } }],
+  ])("offers no form when a successful answer has %s", async (_name, body) => {
+    const { server } = createFakeServer({ businessInfo });
+    server.use(http.get("/api/admin/business-info", () => HttpResponse.json(body)));
+    renderAdmin({ route: "/knowledge" });
+
+    expect(await screen.findByText("The server sent a response the Admin could not read.")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Save Business Info" })).not.toBeInTheDocument();
+  });
+
+  it("saves nothing on load when a custom field has spaces around its value", async () => {
+    const withSpaces = { ...businessInfo, customFields: { parking: " Behind the building " } };
+    const { requests } = createFakeServer({ businessInfo: withSpaces });
+    const { user } = renderAdmin({ route: "/knowledge" });
+    const phone = await screen.findByRole("textbox", { name: "Phone" });
+
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(saves(requests)).toEqual([]);
+
+    await expectAutoSave(requests, () => user.type(phone, "8"));
+    expect(saves(requests)[0]?.body).toEqual({ ...withSpaces, phone: `${businessInfo.phone}8` });
+  });
+
+  it("sends no waiting save once the session has expired", async () => {
+    const { state, requests } = createFakeServer({ businessInfo, knowledge: [makeQaPair()] });
+    const { user } = renderAdmin({ route: "/knowledge" });
+    const name = await screen.findByDisplayValue("Harbor Dental");
+    const deleteFaq = await screen.findByRole("button", { name: "Delete" });
+
+    state.authenticated = false;
+    await user.type(name, "s");
+    await user.click(deleteFaq);
+
+    expect(await screen.findByText("Session expired. Please sign in again.")).toBeVisible();
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(saves(requests)).toEqual([]);
+  });
+
+  it("explains the business description", async () => {
+    createFakeServer({ businessInfo });
+    const { user } = renderAdmin({ route: "/knowledge" });
+
+    await user.hover(await screen.findByLabelText("Business description help"));
+
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "Tell the AI about your website and business so it can answer customers accurately.",
+    );
+  });
 });
 
 describe("the FAQ", () => {
@@ -126,6 +324,14 @@ describe("the FAQ", () => {
     tags: ["visit"],
   });
   const parking = makeQaPair({ id: "qa_2", question: "Is there parking?", answer: "Behind the building." });
+  /** Updated last first: "Question 21" is alone on the second page. */
+  const twentyOneQuestions = Array.from({ length: 21 }, (_, index) =>
+    makeQaPair({
+      id: `qa_${index + 1}`,
+      question: `Question ${index + 1}`,
+      updatedAt: new Date(Date.UTC(2026, 0, 31 - index)).toISOString(),
+    }),
+  );
 
   it("shows the questions and answers", async () => {
     createFakeServer({ knowledge: [walkIns, parking] });
@@ -153,14 +359,7 @@ describe("the FAQ", () => {
   });
 
   it("loads the second page when there are 21 questions", async () => {
-    const knowledge = Array.from({ length: 21 }, (_, index) =>
-      makeQaPair({
-        id: `qa_${index + 1}`,
-        question: `Question ${index + 1}`,
-        updatedAt: new Date(Date.UTC(2026, 0, 31 - index)).toISOString(),
-      }),
-    );
-    const { requests } = createFakeServer({ knowledge });
+    const { requests } = createFakeServer({ knowledge: twentyOneQuestions });
     const { user } = renderAdmin({ route: "/knowledge" });
     await screen.findByText("Question 1");
     expect(screen.queryByText("Question 21")).not.toBeInTheDocument();
@@ -223,11 +422,12 @@ describe("the FAQ", () => {
     await user.type(dialog.getByRole("textbox", { name: "Answer" }), "Within 30 days.");
     await user.click(dialog.getByRole("button", { name: "Add FAQ" }));
 
-    expect(await screen.findByText("The database is read-only")).toBeVisible();
+    // In the dialog, which covers the error bar of the page.
+    expect(await dialog.findByText("The database is read-only")).toBeVisible();
+    expect(screen.getAllByText("The database is read-only")).toHaveLength(2);
     expect(screen.queryByText("Q&A added")).not.toBeInTheDocument();
   });
 
-  // Saves the text as it was: changing it does not work yet, see the first todo below.
   it("saves a question from the editor and keeps its tags", async () => {
     const { requests } = createFakeServer({ knowledge: [walkIns, parking] });
     const { user } = renderAdmin({ route: "/knowledge" });
@@ -299,9 +499,165 @@ describe("the FAQ", () => {
     expect(await screen.findByText("Add your first customer question")).toBeVisible();
   });
 
-  it.todo("changes the question and the answer in the editor and saves the new text");
-  it.todo("shows the previous page after the last question on a page is deleted");
-  it.todo("keeps the Add FAQ dialog and its text when adding fails");
-  it.todo("keeps the editor and its text when saving an edited question fails");
-  it.todo("names the question and answer fields of the editor for screen readers");
+  it("shows an error, not an empty list, when a successful answer has no list", async () => {
+    const { server } = createFakeServer({ knowledge: [walkIns] });
+    server.use(http.get("/api/admin/knowledge", () => HttpResponse.json({})));
+    renderAdmin({ route: "/knowledge" });
+
+    expect(await screen.findByText("The server sent a response the Admin could not read.")).toBeVisible();
+    expect(await screen.findByRole("button", { name: "Save Business Info" })).toBeVisible();
+    expect(screen.queryByText("Add your first customer question")).not.toBeInTheDocument();
+  });
+
+  it("changes the question and the answer in the editor and saves the new text", async () => {
+    const { requests } = createFakeServer({ knowledge: [walkIns] });
+    const { user } = renderAdmin({ route: "/knowledge" });
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+
+    await user.type(screen.getByDisplayValue("Do you take walk-ins?"), " Today?");
+    await user.clear(screen.getByDisplayValue("Yes, on weekdays."));
+    await user.type(screen.getByRole("textbox", { name: "Answer" }), "Yes, always.");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(await screen.findByText("Q&A updated")).toBeVisible();
+    expect(await screen.findByRole("row", { name: /Do you take walk-ins\? Today\?.*Yes, always\./ })).toBeVisible();
+    expect(requests).toContainEqual({
+      method: "PUT",
+      path: "/api/admin/knowledge/qa_1",
+      query: {},
+      body: { question: "Do you take walk-ins? Today?", answer: "Yes, always.", tags: ["visit"] },
+    });
+  });
+
+  it("closes the editor when the edited question moves to another page", async () => {
+    createFakeServer({ knowledge: twentyOneQuestions });
+    const { user } = renderAdmin({ route: "/knowledge" });
+    await user.click(await screen.findByRole("button", { name: "Go to next page" }));
+    await user.click(
+      within(await screen.findByRole("row", { name: /Question 21/ })).getByRole("button", { name: "Edit" }),
+    );
+
+    // The list starts with the question updated last, so this one is on the first page from now on.
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByText("Q&A updated");
+    await user.click(await screen.findByRole("button", { name: "Go to previous page" }));
+
+    expect(await screen.findByRole("rowheader", { name: "Question 21" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+  });
+
+  it("shows the previous page after the last question on a page is deleted", async () => {
+    createFakeServer({ knowledge: twentyOneQuestions });
+    const { user } = renderAdmin({ route: "/knowledge" });
+    await user.click(await screen.findByRole("button", { name: "Go to next page" }));
+    await screen.findByText("Question 21");
+
+    await user.click(screen.getByRole("button", { name: "Delete" }));
+
+    expect(await screen.findByText("Q&A deleted")).toBeVisible();
+    expect(await screen.findByText("1–20 of 20")).toBeVisible();
+    expect(screen.getByText("Question 1")).toBeVisible();
+    expect(screen.queryByText("Add your first customer question")).not.toBeInTheDocument();
+  });
+
+  it("shows the first page after a question is added on another one", async () => {
+    createFakeServer({ knowledge: twentyOneQuestions });
+    const { user } = renderAdmin({ route: "/knowledge" });
+    await user.click(await screen.findByRole("button", { name: "Go to next page" }));
+    await screen.findByText("Question 21");
+
+    await user.click(screen.getByRole("button", { name: "Add FAQ" }));
+    const dialog = within(screen.getByRole("dialog"));
+    await user.type(dialog.getByRole("textbox", { name: "Question" }), "Do you offer refunds?");
+    await user.type(dialog.getByRole("textbox", { name: "Answer" }), "Within 30 days.");
+    await user.click(dialog.getByRole("button", { name: "Add FAQ" }));
+
+    expect(await screen.findByText("Q&A added")).toBeVisible();
+    expect(await screen.findByText("1–20 of 22")).toBeVisible();
+    expect(screen.getByText("Do you offer refunds?")).toBeVisible();
+  });
+
+  it("shows a question added while the list was still loading", async () => {
+    const { server } = createFakeServer({ knowledge: [walkIns] });
+    const oldList = { items: [walkIns], pagination: { page: 1, limit: 20, total: 1 } };
+    let release: () => void = () => undefined;
+    const isReleased = new Promise<void>((resolve) => (release = resolve));
+    server.use(
+      http.get("/api/admin/knowledge", () => isReleased.then(() => HttpResponse.json(oldList)), { once: true }),
+    );
+    const { user } = renderAdmin({ route: "/knowledge" });
+
+    try {
+      await user.click(await screen.findByRole("button", { name: "Add FAQ" }));
+      const dialog = within(screen.getByRole("dialog"));
+      await user.type(dialog.getByRole("textbox", { name: "Question" }), "Do you offer refunds?");
+      await user.type(dialog.getByRole("textbox", { name: "Answer" }), "Within 30 days.");
+      const isAdded = waitForAnswer(server, "POST");
+      await user.click(dialog.getByRole("button", { name: "Add FAQ" }));
+      await isAdded;
+    } finally {
+      release();
+    }
+
+    expect(await screen.findByText("Q&A added")).toBeVisible();
+    expect(await screen.findByText("Do you offer refunds?")).toBeVisible();
+  });
+
+  it("keeps the Add FAQ dialog and its text when adding fails", async () => {
+    const { failNext } = createFakeServer({ knowledge: [walkIns] });
+    const { user } = renderAdmin({ route: "/knowledge" });
+    await user.click(await screen.findByRole("button", { name: "Add FAQ" }));
+    const dialog = within(screen.getByRole("dialog"));
+    await user.type(dialog.getByRole("textbox", { name: "Question" }), "Do you offer refunds?");
+    await user.type(dialog.getByRole("textbox", { name: "Answer" }), "Within 30 days.");
+    failNext("POST", "/api/admin/knowledge", 500, "SERVER_ERROR", "The database is read-only");
+
+    await user.click(dialog.getByRole("button", { name: "Add FAQ" }));
+
+    await dialog.findByText("The database is read-only");
+    expect(dialog.getByRole("textbox", { name: "Question" })).toHaveValue("Do you offer refunds?");
+    expect(dialog.getByRole("textbox", { name: "Answer" })).toHaveValue("Within 30 days.");
+
+    await user.click(dialog.getByRole("button", { name: "Add FAQ" }));
+
+    expect(await screen.findByRole("row", { name: /Do you offer refunds\?.*Within 30 days\./ })).toBeVisible();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("closes the Add FAQ dialog with its one Close button, and still has the text when it opens again", async () => {
+    createFakeServer({ knowledge: [walkIns] });
+    const { user } = renderAdmin({ route: "/knowledge" });
+    await user.click(await screen.findByRole("button", { name: "Add FAQ" }));
+    await user.type(screen.getByRole("textbox", { name: "Question" }), "Do you offer refunds?");
+
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Add FAQ" }));
+
+    expect(screen.getByRole("textbox", { name: "Question" })).toHaveValue("Do you offer refunds?");
+  });
+
+  it("keeps the editor and its text when saving an edited question fails", async () => {
+    const { failNext } = createFakeServer({ knowledge: [walkIns] });
+    const { user } = renderAdmin({ route: "/knowledge" });
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    await user.type(screen.getByRole("textbox", { name: "Answer" }), " Mornings only.");
+    failNext("PUT", "/api/admin/knowledge/qa_1", 500, "SERVER_ERROR", "The database is read-only");
+
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(await screen.findByText("The database is read-only")).toBeVisible();
+    expect(screen.getByRole("textbox", { name: "Answer" })).toHaveValue("Yes, on weekdays. Mornings only.");
+    expect(screen.queryByText("Q&A updated")).not.toBeInTheDocument();
+  });
+
+  it("names the question and answer fields of the editor for screen readers", async () => {
+    createFakeServer({ knowledge: [walkIns] });
+    const { user } = renderAdmin({ route: "/knowledge" });
+
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+
+    expect(screen.getByRole("textbox", { name: "Question" })).toHaveValue("Do you take walk-ins?");
+    expect(screen.getByRole("textbox", { name: "Answer" })).toHaveValue("Yes, on weekdays.");
+  });
 });

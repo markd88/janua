@@ -1,0 +1,13 @@
+import { Card } from "../../components/card.js";
+import { InstallCard } from "./install-card.js";
+
+export function WebsiteWidgetPage() {
+  return (
+    <div className="grid min-w-0 gap-6">
+      <InstallCard />
+      <Card title="Customize widget">
+        <p className="text-muted-foreground">Widget appearance customization is coming soon.</p>
+      </Card>
+    </div>
+  );
+}

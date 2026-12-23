@@ -54,13 +54,12 @@ export function Sidebar() {
         </ul>
       </nav>
       <div className="mt-auto border-t border-border pt-3">
-        {/* Temporary, only undoes legacy.css: border-0 bg-transparent p-1 shadow-none hover:transform-none hover:shadow-none */}
         <button
           type="button"
           aria-label={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
           aria-expanded={!isCollapsed}
           onClick={toggle}
-          className="grid min-h-12 w-full cursor-pointer place-items-center rounded-2xl border-0 bg-transparent p-1 text-muted-foreground shadow-none hover:transform-none hover:bg-black/5 hover:shadow-none"
+          className="grid min-h-12 w-full cursor-pointer place-items-center rounded-2xl text-muted-foreground hover:bg-black/5"
         >
           <span className="grid size-8.5 place-items-center rounded-[10px] bg-black/5">
             <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none">

@@ -66,7 +66,7 @@ The JSON API is described in [`packages/api/openapi.json`](../packages/api/opena
 
 **Every request** to `/api/*` may have a body of at most 100 KB (`common/http/body-limit.ts`). A larger one gets a 413 before the rate limits and before anything else reads it. If there is no `Content-Length`, the limit itself reads up to 100 KB to find out.
 
-The Admin UI takes a few response types from `admin-contract.ts`, a temporary bridge.
+The Admin UI calls the API through a client generated from `openapi.json`, which is also where its types come from. It shares no code with the server.
 
 ## Configuration
 

@@ -1,4 +1,4 @@
-import type { BusinessInfo, LeadRecord, QaPair } from "@janua/api/admin-contract";
+import type { BusinessInfo, Lead, QaPair } from "../src/lib/api.js";
 
 /**
  * The rules for request bodies, copied by hand from the schemas in the `*-api.ts` files of `packages/api/src`.
@@ -41,7 +41,7 @@ export function parseQaPair(body: unknown): Pick<QaPair, "question" | "answer" |
   });
 }
 
-export function parseLeadStatus(body: unknown): Pick<LeadRecord, "status"> {
+export function parseLeadStatus(body: unknown): Pick<Lead, "status"> {
   return parse(body, (fields, issues) => {
     const status = LEAD_STATUSES.find((item) => item === fields.status);
     if (!status) {
