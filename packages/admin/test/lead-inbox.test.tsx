@@ -193,6 +193,34 @@ describe("the lead table", () => {
     expect(screen.queryByText("Your lead inbox is empty")).not.toBeInTheDocument();
   });
 
+  it("says that the leads are loading, but not after loading has failed", async () => {
+    const { server, failNext } = createFakeServer({ leads: [makeLead()] });
+    failNext("GET", "/api/admin/leads", 500, "SERVER_ERROR", "The database is unavailable");
+    const { release } = holdAnswer(server, "get", "/api/admin/leads");
+    renderAdmin();
+
+    try {
+      expect(await screen.findByText("Loading leads...")).toBeVisible();
+    } finally {
+      release();
+    }
+
+    expect(await screen.findByText("The database is unavailable")).toBeVisible();
+    expect(screen.queryByText("Loading leads...")).not.toBeInTheDocument();
+  });
+
+  it("says what to do when the server cannot be reached, and loads the leads once it can", async () => {
+    const { server } = createFakeServer({ leads: [makeLead({ name: "Ada Park" })] });
+    server.use(http.get("/api/admin/leads", () => HttpResponse.error(), { once: true }));
+    const { user } = renderAdmin();
+
+    expect(await screen.findByText("Could not reach the server. Check your connection and try again.")).toBeVisible();
+    expect(screen.queryByText("Your lead inbox is empty")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Refresh Leads" }));
+
+    expect(await screen.findByText("Ada Park")).toBeVisible();
+  });
+
   it("removes an error message once the next request succeeds", async () => {
     const { failNext } = createFakeServer({ leads: [makeLead({ name: "Ada Park" })] });
     failNext("GET", "/api/admin/leads", 500, "SERVER_ERROR", "The database is unavailable");
@@ -590,6 +618,22 @@ describe("a lead's conversation", () => {
 
     const dialog = within(await screen.findByRole("dialog"));
     expect(await dialog.findByText("The database is unavailable")).toBeVisible();
+  });
+
+  it.each([
+    ["has no list", {}],
+    ["has a list of another shape", { items: "none", pagination: { page: 1, limit: 100, total: 1 } }],
+    ["does not say how many messages there are", { items: [] }],
+  ])("shows an error in the dialog when a successful answer %s", async (_name, body) => {
+    const { server } = createFakeServer({ leads: [lead] });
+    server.use(http.get("/api/admin/conversations/conversation_9/messages", () => HttpResponse.json(body)));
+    const { user } = renderAdmin();
+
+    await user.click(await screen.findByRole("button", { name: "Show conversation" }));
+
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(await dialog.findByText("The server sent a response the Admin could not read.")).toBeVisible();
+    expect(dialog.queryByText("No conversation messages yet.")).not.toBeInTheDocument();
   });
 
   it("says so when the conversation has no messages", async () => {

@@ -1,6 +1,7 @@
 import type { Lead } from "../../lib/api.js";
+import type { TableSort } from "../../lib/use-table-sort.js";
 
-export type LeadSort = { column: "name" | "phone" | "email" | "createdAt" | "status"; order: "asc" | "desc" };
+export type LeadSort = TableSort<"name" | "phone" | "email" | "createdAt" | "status">;
 
 export function sortLeads(leads: Lead[], { column, order }: LeadSort): Lead[] {
   const direction = order === "asc" ? 1 : -1;

@@ -10,7 +10,7 @@ import { useLeads } from "./use-leads.js";
 
 export function LeadInboxPage() {
   const showToast = useToast();
-  const { data, refetch, changePage } = useLeads();
+  const { data, isPending, refetch, changePage } = useLeads();
   // Kept here and not in the table, so that the dialog stays open when its lead leaves the table.
   const [conversation, setConversation] = useState<{ id: string; openedBy: HTMLElement } | null>(null);
 
@@ -24,7 +24,8 @@ export function LeadInboxPage() {
       <Button className="justify-self-end" onClick={() => void refresh()}>
         Refresh Leads
       </Button>
-      {/* Neither while loading nor after a failure, when nothing is known about the inbox. */}
+      {isPending ? <p className="text-muted-foreground">Loading leads...</p> : null}
+      {/* Not after a failure, when nothing is known about the inbox. */}
       {data?.items.length === 0 ? (
         <EmptyState
           title="Your lead inbox is empty"

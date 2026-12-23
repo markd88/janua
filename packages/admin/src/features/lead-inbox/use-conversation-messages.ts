@@ -1,6 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { listConversationMessages, type ConversationMessage } from "../../lib/api.js";
+import { unreadableResponseError } from "../../lib/api-error.js";
+import { isPage } from "../../lib/use-paged-query.js";
 
 const PAGE_SIZE = 100;
 const POLL_INTERVAL_MS = 2_000;
@@ -43,11 +45,13 @@ async function fetchMessages(
   let page = Math.max(1, Math.ceil(loaded.length / PAGE_SIZE));
   const messages = loaded.slice(0, (page - 1) * PAGE_SIZE);
   for (; ; page += 1) {
-    const { items, pagination } = await listConversationMessages({
+    const result = await listConversationMessages({
       path: { id },
       query: { page, limit: PAGE_SIZE },
       signal,
     });
+    if (!isPage(result)) throw unreadableResponseError();
+    const { items, pagination } = result;
     messages.push(...items);
     if (items.length === 0 || messages.length >= pagination.total) return messages;
   }

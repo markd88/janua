@@ -9,6 +9,8 @@ type Page = { items: unknown[]; pagination: Pagination };
  * Loads a list page by page. `data` is always the last page that loaded: while another one loads, and when that fails,
  * the rows and their pagination stay as they are. The error bar shows the failure, and `changePage` can be called again.
  *
+ * `isPending` is true while the first page to be shown is loading, and false after that has failed.
+ *
  * When a page no longer exists because the list got shorter, the last existing one takes its place.
  *
  * The query key of a page is `[...queryKey, page]`. Pages start at 1.
@@ -28,7 +30,7 @@ export function usePagedQuery<T extends Page>({
     queryFn: (context: QueryFunctionContext) => loadPage(number, context),
   });
 
-  const { data, refetch } = useQuery({
+  const { data, isPending, refetch } = useQuery({
     ...pageQuery(page),
     // changePage has just loaded the page it switches to, so only opening the list loads by itself.
     staleTime: Infinity,
@@ -64,7 +66,7 @@ export function usePagedQuery<T extends Page>({
     }
   }
 
-  return { data, refetch, changePage };
+  return { data, isPending, refetch, changePage };
 }
 
 /** Fetches a page, or the last one if the list has fewer pages. */
@@ -75,8 +77,8 @@ async function fetchExistingPage<T extends Page>(queryFn: (page: number) => Prom
   return number > lastPage ? fetchExistingPage(queryFn, lastPage) : result;
 }
 
-/** The types only say what the server should send. A proxy may answer with any JSON. */
-function isPage(value: Partial<Page>): value is Page {
+/** Whether an answer has a list and its pagination. The types only say what the server should send. */
+export function isPage(value: Partial<Page>): value is Page {
   const { items, pagination } = value;
   return (
     Array.isArray(items) &&
