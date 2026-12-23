@@ -53,12 +53,19 @@ Janua has no compatibility guarantees yet. Check these before upgrading.
 - `POST /api/admin/login` now allows 10 attempts per address and window, right or wrong, and then returns 429 `RATE_LIMITED`. Change it with `JANUA_ADMIN_LOGIN_RATE_LIMIT_MAX`, a whole number of at least 1.
 - The Admin now accepts requests from the origin of `JANUA_PUBLIC_BASE_URL`, besides the origin the server sees itself. Before, signing in behind a reverse proxy that handles HTTPS failed with 403 `CORS_ORIGIN_DENIED`.
 - The Admin session cookie is now `Secure` when `JANUA_PUBLIC_BASE_URL` starts with `https://`, or, if it is unset, when the request itself uses HTTPS. Before, it was `Secure` whenever `NODE_ENV` was `production`, as in the Docker image, so signing in at `http://<server address>:3000` did not work. If you serve Janua over HTTPS, set `JANUA_PUBLIC_BASE_URL` to the `https` URL to keep the cookie `Secure`.
+- **There is no default Admin API key any more.** Before, `admin-key` was accepted as an API key even after the password was changed. Now no API key is accepted unless one is set with `JANUA_ADMIN_API_KEY` or the key file. If your scripts use `admin-key`, set a long random key before upgrading. The default Admin password is still `admin-key`.
+- Starting with a different Admin password (`JANUA_ADMIN_PASSWORD`, `JANUA_ADMIN_PASSWORD_HASH` or `admin.password`) now ends every Admin session. Before, sessions from before the change stayed valid for up to 7 days.
+- Request bodies over 100 KB on `/api/*` now return 413 with the new error code `REQUEST_TOO_LARGE`.
+- `POST /api/admin/login` no longer counts towards `JANUA_ADMIN_RATE_LIMIT_MAX`, only towards `JANUA_ADMIN_LOGIN_RATE_LIMIT_MAX`. Other Admin requests from the same address can no longer block signing in.
+- Docker Compose now publishes Ollama's port on `127.0.0.1` only, because the Ollama API has no authentication. Janua itself is not affected. If you use this Ollama from another machine, change the port in `docker-compose.yml` back to `"11434:11434"` and use a firewall to limit who can reach it.
+- `scripts/quickstart.sh` now shows the default Admin password at the end only if it is still in effect.
 
 ### Added
 
 - Failures of the model (`chat.error`) and the lead webhook (`lead.webhook_failed`) are now written to the server log, with the error's type, status and code. For a model failure, the provider's own message is only in the agent trace (`JANUA_AGENT_TRACE`).
 - An OpenAPI 3.1 contract of the JSON API in `packages/api/openapi.json`, generated from the route schemas with `pnpm gen:openapi`.
-- A startup warning (`admin.default_credentials`) while the default Admin password or API key is in use.
+- A startup warning (`admin.default_credentials`, and a plain-text line in the startup banner) while the password in effect is the default one or the configured API key is `admin-key`.
+- A startup warning (`admin.short_api_key`) for an Admin API key with fewer than 16 characters.
 - Docker Compose now passes `JANUA_ADMIN_PASSWORD` and `JANUA_ADMIN_PASSWORD_HASH` to the app.
 - Docker Compose now passes `JANUA_ADMIN_RATE_LIMIT_MAX`, `JANUA_SECURITY_HEADERS_ENABLED`, `JANUA_CONVERSATION_CLEANUP_ENABLED` and `JANUA_CONVERSATION_CLEANUP_INTERVAL_MS` to the app.
 - `JANUA_BIND_ADDRESS` sets the address on which Docker Compose publishes Janua's port. When unset, the port is published on all interfaces, as before. Set it to `127.0.0.1` when a reverse proxy runs on the same machine: see [Running behind a reverse proxy](./README.md#running-behind-a-reverse-proxy).

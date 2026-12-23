@@ -4,9 +4,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAdminAuthDao } from "../src/admin-auth/admin-auth-dao.js";
 import { createAdminAuthService } from "../src/admin-auth/admin-auth-service.js";
 import { DEFAULT_ADMIN_KEY } from "../src/common/config/config-types.js";
-import { openDatabase } from "../src/db/database.js";
-import { hashSessionToken } from "../src/admin-auth/password-util.js";
-import { adminHeaders, createTestApp, testConfig } from "./test-app.js";
+import { openDatabase, type Database } from "../src/db/database.js";
+import { hashPassword, hashSessionToken } from "../src/admin-auth/password-util.js";
+import { adminHeaders, createTestApp, TEST_ADMIN_API_KEY, testConfig } from "./test-app.js";
 
 function login(app: Hono, password: string, headers: Record<string, string> = {}, server = "http://localhost") {
   return app.request(`${server}/api/admin/login`, {
@@ -137,7 +137,7 @@ describe("Admin auth API", () => {
   it("accepts x-api-key for design-compatible admin auth", async () => {
     const { app } = createTestApp();
     const response = await app.request("/api/admin/leads", {
-      headers: { "x-api-key": DEFAULT_ADMIN_KEY },
+      headers: { "x-api-key": TEST_ADMIN_API_KEY },
     });
 
     expect(response.status).toBe(200);
@@ -146,7 +146,7 @@ describe("Admin auth API", () => {
   it("rejects the deprecated x-admin-key header", async () => {
     const { app } = createTestApp();
     const response = await app.request("/api/admin/leads", {
-      headers: { "x-admin-key": DEFAULT_ADMIN_KEY },
+      headers: { "x-admin-key": TEST_ADMIN_API_KEY },
     });
 
     expect(response.status).toBe(401);
@@ -188,6 +188,122 @@ describe("Admin auth API", () => {
     expect(response.status).toBe(403);
     expect(response.headers.get("access-control-allow-origin")).toBeNull();
     expect(body.error.code).toBe("CORS_ORIGIN_DENIED");
+  });
+});
+
+describe("Admin API key", () => {
+  async function statusOf(app: Hono, headers: Record<string, string>): Promise<number> {
+    return (await app.request("/api/admin/session", { headers })).status;
+  }
+
+  it.each([DEFAULT_ADMIN_KEY, "undefined", ""])(
+    "accepts no key, such as '%s', when none is configured",
+    async (key) => {
+      const { app } = createTestApp({ env: { JANUA_ADMIN_API_KEY: "" } });
+
+      expect(await statusOf(app, { "x-api-key": key })).toBe(401);
+      expect(await statusOf(app, { Authorization: `Bearer ${key}` })).toBe(401);
+    },
+  );
+
+  it("accepts only the configured key", async () => {
+    const { app } = createTestApp({ env: { JANUA_ADMIN_API_KEY: "a-configured-api-key" } });
+
+    expect(await statusOf(app, { "x-api-key": "a-configured-api-key" })).toBe(200);
+    expect(await statusOf(app, { Authorization: "Bearer a-configured-api-key" })).toBe(200);
+    for (const key of ["b-configured-api-key", "a-configured-api-ke", "a-configured-api-key-2", DEFAULT_ADMIN_KEY]) {
+      expect(await statusOf(app, { "x-api-key": key })).toBe(401);
+    }
+  });
+
+  it("accepts a request with one valid credential, whatever the other one is", async () => {
+    const { app } = createTestApp();
+    const session = (await login(app, DEFAULT_ADMIN_KEY)).headers.get("set-cookie") ?? "";
+
+    expect(await statusOf(app, { Cookie: "janua_admin_session=made-up", "x-api-key": TEST_ADMIN_API_KEY })).toBe(200);
+    expect(await statusOf(app, { Cookie: session, "x-api-key": "wrong" })).toBe(200);
+  });
+
+  it.each([
+    { key: "", isShort: false },
+    { key: "a".repeat(15), isShort: true },
+    { key: "a".repeat(16), isShort: false },
+  ])("reports that the key '$key' is short: $isShort", ({ key, isShort }) => {
+    const { services } = createTestApp({ env: { JANUA_ADMIN_API_KEY: key } });
+
+    expect(services.adminAuthService.hasShortApiKey()).toBe(isShort);
+  });
+});
+
+describe("Changing the Admin password", () => {
+  /** Starts the server again on the same database. */
+  function restart(db: Database, env: NodeJS.ProcessEnv) {
+    return createTestApp({ db, env }).app;
+  }
+
+  async function signIn(app: Hono, password: string): Promise<string> {
+    const response = await login(app, password);
+    expect(response.status).toBe(200);
+    return response.headers.get("set-cookie") ?? "";
+  }
+
+  async function sessionStatus(app: Hono, cookie: string): Promise<number> {
+    return (await app.request("/api/admin/session", { headers: { Cookie: cookie } })).status;
+  }
+
+  const HASH_A = hashPassword("password-a");
+
+  it.each([
+    ["another password", { JANUA_ADMIN_PASSWORD: "password-a" }, { JANUA_ADMIN_PASSWORD: "password-b" }],
+    ["a hash", { JANUA_ADMIN_PASSWORD: "password-a" }, { JANUA_ADMIN_PASSWORD_HASH: hashPassword("password-b") }],
+    ["a password after a hash", { JANUA_ADMIN_PASSWORD_HASH: HASH_A }, { JANUA_ADMIN_PASSWORD: "password-b" }],
+  ])("ends every session when the server restarts with %s", async (_name, before, after) => {
+    const db = openDatabase(":memory:");
+    const cookie = await signIn(restart(db, before), "password-a");
+    const app = restart(db, after);
+
+    expect(await sessionStatus(app, cookie)).toBe(401);
+    expect((await login(app, "password-a")).status).toBe(401);
+    expect(await sessionStatus(app, await signIn(app, "password-b"))).toBe(200);
+  });
+
+  it.each([
+    ["password", { JANUA_ADMIN_PASSWORD: "password-a" }, { JANUA_ADMIN_PASSWORD: "password-a" }],
+    ["hash", { JANUA_ADMIN_PASSWORD_HASH: HASH_A }, { JANUA_ADMIN_PASSWORD_HASH: HASH_A }],
+    ["password, no longer configured", { JANUA_ADMIN_PASSWORD: "password-a" }, {}],
+  ])("keeps sessions and the stored hash when the server restarts with the same %s", async (_name, before, after) => {
+    const db = openDatabase(":memory:");
+    const cookie = await signIn(restart(db, before), "password-a");
+    const storedHash = createAdminAuthDao(db).getUser("admin")?.passwordHash;
+    const app = restart(db, after);
+
+    expect(await sessionStatus(app, cookie)).toBe(200);
+    expect(createAdminAuthDao(db).getUser("admin")?.passwordHash).toBe(storedHash);
+  });
+});
+
+describe("usingDefaultCredentials", () => {
+  it.each([
+    ["the default password", {}, true],
+    ["the default password set explicitly", { JANUA_ADMIN_PASSWORD: DEFAULT_ADMIN_KEY }, true],
+    ["a hash of the default password", { JANUA_ADMIN_PASSWORD_HASH: hashPassword(DEFAULT_ADMIN_KEY) }, true],
+    ["a password and no API key", { JANUA_ADMIN_PASSWORD: "strong-password" }, false],
+    ["a password hash and no API key", { JANUA_ADMIN_PASSWORD_HASH: hashPassword("strong-password") }, false],
+    [
+      "a password and the old default API key",
+      { JANUA_ADMIN_PASSWORD: "strong-password", JANUA_ADMIN_API_KEY: DEFAULT_ADMIN_KEY },
+      true,
+    ],
+  ])("with %s", (_name, env, expected) => {
+    const { services } = createTestApp({ env: { JANUA_ADMIN_API_KEY: "", ...env } });
+
+    expect(services.adminAuthService.usingDefaultCredentials()).toBe(expected);
+  });
+
+  it("is false when the database holds another password from an earlier start", () => {
+    const { db } = createTestApp({ env: { JANUA_ADMIN_PASSWORD: "strong-password" } });
+
+    expect(createTestApp({ db }).services.adminAuthService.usingDefaultCredentials()).toBe(false);
   });
 });
 
@@ -302,6 +418,13 @@ describe("Admin rate limits", () => {
     expect((await login(app, DEFAULT_ADMIN_KEY)).status).toBe(200);
   });
 
+  it("lets an address sign in after it used up the general limit, because another site can cause that", async () => {
+    const { app } = createTestApp({ env: { JANUA_ADMIN_RATE_LIMIT_MAX: "2" } });
+
+    for (const status of [401, 401, 429]) expect(await statusOf(app, {})).toBe(status);
+    expect((await login(app, DEFAULT_ADMIN_KEY)).status).toBe(200);
+  });
+
   it("limits a caller that guesses keys with OPTIONS requests", async () => {
     const { app } = createTestApp({ env: { JANUA_ADMIN_RATE_LIMIT_MAX: "2" } });
     const guess = async (key: string) =>
@@ -310,7 +433,7 @@ describe("Admin rate limits", () => {
     expect(await guess("wrong-1")).toBe(401);
     expect(await guess("wrong-2")).toBe(401);
     expect(await guess("wrong-3")).toBe(429);
-    expect(await guess(DEFAULT_ADMIN_KEY)).toBe(429);
+    expect(await guess(TEST_ADMIN_API_KEY)).toBe(429);
   });
 
   it("does not reveal the right API key once an address has used up its guesses", async () => {
@@ -325,16 +448,16 @@ describe("Admin rate limits", () => {
     expect((await request("wrong-1")).status).toBe(401);
     expect((await request("wrong-2")).status).toBe(401);
     const wrong = await request("wrong-3");
-    const right = await request(DEFAULT_ADMIN_KEY);
+    const right = await request(TEST_ADMIN_API_KEY);
     expect([wrong.status, right.status]).toEqual([429, 429]);
     expect(Object.fromEntries(right.headers)).toEqual(Object.fromEntries(wrong.headers));
     expect(await right.json()).toEqual(await wrong.json());
 
     expect(await statusOf(app, { ...attacker, ...session })).toBe(200);
-    expect((await request(DEFAULT_ADMIN_KEY, elsewhere)).status).toBe(200);
+    expect((await request(TEST_ADMIN_API_KEY, elsewhere)).status).toBe(200);
 
     vi.advanceTimersByTime(60_001);
-    expect((await request(DEFAULT_ADMIN_KEY)).status).toBe(200);
+    expect((await request(TEST_ADMIN_API_KEY)).status).toBe(200);
   });
 
   it("does not count refused cross-origin requests", async () => {
@@ -352,7 +475,7 @@ describe("Admin rate limits", () => {
     const { app } = createTestApp({ env: { JANUA_ADMIN_RATE_LIMIT_MAX: "2" } });
     const session = { Cookie: (await login(app, DEFAULT_ADMIN_KEY)).headers.get("set-cookie") ?? "" };
     const invalidSession = { Cookie: "janua_admin_session=made-up" };
-    const apiKey = { "x-api-key": DEFAULT_ADMIN_KEY };
+    const apiKey = { "x-api-key": TEST_ADMIN_API_KEY };
 
     expect(await statusOf(app, { ...session, "x-api-key": "wrong" })).toBe(200);
     expect(await statusOf(app, session)).toBe(200);
@@ -360,7 +483,8 @@ describe("Admin rate limits", () => {
     expect(await statusOf(app, { ...invalidSession, ...apiKey })).toBe(200);
     expect(await statusOf(app, apiKey)).toBe(200);
     expect(await statusOf(app, apiKey)).toBe(429);
-    // The login was the only request so far that counts as anonymous.
+    // None of the requests so far counts as anonymous.
+    expect(await statusOf(app, invalidSession)).toBe(401);
     expect(await statusOf(app, invalidSession)).toBe(401);
     expect(await statusOf(app, invalidSession)).toBe(429);
   });

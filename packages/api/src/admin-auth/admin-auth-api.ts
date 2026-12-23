@@ -11,10 +11,11 @@ import type { AdminAuthService } from "./admin-auth-service.js";
 import { hashSessionToken } from "./password-util.js";
 
 const ADMIN_SESSION_COOKIE = "janua_admin_session";
+export const ADMIN_LOGIN_PATH = "/api/admin/login";
 
 const adminLoginRoute = createRoute({
   method: "post",
-  path: "/api/admin/login",
+  path: ADMIN_LOGIN_PATH,
   operationId: "adminLogin",
   tags: ["Admin auth"],
   summary: "Sign in to the Admin",
@@ -25,7 +26,7 @@ const adminLoginRoute = createRoute({
       "Signed in.",
       z.object({ authenticated: z.literal(true), expiresAt: z.iso.datetime() }).meta({ id: "AdminLogin" }),
     ),
-    ...errorResponses(400, 401, 403),
+    ...errorResponses(400, 401, 403, 413),
   },
 });
 
@@ -111,6 +112,8 @@ export function createAdminAuthApi({
  * Those share one limit for every path: the guard answers on any path, so a new one must not allow more guesses.
  * Once it is used up, the address cannot use a valid API key either. Otherwise the key that is not refused would be
  * the right one, and guessing could go on. Sessions still work: their tokens are too long to guess.
+ * Login attempts are not counted here. They have their own, lower limit, and any website can make a browser send GET
+ * requests that use up this one, which would block signing in.
  */
 export function createAdminRateLimitKeyResolver({
   adminAuthService,
@@ -120,6 +123,7 @@ export function createAdminRateLimitKeyResolver({
   trustProxy: boolean;
 }): RateLimitKeyResolver {
   return (c) => {
+    if (c.req.method === "POST" && c.req.path === ADMIN_LOGIN_PATH) return undefined;
     const anonymousKey = `admin-anon:${clientAddressKey(c, trustProxy)}`;
     const sessionToken = readCookie(c, ADMIN_SESSION_COOKIE);
     const apiKey = readApiKey(c);
@@ -152,7 +156,7 @@ function registerSecuritySchemes({ openAPIRegistry }: OpenAPIHono): void {
     type: "apiKey",
     in: "header",
     name: "X-API-Key",
-    description: "The Admin API key.",
+    description: "The Admin API key. No key is accepted unless one is configured.",
   });
   openAPIRegistry.registerComponent("securitySchemes", "adminBearer", {
     type: "http",

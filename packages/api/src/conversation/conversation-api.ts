@@ -23,7 +23,7 @@ const restoreConversationRoute = createRoute({
         expiresAt: z.iso.datetime(),
       }),
     ),
-    ...errorResponses(400, 401),
+    ...errorResponses(400, 401, 413),
   },
 });
 

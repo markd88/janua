@@ -6,7 +6,6 @@ import { onTestFinished } from "vitest";
 import { createApp, createServices, type AppDependencies, type AppServices } from "../src/app.js";
 import { FakeLlmClient } from "../src/clients/llm/fake-client.js";
 import type { LlmClient } from "../src/clients/llm/llm-types.js";
-import { DEFAULT_ADMIN_KEY } from "../src/common/config/config-types.js";
 import { loadConfig, type AppConfig } from "../src/common/config/config.js";
 import { openDatabase, type Database } from "../src/db/database.js";
 import { createBusinessInfoDao } from "../src/knowledge/business-info-dao.js";
@@ -14,7 +13,10 @@ import { createKnowledgeDao } from "../src/knowledge/knowledge-dao.js";
 import { createKnowledgeService, type KnowledgeService } from "../src/knowledge/knowledge-service.js";
 import { createSettingsDao } from "../src/site/settings-dao.js";
 
+export const TEST_ADMIN_API_KEY = "test-admin-api-key";
+
 export interface TestAppOverrides {
+  /** The Admin API key is `TEST_ADMIN_API_KEY` unless set here. An empty string means that there is none. */
   env?: NodeJS.ProcessEnv;
   /** Replaces whole top-level config fields, for settings that have no environment variable. */
   config?: Partial<AppConfig>;
@@ -34,7 +36,10 @@ export function createTestApp(overrides: TestAppOverrides = {}): {
   services: AppServices;
   config: AppConfig;
 } {
-  const config = { ...testConfig(overrides.env), ...overrides.config };
+  const config = {
+    ...testConfig({ JANUA_ADMIN_API_KEY: TEST_ADMIN_API_KEY, ...overrides.env }),
+    ...overrides.config,
+  };
   const db = overrides.db ?? openDatabase(":memory:");
   const settings = createSettingsDao(db);
   if (!settings.get("site_token")) settings.set("site_token", "dev-site-token");
@@ -69,5 +74,5 @@ export function testConfig(env: NodeJS.ProcessEnv = {}): AppConfig {
 }
 
 export function adminHeaders(): Record<string, string> {
-  return { "Content-Type": "application/json", Authorization: `Bearer ${DEFAULT_ADMIN_KEY}` };
+  return { "Content-Type": "application/json", Authorization: `Bearer ${TEST_ADMIN_API_KEY}` };
 }

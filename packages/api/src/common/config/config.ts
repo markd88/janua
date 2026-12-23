@@ -4,9 +4,9 @@ import { z } from "zod";
 import { assertSafeWebhookUrl } from "../../clients/webhook/webhook-client.js";
 import { DEFAULT_PROMPT_TEMPLATES, PROMPT_TEMPLATE_KEYS, type PromptTemplates } from "./prompt-templates.js";
 import { parseAllowedOrigins } from "../http/cors.js";
-import { DEFAULT_ADMIN_KEY, LLM_PROVIDERS, type AppConfig } from "./config-types.js";
+import { LLM_PROVIDERS, type AppConfig } from "./config-types.js";
 
-export { DEFAULT_ADMIN_KEY, type AppConfig, type LlmProviderName } from "./config-types.js";
+export { type AppConfig, type LlmProviderName } from "./config-types.js";
 
 const DEFAULT_TRIGGER_WORDS = [
   "talk to someone",
@@ -166,7 +166,7 @@ export function loadConfig(env: NodeJS.ProcessEnv, options: { cwd?: string } = {
   const sourcePath = existsSync(resolve(cwd, agentConfigPath)) ? agentConfigPath : undefined;
   const file = sourcePath ? readAgentFile(resolve(cwd, sourcePath), issues) : {};
   const keyFile = set.JANUA_ADMIN_KEY_FILE ?? join(dataDir, "admin-key");
-  const apiKey = set.JANUA_ADMIN_API_KEY ?? readKeyFile(resolve(cwd, keyFile), issues) ?? DEFAULT_ADMIN_KEY;
+  const apiKey = set.JANUA_ADMIN_API_KEY ?? readKeyFile(resolve(cwd, keyFile), issues);
 
   if ((file.llm?.provider ?? set.JANUA_LLM_PROVIDER) === "openai" && !set.OPENAI_API_KEY) {
     issues.push("OPENAI_API_KEY: is required when the LLM provider is openai");
@@ -183,9 +183,6 @@ export function loadConfig(env: NodeJS.ProcessEnv, options: { cwd?: string } = {
     trustProxy: vars.JANUA_TRUST_PROXY ?? false,
     maxBuckets: vars.JANUA_RATE_LIMIT_MAX_BUCKETS ?? 10_000,
   };
-  const passwordHash = vars.JANUA_ADMIN_PASSWORD_HASH;
-  const password = vars.JANUA_ADMIN_PASSWORD ?? file.admin?.password ?? "";
-  const defaultPassword = !passwordHash && (!password || password === DEFAULT_ADMIN_KEY);
 
   return {
     port,
@@ -204,10 +201,9 @@ export function loadConfig(env: NodeJS.ProcessEnv, options: { cwd?: string } = {
     adminRateLimit: { ...rateLimit, max: vars.JANUA_ADMIN_RATE_LIMIT_MAX ?? 120 },
     adminLoginRateLimit: { ...rateLimit, max: vars.JANUA_ADMIN_LOGIN_RATE_LIMIT_MAX ?? 10 },
     admin: {
-      password,
-      passwordHash,
+      password: vars.JANUA_ADMIN_PASSWORD ?? file.admin?.password ?? "",
+      passwordHash: vars.JANUA_ADMIN_PASSWORD_HASH,
       apiKey,
-      usingDefaultCredentials: defaultPassword || apiKey === DEFAULT_ADMIN_KEY,
     },
     llm: {
       provider: file.llm?.provider ?? vars.JANUA_LLM_PROVIDER ?? "fake",

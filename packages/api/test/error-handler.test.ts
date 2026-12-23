@@ -6,6 +6,7 @@ import {
   BadRequestError,
   ForbiddenError,
   NotFoundError,
+  PayloadTooLargeError,
   TooManyRequestsError,
   UnauthorizedError,
 } from "../src/common/error/app-error.js";
@@ -29,6 +30,7 @@ describe("registerErrorHandler", () => {
     [new UnauthorizedError("AUTH_INVALID", "who"), 401, "AUTH_INVALID"],
     [new UnauthorizedError("SITE_TOKEN_INVALID", "which"), 401, "SITE_TOKEN_INVALID"],
     [new ForbiddenError("no"), 403, "CORS_ORIGIN_DENIED"],
+    [new PayloadTooLargeError("big"), 413, "REQUEST_TOO_LARGE"],
     [new TooManyRequestsError("slow"), 429, "RATE_LIMITED"],
   ])("maps %s to its status and code", async (error, status, code) => {
     const response = await appThatThrows(error).request("/boom");

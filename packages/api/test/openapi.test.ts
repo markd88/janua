@@ -73,6 +73,12 @@ describe("OpenAPI contract", () => {
     }
   });
 
+  test("operations with a request body, and only those, can answer that it is too large", () => {
+    for (const { operationId, requestBody, responses } of operations) {
+      expect("413" in responses, operationId).toBe(requestBody !== undefined);
+    }
+  });
+
   test("list endpoints share the pagination shape", () => {
     for (const id of ["listLeads", "listQaPairs", "listConversationMessages"]) {
       const { parameters = [], responses } = operation(id);

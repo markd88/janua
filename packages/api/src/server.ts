@@ -23,6 +23,7 @@ const { adminAuthService, conversationService, siteService } = services;
 const ollamaRuntime = createOllamaRuntime(config.llm);
 const hardwareRecommendation = detectHardwareRecommendation();
 const adminAccount = adminAuthService.ensureAccount();
+const usingDefaultCredentials = adminAuthService.usingDefaultCredentials();
 
 await runFirstRunSetup(siteService, {
   publicBaseUrl: config.publicBaseUrl || `http://localhost:${config.port}`,
@@ -30,6 +31,7 @@ await runFirstRunSetup(siteService, {
   ollamaBaseUrl: config.llm.ollamaBaseUrl,
   ollamaModel: config.llm.ollamaModel,
   adminAccount,
+  usingDefaultCredentials,
 });
 startConversationCleanup(config.conversationCleanup);
 
@@ -40,14 +42,24 @@ serve(
   },
   (info) => {
     console.log(`Janua API listening on http://localhost:${info.port}`);
-    if (config.admin.usingDefaultCredentials) {
+    if (usingDefaultCredentials) {
       console.log(
         JSON.stringify({
           ts: new Date().toISOString(),
           level: "warn",
           event: "admin.default_credentials",
           message:
-            "The default admin credentials are in use. Set JANUA_ADMIN_PASSWORD and JANUA_ADMIN_API_KEY before exposing Janua.",
+            "The Admin password or API key is the default one. Set JANUA_ADMIN_PASSWORD, and JANUA_ADMIN_API_KEY if you use one, before exposing Janua.",
+        }),
+      );
+    }
+    if (adminAuthService.hasShortApiKey()) {
+      console.log(
+        JSON.stringify({
+          ts: new Date().toISOString(),
+          level: "warn",
+          event: "admin.short_api_key",
+          message: "The Admin API key has fewer than 16 characters. Use a long random key, which cannot be guessed.",
         }),
       );
     }

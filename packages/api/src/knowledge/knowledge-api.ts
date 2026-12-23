@@ -49,7 +49,7 @@ const updateBusinessInfoRoute = createRoute({
   request: { body: jsonBody(businessInfoInputSchema) },
   responses: {
     200: jsonResponse("The saved business info.", businessInfoResponseSchema),
-    ...errorResponses(400, 401, 403),
+    ...errorResponses(400, 401, 403, 413),
   },
 });
 
@@ -72,7 +72,7 @@ const createQaPairRoute = createRoute({
   summary: "Add a FAQ",
   security: ADMIN_SECURITY,
   request: { body: jsonBody(qaPairInputSchema) },
-  responses: { 201: jsonResponse("The new FAQ.", qaPairResponseSchema), ...errorResponses(400, 401, 403) },
+  responses: { 201: jsonResponse("The new FAQ.", qaPairResponseSchema), ...errorResponses(400, 401, 403, 413) },
 });
 
 const updateQaPairRoute = createRoute({
@@ -83,7 +83,7 @@ const updateQaPairRoute = createRoute({
   summary: "Replace a FAQ",
   security: ADMIN_SECURITY,
   request: { params: idParamsSchema, body: jsonBody(qaPairInputSchema) },
-  responses: { 200: jsonResponse("The saved FAQ.", qaPairResponseSchema), ...errorResponses(400, 401, 403, 404) },
+  responses: { 200: jsonResponse("The saved FAQ.", qaPairResponseSchema), ...errorResponses(400, 401, 403, 404, 413) },
 });
 
 const deleteQaPairRoute = createRoute({

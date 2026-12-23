@@ -46,6 +46,10 @@ export function createAdminAuthDao(db: Database) {
       return db.delete(adminSessions).where(eq(adminSessions.tokenHash, tokenHash)).run().changes > 0;
     },
 
+    deleteAllSessions(): number {
+      return db.delete(adminSessions).run().changes;
+    },
+
     deleteExpiredSessions(now: Date): number {
       return db.delete(adminSessions).where(lt(adminSessions.expiresAt, now.toISOString())).run().changes;
     },

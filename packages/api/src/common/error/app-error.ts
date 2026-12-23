@@ -3,6 +3,7 @@ export const ERROR_CODES = [
   "CORS_ORIGIN_DENIED",
   "RATE_LIMITED",
   "REQUEST_INVALID",
+  "REQUEST_TOO_LARGE",
   "SITE_TOKEN_INVALID",
   "NOT_FOUND",
   "SERVER_ERROR",
@@ -20,7 +21,7 @@ export type ApiErrorBody = {
 /** An expected failure. The central error handler turns it into its status, code and message. */
 export class AppError extends Error {
   constructor(
-    readonly status: 400 | 401 | 403 | 404 | 429 | 500,
+    readonly status: 400 | 401 | 403 | 404 | 413 | 429 | 500,
     readonly code: ErrorCode,
     message: string,
   ) {
@@ -50,6 +51,12 @@ export class ForbiddenError extends AppError {
 export class NotFoundError extends AppError {
   constructor(message: string) {
     super(404, "NOT_FOUND", message);
+  }
+}
+
+export class PayloadTooLargeError extends AppError {
+  constructor(message: string) {
+    super(413, "REQUEST_TOO_LARGE", message);
   }
 }
 

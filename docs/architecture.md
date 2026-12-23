@@ -36,7 +36,9 @@ widget ── POST /api/lead ──> lead-api ──> lead-service ──> SQLit
 
 ## Startup
 
-`server.ts` loads the configuration, opens the database and applies pending migrations, creates the services, sets up the Admin account and the site token, starts the cleanup timer and listens. `app.ts` creates every DAO and service and mounts each domain's routes; tests use it without `server.ts`.
+`server.ts` loads the configuration, opens the database and applies pending migrations, creates the services, sets up the Admin account and the site token, warns about default credentials, starts the cleanup timer and listens. `app.ts` creates every DAO and service and mounts each domain's routes; tests use it without `server.ts`.
+
+If the configured Admin password differs from the stored one, it is saved and every Admin session ends. Otherwise sessions survive a restart.
 
 ## Data
 
@@ -60,7 +62,9 @@ The JSON API is described in [`packages/api/openapi.json`](../packages/api/opena
 
 **The widget** runs on other people's websites. Its script comes from `/api/widget.js`. It keeps a conversation ID and a visitor ID in the browser's local storage, and sends both with the site token. It calls `/api/widget-config`, `/api/conversation/restore`, `/api/chat` and `/api/lead`. The site token is public, so what protects these endpoints is the list of allowed origins (CORS, which only browsers respect) and the rate limits. Each endpoint is limited per visitor address. `/api/chat` has a second, stricter limit per conversation because every message costs model time. That one counts by IDs that the caller sends, so it is the limit per address that stops a script that makes up new IDs. `clientAddress` in `common/http/rate-limit.ts` decides what the address is: the connection's, or with `JANUA_TRUST_PROXY` the one the reverse proxy reports. IPv6 addresses count per /64 network.
 
-**The Admin UI** is served from `/admin` by the same server and calls `/api/admin/*`. Signing in with the password sets an HTTP-only session cookie. It is `Secure` if `JANUA_PUBLIC_BASE_URL` is an `https` URL or, without that setting, if the request uses HTTPS. Scripts can send the Admin API key instead, as `X-API-Key` or a bearer token. Requests that browsers mark as coming from another origin are refused first and do not count towards a limit. The accepted origins are the one the server sees in the request and that of `JANUA_PUBLIC_BASE_URL`, because behind a proxy that handles HTTPS the two differ. The guard is in `admin-auth/admin-auth-api.ts`. Other requests are limited per valid session or API key, and per address without one, so that made-up credentials do not get a limit of their own. An address that has used up its limit cannot use a valid API key either until the window ends, because that would show which key is right. Valid sessions are not affected. Login attempts have a lower limit per address.
+**The Admin UI** is served from `/admin` by the same server and calls `/api/admin/*`. Signing in with the password sets an HTTP-only session cookie. It is `Secure` if `JANUA_PUBLIC_BASE_URL` is an `https` URL or, without that setting, if the request uses HTTPS. If an Admin API key is configured, scripts can send it instead, as `X-API-Key` or a bearer token; there is no default key. Requests that browsers mark as coming from another origin are refused first and do not count towards a limit. The accepted origins are the one the server sees in the request and that of `JANUA_PUBLIC_BASE_URL`, because behind a proxy that handles HTTPS the two differ. The guard is in `admin-auth/admin-auth-api.ts`. Other requests are limited per valid session or API key, and per address without one, so that made-up credentials do not get a limit of their own. An address that has used up its limit cannot use a valid API key either until the window ends, because that would show which key is right. Valid sessions are not affected. Login attempts count only towards their own, lower limit per address, because any website can make a browser use up the general one.
+
+**Every request** to `/api/*` may have a body of at most 100 KB (`common/http/body-limit.ts`). A larger one gets a 413 before the rate limits and before anything reads it.
 
 The Admin UI takes a few response types from `admin-contract.ts`, a temporary bridge.
 
@@ -70,7 +74,7 @@ The Admin UI takes a few response types from `admin-contract.ts`, a temporary br
 
 1. **`config/agent-config.json`**, if it exists: model provider, trigger words, webhook URL, prompts, Admin password.
 2. **Environment variables.** [`.env.example`](../.env.example) lists the common ones.
-3. **The Admin key file**, for the Admin API key only: `admin-key` in the data directory, or the file at `JANUA_ADMIN_KEY_FILE`. `JANUA_ADMIN_API_KEY` wins over it.
+3. **The Admin key file**, for the Admin API key only: `admin-key` in the data directory, or the file at `JANUA_ADMIN_KEY_FILE`. `JANUA_ADMIN_API_KEY` wins over it. Without either, no API key is accepted.
 4. **Defaults.**
 
 The file wins over the environment, except for the Admin password, where `JANUA_ADMIN_PASSWORD_HASH` and then `JANUA_ADMIN_PASSWORD` win over the file. If anything is invalid, including an unknown key in the file, the server prints every problem and exits.

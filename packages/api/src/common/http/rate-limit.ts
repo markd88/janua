@@ -23,7 +23,8 @@ export interface RateLimitKey {
   blockedByKey?: string;
 }
 
-export type RateLimitKeyResolver = (c: Context) => RateLimitKey | Promise<RateLimitKey>;
+/** Returns undefined for a request that is not limited. */
+export type RateLimitKeyResolver = (c: Context) => RateLimitKey | undefined | Promise<RateLimitKey | undefined>;
 
 /**
  * Limits each client address separately on each path, unless `resolveKey` groups requests differently.
@@ -47,9 +48,14 @@ export function createRateLimitMiddleware(
       trimOldestBuckets(buckets, options.maxBuckets);
     }
 
-    const { key, blockedByKey } = resolveKey
+    const limit: RateLimitKey | undefined = resolveKey
       ? await resolveKey(c)
       : { key: `${clientAddressKey(c, options.trustProxy)}:${c.req.path}` };
+    if (!limit) {
+      await next();
+      return;
+    }
+    const { key, blockedByKey } = limit;
     const liveBucket = (bucketKey: string) => {
       const bucket = buckets.get(bucketKey);
       return bucket && bucket.resetAt > now ? bucket : undefined;

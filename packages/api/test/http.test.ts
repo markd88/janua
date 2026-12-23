@@ -206,3 +206,95 @@ describe("HTTP middleware", () => {
     expect(publicApi.headers.get("access-control-allow-origin")).toBe("https://allowed.example");
   });
 });
+
+describe("Request body limit", () => {
+  const KB = 1024;
+  const visitor = { conversationId: "conv_size", visitorId: "visitor_size", siteToken: "dev-site-token" };
+  const chat = { ...visitor, message: "Can I book a massage?" };
+  const lead = { ...visitor, name: "Ada", message: "Please contact me" };
+
+  /** JSON of exactly `bytes` bytes. The extra field is ignored by the routes. */
+  function jsonOfSize(body: object, bytes: number): string {
+    const padding = bytes - JSON.stringify({ ...body, padding: "" }).length;
+    return JSON.stringify({ ...body, padding: "x".repeat(padding) });
+  }
+
+  function post(path: string, body: BodyInit, headers: Record<string, string> = {}) {
+    return { path, init: { method: "POST", body, headers: { "Content-Type": "application/json", ...headers } } };
+  }
+
+  async function expectTooLarge(response: Response): Promise<void> {
+    expect(response.status).toBe(413);
+    await expect(response.json()).resolves.toEqual({
+      error: { code: "REQUEST_TOO_LARGE", message: "Request body must not be larger than 100 KB" },
+    });
+  }
+
+  it.each([
+    ["/api/chat", chat, 200],
+    ["/api/lead", lead, 201],
+  ])("accepts 100 KB and refuses more on %s", async (path, body, accepted) => {
+    const { app } = createTestApp();
+    const largest = post(path, jsonOfSize(body, 100 * KB));
+    const tooLarge = post(path, jsonOfSize(body, 100 * KB + 1));
+
+    expect((await app.request(path, largest.init)).status).toBe(accepted);
+    await expectTooLarge(await app.request(path, tooLarge.init));
+  });
+
+  it("refuses a body by its Content-Length without reading it", async () => {
+    const { path, init } = post("/api/chat", "{}", { "Content-Length": String(101 * KB) });
+
+    await expectTooLarge(await createTestApp().app.request(path, init));
+  });
+
+  it("limits a chunked body, which has no Content-Length, and stops reading it", async () => {
+    let chunksSent = 0;
+    const chunked = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        chunksSent += 1;
+        controller.enqueue(new Uint8Array(KB).fill(0x20));
+        if (chunksSent === 500) controller.close();
+      },
+    });
+    const { path, init } = post("/api/chat", chunked, { "Transfer-Encoding": "chunked" });
+
+    await expectTooLarge(await createTestApp().app.request(path, { ...init, duplex: "half" } as RequestInit));
+    expect(chunksSent).toBeLessThan(110);
+  });
+
+  it("reports a chunked body that breaks off as the client's error", async () => {
+    const brokenOff = new ReadableStream({ start: (controller) => controller.error(new Error("aborted")) });
+    const { path, init } = post("/api/chat", brokenOff, { "Transfer-Encoding": "chunked" });
+    const response = await createTestApp().app.request(path, { ...init, duplex: "half" } as RequestInit);
+
+    expect(response.status).toBe(400);
+    expect((await response.json()).error.code).toBe("REQUEST_INVALID");
+  });
+
+  it("applies to Admin requests, also without a login", async () => {
+    const { path, init } = post("/api/admin/login", jsonOfSize({ password: "wrong" }, 101 * KB));
+
+    await expectTooLarge(await createTestApp().app.request(path, init));
+  });
+
+  it("lets the widget on another site read the refusal", async () => {
+    const { path, init } = post("/api/chat", jsonOfSize(chat, 101 * KB), { Origin: "https://site.example" });
+    const response = await createTestApp().app.request(path, init);
+
+    expect(response.headers.get("access-control-allow-origin")).toBe("https://site.example");
+    await expectTooLarge(response);
+  });
+
+  it("still limits each conversation separately", async () => {
+    const { app } = createTestApp({ env: { JANUA_CHAT_RATE_LIMIT_MAX: "1" } });
+    const statusFor = async (conversationId: string) => {
+      const { path, init } = post("/api/chat", JSON.stringify({ ...chat, conversationId, visitorId: conversationId }));
+      return (await app.request(path, init)).status;
+    };
+
+    expect(await statusFor("conv_a")).toBe(200);
+    expect(await statusFor("conv_a")).toBe(429);
+    expect(await statusFor("conv_b")).toBe(200);
+  });
+});

@@ -1,6 +1,7 @@
 import type { PromptTemplates } from "./prompt-templates.js";
 import type { RateLimitOptions } from "../http/rate-limit.js";
 
+/** The Admin password until another one is set. There is no default Admin API key. */
 export const DEFAULT_ADMIN_KEY = "admin-key";
 
 export const LLM_PROVIDERS = ["fake", "ollama", "openai"] as const;
@@ -20,7 +21,12 @@ export interface AppConfig {
   chatRateLimit: RateLimitOptions;
   adminRateLimit: RateLimitOptions;
   adminLoginRateLimit: RateLimitOptions;
-  admin: { password: string; passwordHash?: string; apiKey: string; usingDefaultCredentials: boolean };
+  admin: {
+    password: string;
+    passwordHash?: string;
+    /** No API key is accepted when this is undefined. */
+    apiKey: string | undefined;
+  };
   llm: {
     provider: LlmProviderName;
     ollamaBaseUrl: string;

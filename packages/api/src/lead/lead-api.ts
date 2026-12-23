@@ -36,7 +36,7 @@ const submitLeadRoute = createRoute({
         notificationStatus: z.enum(NOTIFICATION_STATUSES),
       }),
     ),
-    ...errorResponses(400, 401),
+    ...errorResponses(400, 401, 413),
   },
 });
 
@@ -64,7 +64,7 @@ const updateLeadStatusRoute = createRoute({
   },
   responses: {
     200: jsonResponse("The updated lead.", z.object({ lead: leadSchema })),
-    ...errorResponses(400, 401, 403, 404),
+    ...errorResponses(400, 401, 403, 404, 413),
   },
 });
 

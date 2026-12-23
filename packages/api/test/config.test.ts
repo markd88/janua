@@ -46,8 +46,7 @@ describe("loadConfig", () => {
 
     expect(config.port).toBe(3000);
     expect(config.llm.provider).toBe("fake");
-    expect(config.admin.apiKey).toBe("admin-key");
-    expect(config.admin.usingDefaultCredentials).toBe(true);
+    expect(config.admin.apiKey).toBeUndefined();
     expect(config.chatRateLimit.max).toBe(10);
   });
 
@@ -129,7 +128,7 @@ describe("loadConfig", () => {
 
     const config = loadConfig({}, { cwd: dir });
 
-    expect(config.admin.apiKey).toBe("admin-key");
+    expect(config.admin.apiKey).toBeUndefined();
     expect(config.llm.provider).toBe("fake");
   });
 
@@ -336,7 +335,7 @@ describe("loadConfig", () => {
   });
 
   test("the old variable names are ignored", () => {
-    expect(loadConfig({ ADMIN_API_KEY: "old" }, { cwd: dir }).admin.apiKey).toBe("admin-key");
+    expect(loadConfig({ ADMIN_API_KEY: "old" }, { cwd: dir }).admin.apiKey).toBeUndefined();
     expect(loadConfig({ LEAD_WEBHOOK_URL: "https://old.example" }, { cwd: dir }).leadCapture.webhookUrl).toBe("");
   });
 
@@ -363,15 +362,5 @@ describe("loadConfig", () => {
     expect(loadConfig({ ...base, JANUA_ADMIN_PASSWORD_HASH: PASSWORD_HASH }, { cwd: dir }).admin.passwordHash).toBe(
       PASSWORD_HASH,
     );
-  });
-
-  test("default credentials are reported while either the password or the API key is the default", () => {
-    const usingDefaults = (env: NodeJS.ProcessEnv) => loadConfig(env, { cwd: dir }).admin.usingDefaultCredentials;
-
-    expect(usingDefaults({ JANUA_ADMIN_PASSWORD: "strong-password" })).toBe(true);
-    expect(usingDefaults({ JANUA_ADMIN_API_KEY: "api-secret" })).toBe(true);
-    expect(usingDefaults({ JANUA_ADMIN_API_KEY: "api-secret", JANUA_ADMIN_PASSWORD: "admin-key" })).toBe(true);
-    expect(usingDefaults({ JANUA_ADMIN_API_KEY: "api-secret", JANUA_ADMIN_PASSWORD: "strong-password" })).toBe(false);
-    expect(usingDefaults({ JANUA_ADMIN_API_KEY: "api-secret", JANUA_ADMIN_PASSWORD_HASH: PASSWORD_HASH })).toBe(false);
   });
 });

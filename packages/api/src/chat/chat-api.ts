@@ -29,7 +29,7 @@ const sendChatMessageRoute = createRoute({
   request: { body: jsonBody(chatRequestSchema) },
   responses: {
     200: { description: "The stream of events.", content: { "text/event-stream": { schema: z.string() } } },
-    ...errorResponses(400, 401),
+    ...errorResponses(400, 401, 413),
   },
 });
 

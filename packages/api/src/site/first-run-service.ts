@@ -7,6 +7,7 @@ export interface FirstRunOptions {
   ollamaBaseUrl?: string;
   ollamaModel?: string;
   adminAccount?: AdminAccountSetupResult;
+  usingDefaultCredentials?: boolean;
 }
 
 export interface FirstRunResult {
@@ -57,6 +58,11 @@ function logStartupInstructions(options: FirstRunOptions & { siteToken: string; 
         ? `Ollama reachable at ${options.ollamaBaseUrl}; model=${options.ollamaModel}`
         : `Ollama is not reachable at ${options.ollamaBaseUrl}. Start it and pull ${options.ollamaModel}.`,
     );
+  }
+  if (options.usingDefaultCredentials) {
+    console.log("");
+    console.log("WARNING: The Admin password or API key is the default one, which everyone knows.");
+    console.log("Set JANUA_ADMIN_PASSWORD, and JANUA_ADMIN_API_KEY if you use one, before others can reach Janua.");
   }
   console.log("");
 }

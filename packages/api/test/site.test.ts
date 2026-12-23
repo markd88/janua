@@ -178,6 +178,24 @@ describe("Site API", () => {
     }
   });
 
+  it.each([true, false])("shows a warning in the banner when the default credentials are in use: %s", async (inUse) => {
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => undefined);
+
+    try {
+      const { services } = createTestApp();
+      await runFirstRunSetup(services.siteService, {
+        publicBaseUrl: "https://janua.example",
+        llmProvider: "fake",
+        usingDefaultCredentials: inUse,
+      });
+      const lines = logSpy.mock.calls.map(([line]) => String(line));
+
+      expect(lines.filter((line) => line.startsWith("WARNING: "))).toHaveLength(inUse ? 1 : 0);
+    } finally {
+      logSpy.mockRestore();
+    }
+  });
+
   it("generates a production site token only when none exists", async () => {
     const settingsDao = createSettingsDao(openDatabase(":memory:"));
     settingsDao.set("site_token", "");

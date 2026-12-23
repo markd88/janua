@@ -1,5 +1,6 @@
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import {
+  ADMIN_LOGIN_PATH,
   createAdminAuthApi,
   createAdminLoginRateLimitKeyResolver,
   createAdminRateLimitKeyResolver,
@@ -13,6 +14,7 @@ import type { LlmClient } from "./clients/llm/llm-types.js";
 import type { AppConfig } from "./common/config/config-types.js";
 import { registerErrorHandler } from "./common/error/error-handler.js";
 import { createApiRouter } from "./common/http/api-router.js";
+import { createBodyLimitMiddleware } from "./common/http/body-limit.js";
 import { createPublicCorsMiddleware } from "./common/http/cors.js";
 import { createRateLimitMiddleware } from "./common/http/rate-limit.js";
 import { createRequestLoggingMiddleware } from "./common/http/request-logging.js";
@@ -85,17 +87,13 @@ export function createApp(dependencies: AppDependencies, services = createServic
 
   // The endpoints the widget calls from other sites.
   const publicCors = createPublicCorsMiddleware(config.allowedOrigins);
-  app.use("/api/widget.js", publicCors);
-  for (const path of ["/api/widget-config", "/api/conversation/restore", "/api/lead"]) {
-    app.use(path, publicCors, createRateLimitMiddleware(rateLimit));
-  }
+  const limitedPublicPaths = ["/api/widget-config", "/api/conversation/restore", "/api/lead", "/api/chat"];
+  for (const path of ["/api/widget.js", ...limitedPublicPaths]) app.use(path, publicCors);
+  // After CORS, so that the widget can read the refusal, and before the chat limit, which reads the body.
+  app.use("/api/*", createBodyLimitMiddleware());
+  for (const path of limitedPublicPaths) app.use(path, createRateLimitMiddleware(rateLimit));
   const chatRateLimitKey = createChatRateLimitKeyResolver(chatRateLimit.trustProxy);
-  app.use(
-    "/api/chat",
-    publicCors,
-    createRateLimitMiddleware(rateLimit),
-    createRateLimitMiddleware(chatRateLimit, chatRateLimitKey),
-  );
+  app.use("/api/chat", createRateLimitMiddleware(chatRateLimit, chatRateLimitKey));
 
   app.use("/api/admin/*", createSameOriginMiddleware(config.publicBaseUrl));
   const { trustProxy } = adminRateLimit;
@@ -103,7 +101,7 @@ export function createApp(dependencies: AppDependencies, services = createServic
   app.use("/api/admin/*", createRateLimitMiddleware(adminRateLimit, adminRateLimitKey));
   const adminLoginRateLimitKey = createAdminLoginRateLimitKeyResolver(adminLoginRateLimit.trustProxy);
   // Only POST: any website can make a browser send GET requests, which would use up its login attempts.
-  app.post("/api/admin/login", createRateLimitMiddleware(adminLoginRateLimit, adminLoginRateLimitKey));
+  app.post(ADMIN_LOGIN_PATH, createRateLimitMiddleware(adminLoginRateLimit, adminLoginRateLimitKey));
 
   // First, because it guards the admin routes of the APIs mounted after it.
   app.route("/", createAdminAuthApi({ adminAuthService, config }));

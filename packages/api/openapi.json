@@ -262,6 +262,7 @@
                   "CORS_ORIGIN_DENIED",
                   "RATE_LIMITED",
                   "REQUEST_INVALID",
+                  "REQUEST_TOO_LARGE",
                   "SITE_TOKEN_INVALID",
                   "NOT_FOUND",
                   "SERVER_ERROR"
@@ -679,7 +680,7 @@
     },
     "securitySchemes": {
       "adminApiKey": {
-        "description": "The Admin API key.",
+        "description": "The Admin API key. No key is accepted unless one is configured.",
         "in": "header",
         "name": "X-API-Key",
         "type": "apiKey"
@@ -843,6 +844,16 @@
               }
             },
             "description": "The request comes from another origin."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request body is larger than 100 KB."
           },
           "429": {
             "content": {
@@ -1200,6 +1211,16 @@
             },
             "description": "The request comes from another origin."
           },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request body is larger than 100 KB."
+          },
           "429": {
             "content": {
               "application/json": {
@@ -1414,6 +1435,16 @@
               }
             },
             "description": "There is no such resource."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request body is larger than 100 KB."
           },
           "429": {
             "content": {
@@ -1660,6 +1691,16 @@
             },
             "description": "There is no such resource."
           },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request body is larger than 100 KB."
+          },
           "429": {
             "content": {
               "application/json": {
@@ -1752,6 +1793,16 @@
               }
             },
             "description": "The request comes from another origin."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request body is larger than 100 KB."
           },
           "429": {
             "content": {
@@ -2131,6 +2182,16 @@
             },
             "description": "The site token, session, API key or password is missing or wrong."
           },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request body is larger than 100 KB."
+          },
           "429": {
             "content": {
               "application/json": {
@@ -2222,6 +2283,16 @@
               }
             },
             "description": "The site token, session, API key or password is missing or wrong."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request body is larger than 100 KB."
           },
           "429": {
             "content": {
@@ -2318,6 +2389,16 @@
               }
             },
             "description": "The site token, session, API key or password is missing or wrong."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request body is larger than 100 KB."
           },
           "429": {
             "content": {

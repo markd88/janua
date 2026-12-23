@@ -98,10 +98,11 @@ The Admin `Website Widget` page shows the final snippet. It looks like this:
 
 Before exposing Janua publicly:
 
-- Change the default Admin password with `JANUA_ADMIN_PASSWORD`, `JANUA_ADMIN_PASSWORD_HASH`, or `admin.password` in `config/agent-config.json`.
-- Change the default Admin API key with `JANUA_ADMIN_API_KEY`. It gives the same access as the password, and also defaults to `admin-key`.
+- Change the default Admin password with `JANUA_ADMIN_PASSWORD`, `JANUA_ADMIN_PASSWORD_HASH`, or `admin.password` in `config/agent-config.json`. This signs everyone out at the next start.
+- If scripts need the Admin API, set `JANUA_ADMIN_API_KEY` to a long random value, for example from `openssl rand -hex 32`. It gives the same access as the password. Without a key, only signing in with the password works.
 - Set `JANUA_PUBLIC_BASE_URL` to the public URL where Janua is hosted. With an `https` URL, browsers send the Admin session cookie only over HTTPS.
-- Serve Janua over HTTPS through a reverse proxy: see [Running behind a reverse proxy](#running-behind-a-reverse-proxy). Unless `JANUA_PUBLIC_BASE_URL` is an `https` URL, the Admin also works over plain HTTP, but then the password and visitors' messages travel unencrypted. With an `https` URL, signing in at a plain HTTP address does not work, because the browser drops the `Secure` cookie.
+- Serve Janua over HTTPS through a reverse proxy: see [Running behind a reverse proxy](#running-behind-a-reverse-proxy). Unless `JANUA_PUBLIC_BASE_URL` is an `https` URL, the Admin also works over plain HTTP, but then the password and visitors' messages travel unencrypted. With an `https` URL, signing in at a plain HTTP address does not work, because the browser drops the `Secure` cookie. Browsers make an exception for `localhost` and `127.0.0.1`.
+- Keep Ollama private: its API has no authentication, so Docker Compose publishes port 11434 only on `127.0.0.1`.
 - Set `JANUA_ALLOWED_ORIGINS` to the website origins that are allowed to use the widget.
 - Keep rate limiting on, especially for public chat requests.
 - Before upgrades, read the [changelog](./CHANGELOG.md), stop Janua, and back up the `data` folder and `config/agent-config.json`.
@@ -111,7 +112,9 @@ The widget `data-token` is public and can be copied, so anyone can send chat req
 
 - **Per address:** 60 requests to each public endpoint, chat included (`JANUA_RATE_LIMIT_MAX`). Making up new visitor or conversation IDs does not get around it.
 - **Per conversation:** 10 chat messages (`JANUA_CHAT_RATE_LIMIT_MAX`).
-- **Admin:** 10 login attempts per address (`JANUA_ADMIN_LOGIN_RATE_LIMIT_MAX`), and 120 requests per address without a valid session or API key (`JANUA_ADMIN_RATE_LIMIT_MAX`). An address that uses up the second limit cannot use a valid API key either until the window ends, so scripts that share an address with someone guessing keys are blocked too.
+- **Admin:** 10 login attempts per address (`JANUA_ADMIN_LOGIN_RATE_LIMIT_MAX`), and 120 requests per address without a valid session or API key (`JANUA_ADMIN_RATE_LIMIT_MAX`). An address that uses up the second limit cannot use a valid API key either until the window ends, so scripts that share an address with someone guessing keys are blocked too. Logging in counts only towards the first.
+
+Request bodies over 100 KB are refused.
 
 The address is that of the network connection. IPv6 addresses count per /64 network. Where every connection seems to come from one address, all visitors share these limits, and failed logins by anyone block Admin sign-in for everyone until the window ends. Sessions that are already signed in keep working. This happens behind a reverse proxy without the settings below, and where the container runtime hides client addresses, as Docker Desktop does.
 
@@ -167,7 +170,7 @@ JANUA_LLM_PROVIDER=openai OPENAI_API_KEY=sk-... OPENAI_MODEL=gpt-4o-mini docker 
 
 Without a provider setting, Janua uses `fake`, which returns a canned reply and is only meant for development.
 
-Docker Compose reads environment variables from your shell and from `.env`. [`.env.example`](./.env.example) lists the common ones, including `JANUA_ADMIN_API_KEY` for the automation API key and `JANUA_LEAD_WEBHOOK_URL` for lead notifications. Keep `OPENAI_API_KEY` there: it is not read from `config/agent-config.json`.
+Docker Compose reads environment variables from your shell and from `.env`. [`.env.example`](./.env.example) lists the common ones, including `JANUA_ADMIN_API_KEY` for the optional Admin API key and `JANUA_LEAD_WEBHOOK_URL` for lead notifications. Keep `OPENAI_API_KEY` there: it is not read from `config/agent-config.json`.
 
 Copy the example config only when you need server-side customization for prompts, trigger words, provider settings, Admin password, or lead webhooks:
 
