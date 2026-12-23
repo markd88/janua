@@ -92,7 +92,7 @@ The Admin `Website Widget` page shows the final snippet. It looks like this:
 <script src="https://janua.example.com/api/widget.js" data-token="your-public-site-token" defer></script>
 ```
 
-`data-token` is a public site identifier, not an Admin secret. The widget infers its API base URL from the script `src`; set `data-base-url` only for custom proxy deployments.
+`data-token` is a public site identifier, not an Admin secret. The widget infers its API base URL from the script `src`; set `data-base-url` only for custom proxy deployments. Add `data-branding="off"` to hide the "Powered by Janua" line under the chat.
 
 ## Before You Go Live
 

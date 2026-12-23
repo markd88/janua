@@ -25,6 +25,8 @@ type RestoredMessage = {
   content: string;
 };
 
+/** The colour of a site that has not chosen one. Must be the same as the server's default. */
+const DEFAULT_COLOR = "#232B3B";
 const FIRST_TOKEN_TIMEOUT_MS = 30_000;
 const RETRY_DELAY_MS = 5_000;
 const MAX_AUTO_RETRIES = 3;
@@ -40,7 +42,7 @@ class JanuaWidget {
   private readonly visitorId: string;
   private readonly leadSubmittedKey: string;
   private config: WidgetConfig = {
-    color: "#4F46E5",
+    color: DEFAULT_COLOR,
     position: "bottom-right",
     greeting: "Hi! How can I help today?",
     avatarUrl: "",
@@ -58,7 +60,10 @@ class JanuaWidget {
     }
   };
 
-  constructor(options: { token: string; baseUrl: string }) {
+  private readonly showsBranding: boolean;
+
+  constructor(options: { token: string; baseUrl: string; showsBranding: boolean }) {
+    this.showsBranding = options.showsBranding;
     this.token = options.token;
     this.baseUrl = options.baseUrl.replace(/\/$/, "");
     this.conversationId = getOrCreateId(this.token, "conversationId");
@@ -78,11 +83,15 @@ class JanuaWidget {
     const response = await fetch(`${this.baseUrl}/api/widget-config?siteToken=${encodeURIComponent(this.token)}`);
     if (!response.ok) return;
     this.config = { ...this.config, ...(await response.json()) };
-    this.root.style.setProperty("--janua-color", this.config.color);
+    const hasOwnColor = this.config.color.toUpperCase() !== DEFAULT_COLOR;
+    // The default colour is dark, so it gives way to a light one on a dark panel. A site's own colour is kept as it is.
+    this.root.classList.toggle("janua-widget--own-color", hasOwnColor);
+    if (hasOwnColor) this.root.style.setProperty("--janua-color", this.config.color);
     this.root.classList.toggle("janua-widget--left", this.config.position === "bottom-left");
     this.root.classList.toggle("janua-widget--light", this.config.darkMode === "light");
     this.root.classList.toggle("janua-widget--dark", this.config.darkMode === "dark");
     this.root.querySelector(".janua-widget__title")!.textContent = this.config.siteName;
+    this.root.querySelector(".janua-widget__mark")!.textContent = [...this.config.siteName.trim()][0]?.toUpperCase() ?? "";
   }
 
   private async restoreConversation(): Promise<void> {
@@ -116,40 +125,44 @@ class JanuaWidget {
     this.root = document.createElement("div");
     this.root.className = "janua-widget";
     this.root.innerHTML = `
-      <button class="janua-widget__bubble" aria-label="Open chat">
-        <span class="janua-widget__bubble-orb" aria-hidden="true">
-          <svg viewBox="0 0 24 24" role="img">
-            <path d="M12 3.25l1.15 4.1a4.2 4.2 0 0 0 2.95 2.95L20.2 11.45l-4.1 1.15a4.2 4.2 0 0 0-2.95 2.95L12 19.65l-1.15-4.1A4.2 4.2 0 0 0 7.9 12.6l-4.1-1.15 4.1-1.15a4.2 4.2 0 0 0 2.95-2.95L12 3.25z" />
-          </svg>
-        </span>
-        <span class="janua-widget__bubble-copy">
-          <strong>Need help?</strong>
-          <small>Quick answers</small>
-        </span>
-        <span class="janua-widget__bubble-status" aria-hidden="true"></span>
+      <button class="janua-widget__launcher" aria-label="Open chat">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M5 6.5A2.5 2.5 0 0 1 7.5 4h9A2.5 2.5 0 0 1 19 6.5v7a2.5 2.5 0 0 1-2.5 2.5H11l-4 3.5V16a2 2 0 0 1-2-2z" />
+        </svg>
+        <span>Chat with us</span>
       </button>
-      <section class="janua-widget__panel" hidden>
-        <header class="janua-widget__header">
+      <div class="janua-widget__panel" role="dialog" aria-label="Chat" hidden>
+        <div class="janua-widget__header">
+          <span class="janua-widget__mark" aria-hidden="true">C</span>
           <div class="janua-widget__identity">
-            <span class="janua-widget__identity-mark" aria-hidden="true"></span>
-            <div>
-              <strong class="janua-widget__title">Janua</strong>
-            </div>
+            <strong class="janua-widget__title">Chat with us</strong>
+            <span class="janua-widget__subtitle">Usually replies in seconds</span>
           </div>
-          <button class="janua-widget__close" aria-label="Close chat">x</button>
-        </header>
+          <button class="janua-widget__close" aria-label="Close chat">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+          </button>
+        </div>
         <div class="janua-widget__messages"></div>
-        <form class="janua-widget__composer">
-          <input class="janua-widget__input" placeholder="Ask a question..." />
-          <button class="janua-widget__send" type="submit">Send</button>
-        </form>
-      </section>
+        <div class="janua-widget__footer">
+          <form class="janua-widget__composer">
+            <input class="janua-widget__input" placeholder="Ask a question..." aria-label="Your message" />
+            <button class="janua-widget__send" type="submit" aria-label="Send message">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg>
+            </button>
+          </form>
+          ${
+            this.showsBranding
+              ? `<a class="janua-widget__branding" href="https://github.com/markd88/janua" target="_blank" rel="noopener noreferrer">Powered by Janua</a>`
+              : ""
+          }
+        </div>
+      </div>
     `;
     document.body.appendChild(this.root);
     this.messages = this.root.querySelector(".janua-widget__messages")!;
     this.input = this.root.querySelector(".janua-widget__input")!;
     this.sendButton = this.root.querySelector(".janua-widget__send")!;
-    this.root.querySelector(".janua-widget__bubble")!.addEventListener("click", () => this.open());
+    this.root.querySelector(".janua-widget__launcher")!.addEventListener("click", () => this.open());
     this.root.querySelector(".janua-widget__close")!.addEventListener("click", () => this.close());
     this.root.querySelector(".janua-widget__composer")!.addEventListener("submit", (event) => {
       event.preventDefault();
@@ -159,7 +172,7 @@ class JanuaWidget {
 
   private open(): void {
     this.root.querySelector<HTMLElement>(".janua-widget__panel")!.hidden = false;
-    this.root.querySelector<HTMLElement>(".janua-widget__bubble")!.hidden = true;
+    this.root.querySelector<HTMLElement>(".janua-widget__launcher")!.hidden = true;
     window.setTimeout(() => {
       document.addEventListener("pointerdown", this.handleOutsidePointerDown);
     }, 0);
@@ -168,7 +181,7 @@ class JanuaWidget {
 
   private close(): void {
     this.root.querySelector<HTMLElement>(".janua-widget__panel")!.hidden = true;
-    this.root.querySelector<HTMLElement>(".janua-widget__bubble")!.hidden = false;
+    this.root.querySelector<HTMLElement>(".janua-widget__launcher")!.hidden = false;
     document.removeEventListener("pointerdown", this.handleOutsidePointerDown);
   }
 
@@ -275,8 +288,10 @@ class JanuaWidget {
     const form = document.createElement("form");
     form.className = "janua-widget__lead-form";
     const title = document.createElement("strong");
-    title.textContent = "Want us to follow up?";
-    form.appendChild(title);
+    title.textContent = "How can we reach you?";
+    const note = document.createElement("p");
+    note.textContent = "We only use this to follow up on your request.";
+    form.append(title, note);
     for (const key of leadFormFieldKeys()) {
       const field = this.config.leadForm[key];
       if (!field.enabled) continue;
@@ -295,7 +310,7 @@ class JanuaWidget {
     }
     const submit = document.createElement("button");
     submit.type = "submit";
-    submit.textContent = "Send contact";
+    submit.textContent = "Send my details";
     form.appendChild(submit);
     form.addEventListener("submit", (event) => {
       event.preventDefault();
@@ -370,7 +385,6 @@ class JanuaWidget {
   private setSending(isSending: boolean): void {
     this.input.disabled = isSending;
     this.sendButton.disabled = isSending;
-    this.sendButton.textContent = isSending ? "Sending..." : "Send";
   }
 
   private scrollToBottom(): void {
@@ -382,77 +396,83 @@ class JanuaWidget {
     const style = document.createElement("style");
     style.id = "janua-widget-styles";
     style.textContent = `
-      .janua-widget { --janua-color: #4F46E5; font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; position: fixed; right: 20px; bottom: 20px; z-index: 2147483647; }
+      .janua-widget {
+        --janua-color: #232b3b; --janua-on-color: #ffffff;
+        --janua-panel: #ffffff; --janua-text: #151d2e; --janua-text-2: #5c6577; --janua-text-3: #969eae;
+        --janua-fill: #f1f2f8; --janua-line: rgba(52, 62, 92, .1); --janua-line-strong: rgba(52, 62, 92, .2);
+        position: fixed; right: 20px; bottom: 20px; z-index: 2147483647; color: var(--janua-text);
+        font: 14.5px/21px Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased;
+      }
+      .janua-widget--own-color { --janua-on-color: #ffffff; }
+      .janua-widget--dark {
+        --janua-panel: #161c29; --janua-text: #f1f3f8; --janua-text-2: #a4acbb; --janua-text-3: #7a8394;
+        --janua-fill: #232b3b; --janua-line: rgba(200, 208, 228, .12); --janua-line-strong: rgba(200, 208, 228, .24);
+      }
+      .janua-widget--dark:not(.janua-widget--own-color) { --janua-color: #eef0f6; --janua-on-color: #151d2e; }
+      @media (prefers-color-scheme: dark) {
+        .janua-widget:not(.janua-widget--light) {
+          --janua-panel: #161c29; --janua-text: #f1f3f8; --janua-text-2: #a4acbb; --janua-text-3: #7a8394;
+          --janua-fill: #232b3b; --janua-line: rgba(200, 208, 228, .12); --janua-line-strong: rgba(200, 208, 228, .24);
+        }
+        .janua-widget:not(.janua-widget--light):not(.janua-widget--own-color) { --janua-color: #eef0f6; --janua-on-color: #151d2e; }
+      }
+      /* A page's own rules for links, forms and paragraphs must not reach into the widget. */
+      .janua-widget, .janua-widget * { box-sizing: border-box; margin: 0; letter-spacing: normal; text-transform: none; }
+      .janua-widget a { font-weight: 400; }
+      .janua-widget button, .janua-widget input { font: inherit; }
+      .janua-widget svg { fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }
       .janua-widget--left { left: 20px; right: auto; }
-      .janua-widget__bubble[hidden], .janua-widget__panel[hidden] { display: none !important; }
-      .janua-widget__bubble { position: relative; display: inline-flex; align-items: center; gap: 12px; min-width: 168px; min-height: 58px; padding: 10px 18px 10px 10px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, .32); color: white; background: radial-gradient(circle at 24% 20%, rgba(255,255,255,.38), transparent 30%), linear-gradient(135deg, var(--janua-color), #111827 78%); box-shadow: 0 18px 45px rgba(15, 23, 42, .28), 0 0 0 1px rgba(255,255,255,.12) inset, 0 0 32px color-mix(in srgb, var(--janua-color) 45%, transparent); font: inherit; cursor: pointer; overflow: hidden; transition: transform 180ms ease, box-shadow 180ms ease, filter 180ms ease; animation: janua-widget-attention 3.8s ease-in-out infinite; }
-      .janua-widget__bubble::before { content: ""; position: absolute; inset: -80% -40%; background: linear-gradient(110deg, transparent 36%, rgba(255,255,255,.18) 46%, transparent 56%); transform: translateX(-36%); pointer-events: none; }
-      .janua-widget__bubble:hover { transform: translateY(-2px); filter: saturate(1.08); box-shadow: 0 24px 58px rgba(15, 23, 42, .34), 0 0 0 1px rgba(255,255,255,.16) inset, 0 0 42px color-mix(in srgb, var(--janua-color) 58%, transparent); }
-      .janua-widget__bubble:focus-visible { outline: 3px solid color-mix(in srgb, var(--janua-color) 34%, white); outline-offset: 4px; }
-      .janua-widget__bubble-orb { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 38px; height: 38px; border-radius: 999px; background: rgba(255,255,255,.16); box-shadow: 0 0 0 1px rgba(255,255,255,.2) inset; flex: 0 0 auto; }
-      .janua-widget__bubble-orb::before { content: ""; position: absolute; inset: 7px; border-radius: 999px; background: rgba(255,255,255,.16); filter: blur(6px); }
-      .janua-widget__bubble-orb svg { position: relative; width: 20px; height: 20px; fill: white; }
-      .janua-widget__bubble-copy { display: grid; gap: 1px; text-align: left; line-height: 1.05; }
-      .janua-widget__bubble-copy strong { font-size: 15px; font-weight: 850; letter-spacing: .01em; }
-      .janua-widget__bubble-copy small { color: rgba(255,255,255,.72); font-size: 11px; font-weight: 700; letter-spacing: .02em; }
-      .janua-widget__bubble-status { position: absolute; right: 12px; top: 10px; width: 9px; height: 9px; border-radius: 999px; background: #22c55e; box-shadow: 0 0 0 3px rgba(34,197,94,.2), 0 0 14px rgba(34,197,94,.9); }
-      .janua-widget__panel { display: flex; flex-direction: column; width: min(390px, calc(100vw - 32px)); height: 560px; max-height: calc(100vh - 40px); border-radius: 26px; overflow: hidden; background: linear-gradient(180deg, #ffffff 0%, #f8fafc 42%, #f1f5f9 100%); box-shadow: 0 24px 80px rgba(15, 23, 42, .24), 0 0 0 1px rgba(255,255,255,.7) inset; border: 1px solid rgba(15, 23, 42, .08); }
-      .janua-widget__header { display: flex; justify-content: space-between; align-items: center; padding: 14px 16px 10px; color: #111827; background: transparent; border-bottom: 0; }
-      .janua-widget__identity { display: flex; align-items: center; gap: 10px; min-width: 0; }
-      .janua-widget__identity-mark { width: 34px; height: 34px; border-radius: 14px; background: radial-gradient(circle at 35% 28%, rgba(255,255,255,.8), transparent 32%), linear-gradient(135deg, var(--janua-color), #111827); box-shadow: 0 10px 24px color-mix(in srgb, var(--janua-color) 25%, transparent); flex: 0 0 auto; }
-      .janua-widget__header span:not(.janua-widget__identity-mark) { display: block; color: #64748b; font-size: 12px; margin-top: 2px; }
-      .janua-widget__close { color: #475569; background: #f1f5f9; border: 1px solid rgba(15,23,42,.06); border-radius: 999px; width: 32px; height: 32px; cursor: pointer; font-size: 16px; line-height: 1; }
-      .janua-widget__close:hover { background: #e2e8f0; color: #0f172a; }
-      .janua-widget__messages { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 16px 16px; background: transparent; }
-      .janua-widget__message { max-width: 82%; padding: 10px 12px; margin: 0 0 10px; border-radius: 16px; line-height: 1.4; font-size: 14px; white-space: pre-wrap; }
-      .janua-widget__message--assistant { background: white; color: #111827; border: 1px solid #e5e7eb; }
-      .janua-widget__message--user { margin-left: auto; background: var(--janua-color); color: white; }
-      .janua-widget__composer { display: flex; gap: 8px; padding: 12px; border-top: 1px solid rgba(15, 23, 42, .07); background: rgba(255,255,255,.5); backdrop-filter: blur(18px); }
-      .janua-widget__input, .janua-widget__lead-form input { flex: 1; border: 1px solid rgba(148, 163, 184, .55); border-radius: 14px; padding: 10px 12px; font: inherit; background: rgba(255,255,255,.86); }
-      .janua-widget__send, .janua-widget__lead-form button { border: 0; border-radius: 12px; background: var(--janua-color); color: white; padding: 10px 14px; font-weight: 700; cursor: pointer; }
-      .janua-widget__send:disabled, .janua-widget__input:disabled { opacity: .65; cursor: not-allowed; }
-      .janua-widget__lead-form { display: grid; gap: 8px; padding: 12px; margin: 0 0 10px; background: #fff; border: 1px solid #c7d2fe; border-radius: 16px; }
-      .janua-widget__lead-field { display: grid; gap: 4px; color: #334155; font-size: 12px; font-weight: 700; }
-      .janua-widget__loader { display: inline-flex; gap: 4px; margin-left: 6px; vertical-align: middle; }
-      .janua-widget__loader span { width: 6px; height: 6px; border-radius: 999px; background: var(--janua-color); animation: janua-widget-pulse 900ms ease-in-out infinite; }
+      .janua-widget__launcher[hidden], .janua-widget__panel[hidden] { display: none !important; }
+      .janua-widget__launcher { display: inline-flex; align-items: center; gap: 9px; height: 48px; padding: 0 18px 0 14px; border: 0; border-radius: 999px; background: var(--janua-color); color: var(--janua-on-color); font-size: 15px; font-weight: 550; cursor: pointer; box-shadow: 0 8px 24px rgba(21, 29, 46, .22); transition: transform 160ms ease, box-shadow 160ms ease; }
+      .janua-widget__launcher:hover { transform: translateY(-1px); box-shadow: 0 12px 28px rgba(21, 29, 46, .26); }
+      .janua-widget__launcher svg { width: 20px; height: 20px; stroke-width: 1.8; }
+      .janua-widget__launcher:focus-visible, .janua-widget__close:focus-visible, .janua-widget__send:focus-visible, .janua-widget__lead-form button:focus-visible { outline: 2px solid #2f6ae6; outline-offset: 2px; }
+      .janua-widget__panel { display: flex; flex-direction: column; width: min(372px, calc(100vw - 32px)); height: 600px; max-height: calc(100vh - 40px); border-radius: 18px; overflow: hidden; background: var(--janua-panel); box-shadow: 0 0 0 1px var(--janua-line), 0 20px 56px rgba(21, 29, 46, .2); }
+      .janua-widget__header { display: flex; align-items: center; gap: 10px; padding: 14px 14px 12px 16px; border-bottom: 1px solid var(--janua-line); }
+      .janua-widget__mark { display: grid; place-items: center; flex: 0 0 auto; width: 32px; height: 32px; border-radius: 10px; background: var(--janua-color); color: var(--janua-on-color); font-size: 14px; font-weight: 600; }
+      .janua-widget__identity { display: grid; min-width: 0; }
+      .janua-widget__title { overflow: hidden; font-size: 15px; font-weight: 600; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; }
+      .janua-widget__subtitle { display: flex; align-items: center; gap: 5px; color: var(--janua-text-2); font-size: 12.5px; line-height: 16px; }
+      .janua-widget__subtitle::before { content: ""; width: 6px; height: 6px; border-radius: 999px; background: #2a9d4b; }
+      .janua-widget__close { display: grid; place-items: center; width: 32px; height: 32px; margin-left: auto; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--janua-text-2); cursor: pointer; }
+      .janua-widget__close:hover { background: var(--janua-fill); color: var(--janua-text); }
+      .janua-widget__close svg { width: 16px; height: 16px; stroke-width: 1.8; }
+      .janua-widget__messages { display: flex; flex: 1; flex-direction: column; gap: 8px; min-height: 0; overflow-y: auto; padding: 16px; }
+      .janua-widget__message { max-width: 82%; padding: 9px 13px; border-radius: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+      .janua-widget__message--assistant { align-self: flex-start; border-bottom-left-radius: 5px; background: var(--janua-fill); }
+      .janua-widget__message--user { align-self: flex-end; border-bottom-right-radius: 5px; background: var(--janua-color); color: var(--janua-on-color); }
+      .janua-widget__footer { padding: 10px 12px 12px; }
+      .janua-widget__composer { display: flex; align-items: center; gap: 6px; padding: 5px 5px 5px 12px; border: 1px solid var(--janua-line-strong); border-radius: 12px; }
+      .janua-widget__composer:focus-within { border-color: #2f6ae6; box-shadow: 0 0 0 3px rgba(47, 106, 230, .16); }
+      .janua-widget__input { flex: 1; min-width: 0; padding: 0; border: 0; outline: 0; background: transparent; color: var(--janua-text); }
+      .janua-widget__input::placeholder, .janua-widget__lead-form input::placeholder { color: var(--janua-text-3); }
+      .janua-widget__send { display: grid; place-items: center; flex: 0 0 auto; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 9px; background: var(--janua-color); color: var(--janua-on-color); cursor: pointer; }
+      .janua-widget__send svg { width: 16px; height: 16px; stroke-width: 2; }
+      .janua-widget__send:disabled, .janua-widget__input:disabled { opacity: .55; cursor: not-allowed; }
+      .janua-widget__branding { display: block; padding-top: 8px; color: var(--janua-text-3); font-size: 11.5px; line-height: 14px; text-align: center; text-decoration: none; }
+      .janua-widget__branding:hover { color: var(--janua-text-2); }
+      .janua-widget__lead-form { display: grid; align-self: stretch; gap: 10px; padding: 14px; border: 1px solid var(--janua-line); border-radius: 14px; box-shadow: 0 1px 2px rgba(52, 62, 92, .05); }
+      .janua-widget__lead-form strong { font-size: 14.5px; font-weight: 600; }
+      .janua-widget__lead-form p { margin-top: -6px; color: var(--janua-text-2); font-size: 13px; line-height: 18px; }
+      .janua-widget__lead-field { display: grid; gap: 4px; color: var(--janua-text-2); font-size: 12.5px; font-weight: 500; line-height: 16px; }
+      .janua-widget__lead-form input { width: 100%; height: 36px; padding: 0 10px; border: 1px solid var(--janua-line-strong); border-radius: 9px; outline: 0; background: transparent; color: var(--janua-text); }
+      .janua-widget__lead-form input:focus { border-color: #2f6ae6; box-shadow: 0 0 0 3px rgba(47, 106, 230, .16); }
+      .janua-widget__lead-form button { height: 38px; border: 0; border-radius: 9px; background: var(--janua-color); color: var(--janua-on-color); font-weight: 550; cursor: pointer; }
+      .janua-widget__loader { display: inline-flex; gap: 4px; padding: 6px 0; vertical-align: middle; }
+      .janua-widget__loader span { width: 6px; height: 6px; border-radius: 999px; background: var(--janua-text-3); animation: janua-widget-pulse 900ms ease-in-out infinite; }
       .janua-widget__loader span:nth-child(2) { animation-delay: 120ms; }
       .janua-widget__loader span:nth-child(3) { animation-delay: 240ms; }
-      @keyframes janua-widget-attention { 0%, 72%, 100% { transform: translateY(0) scale(1); } 78% { transform: translateY(-2px) scale(1.015); } 84% { transform: translateY(0) scale(1); } }
-      .janua-widget--dark .janua-widget__panel { background: linear-gradient(180deg, #0f172a 0%, #0b1120 48%, #020617 100%); border-color: rgba(148, 163, 184, .24); }
-      .janua-widget--dark .janua-widget__header { background: transparent; color: #f8fafc; border-color: transparent; }
-      .janua-widget--dark .janua-widget__header span:not(.janua-widget__identity-mark) { color: #94a3b8; }
-      .janua-widget--dark .janua-widget__close { background: rgba(148, 163, 184, .14); color: #e2e8f0; border-color: rgba(148, 163, 184, .2); }
-      .janua-widget--dark .janua-widget__messages { background: transparent; }
-      .janua-widget--dark .janua-widget__message--assistant,
-      .janua-widget--dark .janua-widget__lead-form { background: #111827; color: #f8fafc; border-color: rgba(148, 163, 184, .25); }
-      .janua-widget--dark .janua-widget__composer { background: rgba(15, 23, 42, .56); border-color: rgba(148, 163, 184, .18); }
-      .janua-widget--dark .janua-widget__input,
-      .janua-widget--dark .janua-widget__lead-form input { background: #020617; color: #f8fafc; border-color: rgba(148, 163, 184, .35); }
-      @keyframes janua-widget-pulse { 0%, 80%, 100% { transform: translateY(0); opacity: .35; } 40% { transform: translateY(-5px); opacity: 1; } }
+      @keyframes janua-widget-pulse { 0%, 80%, 100% { transform: translateY(0); opacity: .4; } 40% { transform: translateY(-3px); opacity: 1; } }
       @media (prefers-reduced-motion: reduce) {
-        .janua-widget__bubble, .janua-widget__loader span { animation: none; transition: none; }
-      }
-      @media (prefers-color-scheme: dark) {
-        .janua-widget:not(.janua-widget--light) .janua-widget__panel { background: linear-gradient(180deg, #0f172a 0%, #0b1120 48%, #020617 100%); border-color: rgba(148, 163, 184, .24); }
-        .janua-widget:not(.janua-widget--light) .janua-widget__header { background: transparent; color: #f8fafc; border-color: transparent; }
-        .janua-widget:not(.janua-widget--light) .janua-widget__header span:not(.janua-widget__identity-mark) { color: #94a3b8; }
-        .janua-widget:not(.janua-widget--light) .janua-widget__close { background: rgba(148, 163, 184, .14); color: #e2e8f0; border-color: rgba(148, 163, 184, .2); }
-        .janua-widget:not(.janua-widget--light) .janua-widget__messages { background: transparent; }
-        .janua-widget:not(.janua-widget--light) .janua-widget__message--assistant,
-        .janua-widget:not(.janua-widget--light) .janua-widget__lead-form { background: #111827; color: #f8fafc; border-color: rgba(148, 163, 184, .25); }
-        .janua-widget:not(.janua-widget--light) .janua-widget__composer { background: rgba(15, 23, 42, .56); border-color: rgba(148, 163, 184, .18); }
-        .janua-widget:not(.janua-widget--light) .janua-widget__input,
-        .janua-widget:not(.janua-widget--light) .janua-widget__lead-form input { background: #020617; color: #f8fafc; border-color: rgba(148, 163, 184, .35); }
+        .janua-widget__launcher, .janua-widget__loader span { animation: none; transition: none; }
       }
       @media (max-height: 640px) {
         .janua-widget__panel { height: calc(100vh - 24px); max-height: calc(100vh - 24px); }
       }
       @media (max-width: 420px) {
-        .janua-widget { left: 12px; right: 12px; bottom: 12px; }
-        .janua-widget__bubble { min-width: 100%; justify-content: center; }
-        .janua-widget__panel { width: 100%; border-radius: 22px; }
-        .janua-widget__composer { flex-direction: column; }
-        .janua-widget__send { width: 100%; }
+        .janua-widget { left: 12px; right: 12px; bottom: 12px; text-align: right; }
+        .janua-widget--left { text-align: left; }
+        .janua-widget__panel { width: 100%; text-align: left; }
       }
     `;
     document.head.appendChild(style);
@@ -531,7 +551,7 @@ function boot(): void {
   const script = bootScript ?? document.querySelector<HTMLScriptElement>("script[data-token][src]");
   const token = script?.dataset.token ?? "dev-site-token";
   const baseUrl = resolveBaseUrl(script);
-  new JanuaWidget({ token, baseUrl });
+  new JanuaWidget({ token, baseUrl, showsBranding: script?.dataset.branding !== "off" });
 }
 
 function resolveBaseUrl(script: HTMLScriptElement | null | undefined): string {

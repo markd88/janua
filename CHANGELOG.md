@@ -64,6 +64,9 @@ Janua has no compatibility guarantees yet. Check these before upgrading.
 - The Admin has a new look: white panels on a pale page, tables without boxes around them, and a lead's status as a coloured tag (green for New, blue for Contacted, grey for Not interested). The sidebar groups its pages under "Manage" and "Install". The heading "Lead Center" and "Refresh Leads" now share one line, also while the inbox is empty.
 - The sign-in page no longer shows the default Admin password. It says where the password is set, and the README still has the default.
 - `PUT /api/admin/business-info` now accepts at most 20 custom fields and answers 400 `REQUEST_INVALID` with `customFields: At most 20 custom fields are allowed` for more. Before, a form with many long fields failed for being too large, with no hint at the reason.
+- The chat widget has a new look to match the Admin: a plain button that says "Chat with us", a white panel with a title bar, grey and coloured message bubbles, and a send button inside the message field. The contact form is titled "How can we reach you?" and its button says "Send my details". A "Powered by Janua" line links to the project; add `data-branding="off"` to the script tag to hide it.
+- The widget's default colour is now `#232B3B` instead of `#4F46E5`. In dark mode the default colour becomes a light one; a colour you chose yourself is kept.
+- The widget resets margins, letter spacing and link weight inside itself, so the rules of the page it sits on change it less.
 - The server now serves every file of the Admin build under `/admin/`, not only `admin.js`, and browsers keep files with a hash in their name for a year. A path with a file extension that is not in the build now returns 404 instead of the Admin page. If a proxy in front of Janua only lets `/admin/admin.js` through, allow `/admin/*`.
 
 ### Added

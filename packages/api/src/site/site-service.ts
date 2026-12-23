@@ -67,7 +67,7 @@ export function createSiteService({
 
     getWidgetConfig(): PublicWidgetConfig {
       return {
-        color: settingsDao.get("widget.color") ?? "#4F46E5",
+        color: settingsDao.get("widget.color") ?? "#232B3B",
         position: (settingsDao.get("widget.position") as PublicWidgetConfig["position"]) ?? "bottom-right",
         greeting: settingsDao.get("widget.greeting") ?? "Hi! How can I help today?",
         avatarUrl: settingsDao.get("widget.avatar_url") ?? "",
