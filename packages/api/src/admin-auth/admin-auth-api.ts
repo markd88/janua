@@ -1,12 +1,12 @@
 import { createHash } from "node:crypto";
 import { createRoute, type OpenAPIHono } from "@hono/zod-openapi";
-import type { Context } from "hono";
+import type { Context, MiddlewareHandler } from "hono";
 import { z } from "zod";
 import type { AppConfig } from "../common/config/config-types.js";
 import { ForbiddenError, UnauthorizedError } from "../common/error/app-error.js";
 import { ADMIN_SECURITY, errorResponses, jsonBody, jsonResponse } from "../common/http/api-contract.js";
 import { createApiRouter } from "../common/http/api-router.js";
-import { clientAddress, type RateLimitKeyResolver } from "../common/http/rate-limit.js";
+import { clientAddressKey, type RateLimitKeyResolver } from "../common/http/rate-limit.js";
 import type { AdminAuthService } from "./admin-auth-service.js";
 import { hashSessionToken } from "./password-util.js";
 
@@ -52,9 +52,16 @@ const getAdminSessionRoute = createRoute({
   },
 });
 
+/** Refuses requests that a browser sent from another site. Put it before the limits, so that they do not count these. */
+export const requireSameOrigin: MiddlewareHandler = async (c, next) => {
+  if (!isSameOriginRequest(c)) throw new ForbiddenError("Admin API requires a same-origin request");
+  await next();
+};
+
 /**
  * Login and logout, plus the guard for every other `/api/admin/*` route.
  * Mount it before the APIs that define those routes: the guard only covers what is registered after it.
+ * It relies on `requireSameOrigin` having run.
  */
 export function createAdminAuthApi({
   adminAuthService,
@@ -65,11 +72,6 @@ export function createAdminAuthApi({
 }): OpenAPIHono {
   const api = createApiRouter();
   registerSecuritySchemes(api);
-
-  api.use("/api/admin/*", async (c, next) => {
-    if (!isSameOriginRequest(c)) throw new ForbiddenError("Admin API requires a same-origin request");
-    await next();
-  });
 
   api.openapi(adminLoginRoute, (c) => {
     const { token, expiresAt } = adminAuthService.login(c.req.valid("json").password);
@@ -100,6 +102,8 @@ export function createAdminAuthApi({
 /**
  * Limits each valid session or API key separately on each path, and all other requests by address.
  * Those share one limit for every path: the guard answers on any path, so a new one must not allow more guesses.
+ * Once it is used up, the address cannot use a valid API key either. Otherwise the key that is not refused would be
+ * the right one, and guessing could go on. Sessions still work: their tokens are too long to guess.
  */
 export function createAdminRateLimitKeyResolver({
   adminAuthService,
@@ -109,22 +113,24 @@ export function createAdminRateLimitKeyResolver({
   trustProxy: boolean;
 }): RateLimitKeyResolver {
   return (c) => {
+    const anonymousKey = `admin-anon:${clientAddressKey(c, trustProxy)}`;
     const sessionToken = readCookie(c, ADMIN_SESSION_COOKIE);
     const apiKey = readApiKey(c);
     const credential = adminAuthService.identifyCredential({ sessionToken, apiKey });
     if (credential === "session" && sessionToken) {
-      return `admin-session:${hashSessionToken(sessionToken).slice(0, 16)}:${c.req.path}`;
+      return { key: `admin-session:${hashSessionToken(sessionToken).slice(0, 16)}:${c.req.path}` };
     }
     if (credential === "api-key" && apiKey) {
-      return `admin-key:${createHash("sha256").update(apiKey).digest("hex").slice(0, 16)}:${c.req.path}`;
+      const keyHash = createHash("sha256").update(apiKey).digest("hex").slice(0, 16);
+      return { key: `admin-key:${keyHash}:${c.req.path}`, blockedByKey: anonymousKey };
     }
-    return `admin-anon:${clientAddress(c, trustProxy)}`;
+    return { key: anonymousKey };
   };
 }
 
 /** Limits login attempts by address, whatever credentials the request carries. */
 export function createAdminLoginRateLimitKeyResolver(trustProxy: boolean): RateLimitKeyResolver {
-  return (c) => `admin-login:${clientAddress(c, trustProxy)}`;
+  return (c) => ({ key: `admin-login:${clientAddressKey(c, trustProxy)}` });
 }
 
 /** The names used by ADMIN_SECURITY. */

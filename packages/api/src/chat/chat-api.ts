@@ -1,10 +1,11 @@
+import { createHash } from "node:crypto";
 import { createRoute, type OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import { streamSSE } from "hono/streaming";
 import { z } from "zod";
 import { errorResponses, jsonBody } from "../common/http/api-contract.js";
 import { createApiRouter } from "../common/http/api-router.js";
-import { clientAddress, type RateLimitKeyResolver } from "../common/http/rate-limit.js";
+import { clientAddressKey, type RateLimitKeyResolver } from "../common/http/rate-limit.js";
 import type { ChatService } from "./chat-service.js";
 import { chatRequestSchema } from "./chat-types.js";
 
@@ -53,14 +54,17 @@ export function createChatApi({ chatService }: { chatService: ChatService }): Op
  */
 export function createChatRateLimitKeyResolver(trustProxy: boolean): RateLimitKeyResolver {
   return async (c: Context) => {
-    const client = clientAddress(c, trustProxy);
+    const client = clientAddressKey(c, trustProxy);
     const body = await c.req.raw
       .clone()
       .json()
       .catch(() => null);
 
-    if (!isRateLimitChatBody(body)) return `chat:${client}`;
-    return `chat:${body.siteToken}:${body.visitorId}:${body.conversationId}:${client}`;
+    if (!isRateLimitChatBody(body)) return { key: `chat:${client}` };
+    // Hashed, because the IDs are not validated yet and can have any length.
+    const ids = JSON.stringify([body.siteToken, body.visitorId, body.conversationId]);
+    const conversation = createHash("sha256").update(ids).digest("hex").slice(0, 32);
+    return { key: `chat:${conversation}:${client}` };
   };
 }
 

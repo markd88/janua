@@ -102,7 +102,7 @@ Before exposing Janua publicly:
 - Change the default Admin API key with `JANUA_ADMIN_API_KEY`. It gives the same access as the password, and also defaults to `admin-key`.
 - Set `JANUA_PUBLIC_BASE_URL` to the public URL where Janua is hosted.
 - Set `JANUA_ALLOWED_ORIGINS` to the website origins that are allowed to use the widget.
-- Keep rate limiting on, especially for public chat requests. If Janua runs behind a reverse proxy, set `JANUA_TRUST_PROXY=true`, or all visitors share one limit.
+- Keep rate limiting on, especially for public chat requests. If Janua runs behind a reverse proxy, set `JANUA_TRUST_PROXY=true`, or all visitors share one limit: see the conditions below.
 - Before upgrades, read the [changelog](./CHANGELOG.md), stop Janua, and back up the `data` folder and `config/agent-config.json`.
 - Test the full lead flow from widget question to `Lead Inbox`.
 
@@ -110,9 +110,13 @@ The widget `data-token` is public and can be copied, so anyone can send chat req
 
 - **Per address:** 60 requests to each public endpoint, chat included (`JANUA_RATE_LIMIT_MAX`). Making up new visitor or conversation IDs does not get around it.
 - **Per conversation:** 10 chat messages (`JANUA_CHAT_RATE_LIMIT_MAX`).
-- **Admin:** 10 login attempts per address (`JANUA_ADMIN_LOGIN_RATE_LIMIT_MAX`), and 120 requests per address without a valid session or API key (`JANUA_ADMIN_RATE_LIMIT_MAX`).
+- **Admin:** 10 login attempts per address (`JANUA_ADMIN_LOGIN_RATE_LIMIT_MAX`), and 120 requests per address without a valid session or API key (`JANUA_ADMIN_RATE_LIMIT_MAX`). An address that uses up the second limit cannot use a valid API key either until the window ends, so scripts that share an address with someone guessing keys are blocked too.
 
-The address is that of the network connection. Behind a reverse proxy, every connection comes from the proxy, so Janua can only tell visitors apart with `JANUA_TRUST_PROXY=true`. It then uses the last entry of `X-Forwarded-For`, or `X-Real-IP`. Leave the setting off without a proxy, because clients could then send any address they like. Some Docker setups, such as Docker Desktop, also hide visitors' addresses unless a proxy passes them on.
+The address is that of the network connection. IPv6 addresses count per /64 network. Behind a reverse proxy, every connection comes from the proxy, so Janua can only tell visitors apart with `JANUA_TRUST_PROXY=true`. It then uses the last entry of `X-Forwarded-For`, or `X-Real-IP` if that header is missing.
+
+- **Turn it on only if your proxy appends the visitor's address to `X-Forwarded-For`, overwrites the header, or removes it and sets `X-Real-IP`.** A proxy that sets only `X-Real-IP` and passes the client's `X-Forwarded-For` on lets clients choose their address. So does having no proxy at all.
+- **Only one proxy is supported.** Behind two, the last entry is the address of the outer one.
+- **Without it behind a proxy, all visitors count as one address.** They share the chat limit, and failed logins by anyone block Admin sign-in for everyone until the window ends. Sessions that are already signed in keep working. The same happens where the container runtime hides client addresses, as Docker Desktop does.
 
 Many addresses together can still send many messages, so set a spending limit with your model provider too.
 

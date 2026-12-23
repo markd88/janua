@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
-import type { Hono } from "hono";
+import { Hono } from "hono";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createChatRateLimitKeyResolver } from "../src/chat/chat-api.js";
 import { LlmRequestError, type ChatChunk, type LlmClient, type Message } from "../src/clients/llm/llm-types.js";
 import { DEFAULT_PROMPT_TEMPLATES } from "../src/common/config/prompt-templates.js";
 import { AgentTraceTurn } from "../src/common/trace/agent-trace.js";
@@ -45,6 +46,34 @@ describe("Chat rate limit per address", () => {
     expect((await sendFirstMessage(app, { "x-forwarded-for": "203.0.113.1" })).status).toBe(200);
     expect((await sendFirstMessage(app, { "x-forwarded-for": "10.0.0.1, 203.0.113.1" })).status).toBe(429);
     expect((await sendFirstMessage(app, { "x-forwarded-for": "203.0.113.2" })).status).toBe(200);
+  });
+
+  it("answers preflight requests without counting them", async () => {
+    const { app } = createTestApp({ env: { JANUA_RATE_LIMIT_MAX: "1" } });
+
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const preflight = await app.request("/api/chat", {
+        method: "OPTIONS",
+        headers: { Origin: "https://customer.example", "Access-Control-Request-Method": "POST" },
+      });
+      expect(preflight.status).toBe(204);
+      expect(preflight.headers.get("access-control-allow-origin")).toBe("https://customer.example");
+    }
+    expect((await sendFirstMessage(app)).status).toBe(200);
+  });
+
+  it("keeps the size of the key independent of the IDs the caller sends", async () => {
+    const resolveKey = createChatRateLimitKeyResolver(false);
+    const app = new Hono().post("/", async (c) => c.json((await resolveKey(c)).key));
+    const keyFor = async (visitorId: string) => {
+      const body = JSON.stringify({ siteToken: "token", visitorId, conversationId: "conv" });
+      return (await (await app.request("/", { method: "POST", body })).json()) as string;
+    };
+
+    const long = await keyFor("v".repeat(10_000));
+
+    expect(long).toHaveLength((await keyFor("v")).length);
+    expect(long).not.toBe(await keyFor("v"));
   });
 
   it("lets several visitors behind one address chat with the default limits", async () => {

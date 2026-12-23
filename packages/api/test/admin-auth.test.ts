@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Hono } from "hono";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAdminAuthDao } from "../src/admin-auth/admin-auth-dao.js";
 import { createAdminAuthService } from "../src/admin-auth/admin-auth-service.js";
 import { DEFAULT_ADMIN_KEY } from "../src/common/config/config-types.js";
@@ -184,6 +184,10 @@ describe("Admin auth API", () => {
 });
 
 describe("Admin rate limits", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   function login(app: Hono, password: string, headers: Record<string, string> = {}) {
     return app.request("/api/admin/login", {
       method: "POST",
@@ -229,18 +233,67 @@ describe("Admin rate limits", () => {
     expect((await login(app, DEFAULT_ADMIN_KEY, { "x-forwarded-for": "203.0.113.2" })).status).toBe(200);
   });
 
-  it("counts valid sessions, valid API keys and anonymous requests separately", async () => {
-    const { app } = createTestApp({ env: { JANUA_ADMIN_RATE_LIMIT_MAX: "1" } });
+  it("limits a caller that guesses keys with OPTIONS requests", async () => {
+    const { app } = createTestApp({ env: { JANUA_ADMIN_RATE_LIMIT_MAX: "2" } });
+    const guess = async (key: string) =>
+      (await app.request("/api/admin/leads", { method: "OPTIONS", headers: { "x-api-key": key } })).status;
+
+    expect(await guess("wrong-1")).toBe(401);
+    expect(await guess("wrong-2")).toBe(401);
+    expect(await guess("wrong-3")).toBe(429);
+    expect(await guess(DEFAULT_ADMIN_KEY)).toBe(429);
+  });
+
+  it("does not reveal the right API key once an address has used up its guesses", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const { app } = createTestApp({ env: { JANUA_ADMIN_RATE_LIMIT_MAX: "2", JANUA_TRUST_PROXY: "true" } });
+    const attacker = { "x-forwarded-for": "203.0.113.1" };
+    const elsewhere = { "x-forwarded-for": "203.0.113.2" };
+    const session = { Cookie: (await login(app, DEFAULT_ADMIN_KEY, elsewhere)).headers.get("set-cookie") ?? "" };
+    const request = (key: string, headers = attacker) =>
+      app.request("/api/admin/session", { headers: { ...headers, "x-api-key": key } });
+
+    expect((await request("wrong-1")).status).toBe(401);
+    expect((await request("wrong-2")).status).toBe(401);
+    const wrong = await request("wrong-3");
+    const right = await request(DEFAULT_ADMIN_KEY);
+    expect([wrong.status, right.status]).toEqual([429, 429]);
+    expect(Object.fromEntries(right.headers)).toEqual(Object.fromEntries(wrong.headers));
+    expect(await right.json()).toEqual(await wrong.json());
+
+    expect(await statusOf(app, { ...attacker, ...session })).toBe(200);
+    expect((await request(DEFAULT_ADMIN_KEY, elsewhere)).status).toBe(200);
+
+    vi.advanceTimersByTime(60_001);
+    expect((await request(DEFAULT_ADMIN_KEY)).status).toBe(200);
+  });
+
+  it("does not count refused cross-origin requests", async () => {
+    const { app } = createTestApp({
+      env: { JANUA_ADMIN_LOGIN_RATE_LIMIT_MAX: "2", JANUA_ADMIN_RATE_LIMIT_MAX: "2" },
+    });
+
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      expect((await login(app, "wrong", { Origin: "https://evil.example" })).status).toBe(403);
+    }
+    expect((await login(app, DEFAULT_ADMIN_KEY)).status).toBe(200);
+  });
+
+  it("counts a valid credential by itself, even next to an invalid one", async () => {
+    const { app } = createTestApp({ env: { JANUA_ADMIN_RATE_LIMIT_MAX: "2" } });
     const session = { Cookie: (await login(app, DEFAULT_ADMIN_KEY)).headers.get("set-cookie") ?? "" };
     const invalidSession = { Cookie: "janua_admin_session=made-up" };
-    // The login used up the anonymous limit.
-    expect(await statusOf(app, invalidSession)).toBe(429);
+    const apiKey = { "x-api-key": DEFAULT_ADMIN_KEY };
 
-    // A valid credential decides the limit even next to an invalid one.
     expect(await statusOf(app, { ...session, "x-api-key": "wrong" })).toBe(200);
+    expect(await statusOf(app, session)).toBe(200);
     expect(await statusOf(app, session)).toBe(429);
-    expect(await statusOf(app, { ...invalidSession, "x-api-key": DEFAULT_ADMIN_KEY })).toBe(200);
-    expect(await statusOf(app, { "x-api-key": DEFAULT_ADMIN_KEY })).toBe(429);
+    expect(await statusOf(app, { ...invalidSession, ...apiKey })).toBe(200);
+    expect(await statusOf(app, apiKey)).toBe(200);
+    expect(await statusOf(app, apiKey)).toBe(429);
+    // The login was the only request so far that counts as anonymous.
+    expect(await statusOf(app, invalidSession)).toBe(401);
+    expect(await statusOf(app, invalidSession)).toBe(429);
   });
 
   it("identifies a credential without recording that the session was used", () => {

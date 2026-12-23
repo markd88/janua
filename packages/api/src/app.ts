@@ -3,6 +3,7 @@ import {
   createAdminAuthApi,
   createAdminLoginRateLimitKeyResolver,
   createAdminRateLimitKeyResolver,
+  requireSameOrigin,
 } from "./admin-auth/admin-auth-api.js";
 import { createAdminAuthDao } from "./admin-auth/admin-auth-dao.js";
 import { createAdminAuthService } from "./admin-auth/admin-auth-service.js";
@@ -96,6 +97,7 @@ export function createApp(dependencies: AppDependencies, services = createServic
     createRateLimitMiddleware(chatRateLimit, chatRateLimitKey),
   );
 
+  app.use("/api/admin/*", requireSameOrigin);
   const { trustProxy } = adminRateLimit;
   const adminRateLimitKey = createAdminRateLimitKeyResolver({ adminAuthService, trustProxy });
   app.use("/api/admin/*", createRateLimitMiddleware(adminRateLimit, adminRateLimitKey));

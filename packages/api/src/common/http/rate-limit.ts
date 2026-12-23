@@ -1,6 +1,7 @@
 import { getConnInfo } from "@hono/node-server/conninfo";
 import type { Context, MiddlewareHandler } from "hono";
 import { TooManyRequestsError } from "../error/app-error.js";
+import { networkClient } from "./network-address.js";
 
 export interface RateLimitOptions {
   enabled: boolean;
@@ -15,10 +16,19 @@ type RateLimitBucket = {
   resetAt: number;
 };
 
-/** Returns the whole key of the limit a request counts towards. The path is not added to it. */
-export type RateLimitKeyResolver = (c: Context) => string | Promise<string>;
+export interface RateLimitKey {
+  /** The limit the request counts towards. The path is not added to it. */
+  key: string;
+  /** Another limit that also refuses the request once it is used up. The request does not count towards it. */
+  blockedByKey?: string;
+}
 
-/** Limits each address separately on each path, unless `resolveKey` groups requests differently. */
+export type RateLimitKeyResolver = (c: Context) => RateLimitKey | Promise<RateLimitKey>;
+
+/**
+ * Limits each client address separately on each path, unless `resolveKey` groups requests differently.
+ * Counts every method. CORS preflights are not counted where the CORS middleware runs first, because it answers them.
+ */
 export function createRateLimitMiddleware(
   options: RateLimitOptions,
   resolveKey?: RateLimitKeyResolver,
@@ -26,7 +36,7 @@ export function createRateLimitMiddleware(
   const buckets = new Map<string, RateLimitBucket>();
 
   return async (c, next) => {
-    if (!options.enabled || c.req.method === "OPTIONS") {
+    if (!options.enabled) {
       await next();
       return;
     }
@@ -37,17 +47,25 @@ export function createRateLimitMiddleware(
       trimOldestBuckets(buckets, options.maxBuckets);
     }
 
-    const key = resolveKey ? await resolveKey(c) : `${clientAddress(c, options.trustProxy)}:${c.req.path}`;
-    const current = buckets.get(key);
-    const bucket = current && current.resetAt > now ? current : { count: 0, resetAt: now + options.windowMs };
-
-    if (bucket.count >= options.max) {
-      buckets.set(key, bucket);
+    const { key, blockedByKey } = resolveKey
+      ? await resolveKey(c)
+      : { key: `${clientAddressKey(c, options.trustProxy)}:${c.req.path}` };
+    const liveBucket = (bucketKey: string) => {
+      const bucket = buckets.get(bucketKey);
+      return bucket && bucket.resetAt > now ? bucket : undefined;
+    };
+    const refuse = (resetAt: number): never => {
       c.header("X-RateLimit-Limit", String(options.max));
       c.header("X-RateLimit-Remaining", "0");
-      c.header("X-RateLimit-Reset", String(Math.ceil(bucket.resetAt / 1000)));
+      c.header("X-RateLimit-Reset", String(Math.ceil(resetAt / 1000)));
       throw new TooManyRequestsError("Too many requests. Please try again later.");
-    }
+    };
+
+    const blocking = blockedByKey === undefined ? undefined : liveBucket(blockedByKey);
+    if (blocking && blocking.count >= options.max) refuse(blocking.resetAt);
+
+    const bucket = liveBucket(key) ?? { count: 0, resetAt: now + options.windowMs };
+    if (bucket.count >= options.max) refuse(bucket.resetAt);
 
     bucket.count += 1;
     buckets.set(key, bucket);
@@ -85,6 +103,11 @@ export function clientAddress(c: Context, trustProxy: boolean): string {
     ? c.req.header("x-forwarded-for")?.split(",").at(-1)?.trim() || c.req.header("x-real-ip")?.trim()
     : undefined;
   return proxyAddress || connectionAddress(c) || "unknown";
+}
+
+/** The part of a rate limit key that stands for the client. Use it instead of the address, which IPv6 clients can vary. */
+export function clientAddressKey(c: Context, trustProxy: boolean): string {
+  return networkClient(clientAddress(c, trustProxy));
 }
 
 function connectionAddress(c: Context): string | undefined {

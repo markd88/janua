@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
-import { clientAddress } from "../src/common/http/rate-limit.js";
+import { clientAddress, clientAddressKey } from "../src/common/http/rate-limit.js";
 import { adminHeaders, createTestApp } from "./test-app.js";
 
 /** What `@hono/node-server` passes to the app with each request, reduced to the connection's address. */
@@ -44,6 +44,42 @@ describe("clientAddress", () => {
     expect(await addressOf(true, {}, connectionFrom(undefined))).toBe("unknown");
     expect(await addressOf(true, {})).toBe("unknown");
   });
+});
+
+describe("clientAddressKey", () => {
+  async function keyOf(forwardedFor: string): Promise<string> {
+    const app = new Hono().get("/", (c) => c.text(clientAddressKey(c, true)));
+    const response = await app.request("/", { headers: { "x-forwarded-for": forwardedFor } });
+    expect(response.status).toBe(200);
+    return response.text();
+  }
+
+  it.each([
+    ["addresses in one IPv6 /64", "2001:db8::1", "2001:db8:0:0:ffff:1:2:3"],
+    ["spellings of one IPv6 network", "2001:DB8:0:1::", "2001:0db8:0000:0001:0:0:0:9"],
+    ["an IPv4 address and its IPv4-mapped form", "203.0.113.5", "::ffff:203.0.113.5"],
+    ["an IPv4 address and its hexadecimal IPv4-mapped form", "203.0.113.5", "::ffff:cb00:7105"],
+    ["an IPv4 address with and without a port", "203.0.113.5", "203.0.113.5:49152"],
+    ["an IPv6 address with and without a port", "2001:db8::1", "[2001:db8::1]:49152"],
+    ["an IPv6 address with and without brackets", "2001:db8::1", "[2001:db8::1]"],
+  ])("is the same for %s", async (_name, first, second) => {
+    expect(await keyOf(second)).toBe(await keyOf(first));
+  });
+
+  it.each([
+    ["different IPv6 /64 networks", "2001:db8:0:1::1", "2001:db8:0:2::1"],
+    ["different IPv4 addresses", "203.0.113.5", "203.0.113.6"],
+    ["different IPv4-mapped addresses", "::ffff:203.0.113.5", "::ffff:203.0.113.6"],
+  ])("differs for %s", async (_name, first, second) => {
+    expect(await keyOf(second)).not.toBe(await keyOf(first));
+  });
+
+  it.each(["not-an-address", "1.2.3", "2001:db8:::1", "[::1", "999.1.1.1:80", "[nonsense]:80"])(
+    "keeps the malformed value %s as it is",
+    async (value) => {
+      expect(await keyOf(value)).toBe(value);
+    },
+  );
 });
 
 describe("HTTP middleware", () => {
