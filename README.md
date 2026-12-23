@@ -106,7 +106,7 @@ Before exposing Janua publicly:
 - Before upgrades, read the [changelog](./CHANGELOG.md), stop Janua, and back up the `data` folder and `config/agent-config.json`.
 - Test the full lead flow from widget question to `Lead Inbox`.
 
-The widget `data-token` is public and can be copied. Protect AI cost with server-side allowed origins and rate limits.
+The widget `data-token` is public and can be copied, so anyone can send chat requests to your server. Allowed origins only stop browsers on other websites. The chat rate limit counts messages per conversation, using IDs that the caller sends: it slows down a single conversation, but not a script that makes up a new ID for each request. Neither puts a ceiling on AI cost, so set a spending limit with your model provider.
 
 ## Configuration
 

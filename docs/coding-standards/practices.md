@@ -5,8 +5,8 @@ Conventions for code in this repository. Examples are from `packages/api/src` un
 ## Naming
 
 - **Files and folders are kebab-case**: `lead-intent-service.ts`. Lint checks this under `src/` and `test/` in each package, and in `scripts/`.
-- **Acronyms are written as words**: `conversationId`, `webhookUrl`, `LlmClient`. `leadID` and `leadId` in one codebase means searching twice.
-- **Booleans read as a yes/no statement**, with `is`, `has` or `can` for values the code works out: `isUpdate`, `isSameOriginRequest`. On/off settings end in `enabled`: `securityHeadersEnabled`.
+- **Acronyms are written as words**: `conversationId`, `webhookUrl`, `LlmClient`. `leadID` and `leadId` in one codebase means searching twice. Names that come from a library, such as `streamSSE`, stay as they are.
+- **Booleans read as a yes/no statement**, with `is`, `has` or `can` for values the code works out: `isUpdate`, `isSameOriginRequest`. On/off settings end in `enabled`: `securityHeadersEnabled`. Older fields such as `related`, `shouldCapture` and `production` do not follow this. Keep the names that are part of the API, the prompts or the configuration, because renaming them breaks callers.
 - **Durations and sizes carry their unit**: `timeoutMs`, `totalMemoryGb`, `SAME_EMAIL_WINDOW_MS`. A bare `timeout: 5` could be seconds or milliseconds.
 
 ## Errors
@@ -18,8 +18,8 @@ Conventions for code in this repository. Examples are from `packages/api/src` un
   ```
 
 - **Never build an error response in a handler.** `common/error/error-handler.ts` is the only place that does, which keeps the shape identical everywhere.
-- **For a fault that is not the caller's, throw a plain `Error`.** It becomes a 500 with a fixed message, and the details go only to the log. `db/stored-json.ts` does this for a corrupt row. Clients do it too, and the calling service decides what the failure means: `lead/lead-service.ts` records a failed webhook on the lead and still accepts the form.
-- **Catch only to do something with the error.** Once a chat stream has started, the status is already sent, so `chat/chat-service.ts` catches and ends the stream with an `error` event.
+- **For a fault that is not the caller's, throw a plain `Error`.** It becomes a 500 with a fixed message, and the details go only to the log. `db/stored-json.ts` does this for a corrupt row. Clients do it too (`LlmRequestError` adds the provider's status and error code), and the calling service decides what the failure means: `lead/lead-service.ts` records a failed webhook on the lead and still accepts the form.
+- **Catch only to do something with the error.** Once a chat stream has started, the status is already sent, so `chat/chat-service.ts` catches, logs the failure and ends the stream with an `error` event. Visitors get a fixed message, never the model provider's.
 
 ## Configuration
 
@@ -39,7 +39,8 @@ To add a setting: extend `envSchema` and the result of `loadConfig` in `common/c
   { "ts": "2026-01-01T00:00:00.000Z", "level": "info", "event": "admin.auth", "source": "default" }
   ```
 
-- **Plain text is only for the person starting the server**: the banner in `site/first-run-service.ts` and configuration errors.
+- **Plain text is only for the person starting the server**: the banner in `site/first-run-service.ts`, the address the server listens on, the warning about the development site token in `site/site-service.ts`, and the configuration and database errors that stop startup.
+- **Log a failure that you catch and handle** with `logFailure` from `common/error/log-failure.ts`, because the request line shows a success. It records the error's type, status and code, and leaves out the message, which can quote a visitor.
 - **Never log secrets or what visitors write.** Log where a password came from, as above, not the password. The agent trace is off by default, and records messages and prompts only with `JANUA_AGENT_TRACE_RAW`.
 
 ## Tests
@@ -87,6 +88,6 @@ pnpm check          # build, type-check and test
 pnpm check:openapi  # after staging openapi.json, if a route or schema changed
 ```
 
-`pnpm check` does not run lint, so run both. `pnpm format` fixes formatting. CI runs all three, then builds the Docker image and smoke-tests it.
+`pnpm check` does not run lint, so run both. `pnpm format` fixes formatting. CI has two independent jobs: one runs all three, the other builds the Docker image and smoke-tests it. Either can fail without stopping the other.
 
 Record every change to the HTTP API, environment variables, `agent-config.json` or the database schema in [`CHANGELOG.md`](../../CHANGELOG.md): people who host Janua read it before upgrading.

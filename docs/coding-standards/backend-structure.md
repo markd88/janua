@@ -13,15 +13,15 @@ How code in `packages/api/src` is organised, and where new code goes. For what t
 | `openapi/`             | The script that writes `packages/api/openapi.json`                                               |
 | `app.ts` / `server.ts` | `app.ts` wires everything into an app; `server.ts` reads the config, opens the database, listens |
 
-**Make a new domain** when the feature has its own vocabulary and rules, usually with its own table. Leads have a status, a notification state and a deduplication rule, so they are `lead/`. A change that only adds to an existing concept stays in that domain: business info and FAQs are both what the assistant knows, so they share `knowledge/`.
+**Make a new domain** when the feature has its own vocabulary and rules, usually with its own table. Leads have a status, a notification state and a rule for repeated submissions, so they are `lead/`. A change that only adds to an existing concept stays in that domain: business info and FAQs are both what the assistant knows, so they share `knowledge/`.
 
-**Put code in `common/`** only when it knows nothing about any domain and either two or more domains need it (`common/http/pagination.ts`) or it applies to the whole app (`common/http/request-logging.ts`). Until then, keep it in the domain that uses it: moving it later is cheap, and an early shared version tends to fit only its first user.
+**Put code in `common/`** only when it knows nothing about any domain and either two or more domains need it (`common/http/pagination.ts`) or it applies to the whole app (`common/http/request-logging.ts`). Until then, keep it in the domain that uses it: moving it later is cheap, and an early shared version tends to fit only its first user. `common/trace/` does not meet this rule, because only `chat/` writes traces; do not take it as an example.
 
 **Put code in `clients/`** when it speaks to a system outside the process. A client receives plain values and knows no business rules: `clients/webhook/webhook-client.ts` posts any JSON payload to a URL, and `lead/lead-service.ts` decides what a lead event looks like.
 
 ## Layers
 
-**The file suffix decides the layer.** Lint recognises `-api`, `-service`, `-dao` and `-dto` by file name and nothing else. A file named `lead-notes.ts` that queries the database passes lint and escapes every rule below, so a service or a DAO must carry its suffix.
+**The file suffix decides the layer.** Lint recognises `-api`, `-service`, `-dao` and `-dto` by file name and nothing else. A file named `lead-notes.ts` escapes the rules for APIs, services and DAOs: it can import `hono` or its own domain's DAO and still pass lint. Only the rules for a whole folder (`clients/`, `common/`, and no DAO of another domain) still apply to it. So a service or a DAO must carry its suffix.
 
 | Suffix     | Does                                                                               | Example                       |
 | ---------- | ---------------------------------------------------------------------------------- | ----------------------------- |
@@ -55,9 +55,9 @@ Lint does not catch these:
 
 - **`app.ts` is the only place that creates DAOs and wires services.** One place shows the whole dependency graph. Tests may create a DAO directly to set up or inspect data.
 - **Services use a DAO, not `db/`.** SQL in a service cannot be reused or replaced.
-- **DAOs do not import services**, and hold no rules about who may do what. `conversation/conversation-dao.ts` stores a visitor ID; `conversation/conversation-service.ts` rejects the wrong visitor.
+- **DAOs do not import services**, and hold no rules about who may do what. `conversation/conversation-dao.ts` stores a visitor ID; `conversation/conversation-service.ts` rejects the wrong visitor. One business rule does sit in a DAO: `upsert` in `lead/lead-dao.ts` decides which earlier lead a submission updates. Put new rules in a service.
 - **`db/` does not import a domain.**
-- **Each table belongs to one domain.** `settings` is the exception: it is a key-value table, used by `site/settings-dao.ts` and, for the `business_info` key only, by `knowledge/business-info-dao.ts`.
+- **Each table belongs to one domain.** `settings` is the exception: it is a key-value table, used by `site/settings-dao.ts` and, for one key each, by `knowledge/business-info-dao.ts` (`business_info`) and `knowledge/knowledge-dao.ts` (`demo_content_seeded`).
 
 ## Dependencies are arguments
 
@@ -77,7 +77,7 @@ JSON endpoints are declared with `createRoute` and registered with `api.openapi`
 
 - Build responses with `jsonResponse` and `errorResponses` from `common/http/api-contract.ts`. `errorResponses` adds 429 and 500 itself.
 - Give every route a unique `operationId`.
-- List endpoints take `paginationQuerySchema` and return `paginate(...)`: `{ items, pagination }`.
+- List endpoints take `paginationQuerySchema`, declare their response with `pageSchema(itemSchema)` and return `paginate(...)`: `{ items, pagination }`. All three are in `common/http/pagination.ts`.
 - Admin endpoints start with `/api/admin/` and set `security: ADMIN_SECURITY`. That field only documents them. The guard itself is middleware in `admin-auth/admin-auth-api.ts` and covers only routes mounted after it, so keep `createAdminAuthApi` first in `app.ts`.
 - Public endpoints called by the widget need CORS and a rate limit, which `app.ts` adds per path. They also have to check the site token with `siteService.assertSiteToken`.
 
