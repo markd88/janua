@@ -1,8 +1,11 @@
+import { randomUUID } from "node:crypto";
+import type { Hono } from "hono";
 import { describe, expect, it } from "vitest";
 import { createAdminAuthDao } from "../src/admin-auth/admin-auth-dao.js";
 import { createAdminAuthService } from "../src/admin-auth/admin-auth-service.js";
 import { DEFAULT_ADMIN_KEY } from "../src/common/config/config-types.js";
 import { openDatabase } from "../src/db/database.js";
+import { hashSessionToken } from "../src/admin-auth/password-util.js";
 import { adminHeaders, createTestApp, testConfig } from "./test-app.js";
 
 describe("Admin auth API", () => {
@@ -177,5 +180,79 @@ describe("Admin auth API", () => {
     expect(response.status).toBe(403);
     expect(response.headers.get("access-control-allow-origin")).toBeNull();
     expect(body.error.code).toBe("CORS_ORIGIN_DENIED");
+  });
+});
+
+describe("Admin rate limits", () => {
+  function login(app: Hono, password: string, headers: Record<string, string> = {}) {
+    return app.request("/api/admin/login", {
+      method: "POST",
+      body: JSON.stringify({ password }),
+      headers: { "Content-Type": "application/json", ...headers },
+    });
+  }
+
+  async function statusOf(app: Hono, headers: Record<string, string>, path = "/api/admin/session"): Promise<number> {
+    return (await app.request(path, { headers })).status;
+  }
+
+  it.each([
+    ["session cookie", () => ({ Cookie: `janua_admin_session=${randomUUID()}` })],
+    ["X-API-Key", () => ({ "x-api-key": randomUUID() })],
+    ["bearer token", () => ({ Authorization: `Bearer ${randomUUID()}` })],
+  ])("limits a caller that sends a new random %s each time", async (_name, headers) => {
+    const { app } = createTestApp({ env: { JANUA_ADMIN_RATE_LIMIT_MAX: "3" } });
+
+    for (let attempt = 0; attempt < 3; attempt += 1) expect(await statusOf(app, headers())).toBe(401);
+    expect(await statusOf(app, headers())).toBe(429);
+  });
+
+  it("limits a caller that guesses keys on a new path each time", async () => {
+    const { app } = createTestApp({ env: { JANUA_ADMIN_RATE_LIMIT_MAX: "1" } });
+    const guess = () => statusOf(app, { "x-api-key": randomUUID() }, `/api/admin/${randomUUID()}`);
+
+    expect(await guess()).toBe(401);
+    expect(await guess()).toBe(429);
+  });
+
+  it("limits login attempts per address, also for the right password", async () => {
+    const { app } = createTestApp({ env: { JANUA_ADMIN_LOGIN_RATE_LIMIT_MAX: "2", JANUA_TRUST_PROXY: "true" } });
+    const attacker = { "x-forwarded-for": "203.0.113.1" };
+
+    expect((await login(app, "wrong", attacker)).status).toBe(401);
+    expect((await login(app, "wrong", attacker)).status).toBe(401);
+    const limited = await login(app, "wrong", attacker);
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get("x-ratelimit-limit")).toBe("2");
+    expect((await login(app, DEFAULT_ADMIN_KEY, attacker)).status).toBe(429);
+
+    expect((await login(app, DEFAULT_ADMIN_KEY, { "x-forwarded-for": "203.0.113.2" })).status).toBe(200);
+  });
+
+  it("counts valid sessions, valid API keys and anonymous requests separately", async () => {
+    const { app } = createTestApp({ env: { JANUA_ADMIN_RATE_LIMIT_MAX: "1" } });
+    const session = { Cookie: (await login(app, DEFAULT_ADMIN_KEY)).headers.get("set-cookie") ?? "" };
+    const invalidSession = { Cookie: "janua_admin_session=made-up" };
+    // The login used up the anonymous limit.
+    expect(await statusOf(app, invalidSession)).toBe(429);
+
+    // A valid credential decides the limit even next to an invalid one.
+    expect(await statusOf(app, { ...session, "x-api-key": "wrong" })).toBe(200);
+    expect(await statusOf(app, session)).toBe(429);
+    expect(await statusOf(app, { ...invalidSession, "x-api-key": DEFAULT_ADMIN_KEY })).toBe(200);
+    expect(await statusOf(app, { "x-api-key": DEFAULT_ADMIN_KEY })).toBe(429);
+  });
+
+  it("identifies a credential without recording that the session was used", () => {
+    const adminAuthDao = createAdminAuthDao(openDatabase(":memory:"));
+    const service = createAdminAuthService({ adminAuthDao, config: testConfig() });
+    service.ensureAccount();
+    const signedInAt = new Date("2026-01-01T00:00:00.000Z");
+    const later = new Date("2026-01-02T00:00:00.000Z");
+    const { token } = service.login(DEFAULT_ADMIN_KEY, signedInAt);
+
+    expect(service.identifyCredential({ sessionToken: token }, later)).toBe("session");
+
+    expect(adminAuthDao.getSession(hashSessionToken(token), later)?.lastSeenAt).toBe(signedInAt.toISOString());
   });
 });

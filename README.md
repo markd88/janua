@@ -102,11 +102,19 @@ Before exposing Janua publicly:
 - Change the default Admin API key with `JANUA_ADMIN_API_KEY`. It gives the same access as the password, and also defaults to `admin-key`.
 - Set `JANUA_PUBLIC_BASE_URL` to the public URL where Janua is hosted.
 - Set `JANUA_ALLOWED_ORIGINS` to the website origins that are allowed to use the widget.
-- Keep rate limiting on, especially for public chat requests.
+- Keep rate limiting on, especially for public chat requests. If Janua runs behind a reverse proxy, set `JANUA_TRUST_PROXY=true`, or all visitors share one limit.
 - Before upgrades, read the [changelog](./CHANGELOG.md), stop Janua, and back up the `data` folder and `config/agent-config.json`.
 - Test the full lead flow from widget question to `Lead Inbox`.
 
-The widget `data-token` is public and can be copied, so anyone can send chat requests to your server. Allowed origins only stop browsers on other websites. The chat rate limit counts messages per conversation, using IDs that the caller sends: it slows down a single conversation, but not a script that makes up a new ID for each request. Neither puts a ceiling on AI cost, so set a spending limit with your model provider.
+The widget `data-token` is public and can be copied, so anyone can send chat requests to your server. Allowed origins only stop browsers on other websites. What slows down a script is the rate limits, which count per minute by default:
+
+- **Per address:** 60 requests to each public endpoint, chat included (`JANUA_RATE_LIMIT_MAX`). Making up new visitor or conversation IDs does not get around it.
+- **Per conversation:** 10 chat messages (`JANUA_CHAT_RATE_LIMIT_MAX`).
+- **Admin:** 10 login attempts per address (`JANUA_ADMIN_LOGIN_RATE_LIMIT_MAX`), and 120 requests per address without a valid session or API key (`JANUA_ADMIN_RATE_LIMIT_MAX`).
+
+The address is that of the network connection. Behind a reverse proxy, every connection comes from the proxy, so Janua can only tell visitors apart with `JANUA_TRUST_PROXY=true`. It then uses the last entry of `X-Forwarded-For`, or `X-Real-IP`. Leave the setting off without a proxy, because clients could then send any address they like. Some Docker setups, such as Docker Desktop, also hide visitors' addresses unless a proxy passes them on.
+
+Many addresses together can still send many messages, so set a spending limit with your model provider too.
 
 ## Configuration
 

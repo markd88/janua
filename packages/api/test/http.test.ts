@@ -1,5 +1,50 @@
+import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
+import { clientAddress } from "../src/common/http/rate-limit.js";
 import { adminHeaders, createTestApp } from "./test-app.js";
+
+/** What `@hono/node-server` passes to the app with each request, reduced to the connection's address. */
+function connectionFrom(remoteAddress: string | undefined) {
+  return { incoming: { socket: { remoteAddress } } };
+}
+
+describe("clientAddress", () => {
+  async function addressOf(trustProxy: boolean, headers: Record<string, string>, env?: object): Promise<string> {
+    const app = new Hono().get("/", (c) => c.text(clientAddress(c, trustProxy)));
+    const response = await app.request("/", { headers }, env);
+    expect(response.status).toBe(200);
+    return response.text();
+  }
+
+  it("uses the connection and ignores proxy headers when no proxy is trusted", async () => {
+    const headers = { "x-forwarded-for": "203.0.113.1", "x-real-ip": "203.0.113.2" };
+
+    expect(await addressOf(false, headers, connectionFrom("198.51.100.7"))).toBe("198.51.100.7");
+    expect(await addressOf(false, headers)).toBe("unknown");
+  });
+
+  it.each([
+    ["one address", "203.0.113.1", "203.0.113.1"],
+    ["an address the client made up in front", "10.0.0.1, 203.0.113.1", "203.0.113.1"],
+    ["extra spaces", " 10.0.0.1 ,  203.0.113.1  ", "203.0.113.1"],
+    ["IPv6", "10.0.0.1, 2001:db8::1", "2001:db8::1"],
+  ])("takes the last entry of X-Forwarded-For behind a trusted proxy: %s", async (_name, forwardedFor, expected) => {
+    const headers = { "x-forwarded-for": forwardedFor, "x-real-ip": "203.0.113.2" };
+
+    expect(await addressOf(true, headers, connectionFrom("198.51.100.7"))).toBe(expected);
+  });
+
+  it("falls back to X-Real-IP, then the connection, then a fixed value behind a trusted proxy", async () => {
+    const connection = connectionFrom("198.51.100.7");
+
+    expect(await addressOf(true, { "x-forwarded-for": " ", "x-real-ip": " 203.0.113.2 " }, connection)).toBe(
+      "203.0.113.2",
+    );
+    expect(await addressOf(true, {}, connection)).toBe("198.51.100.7");
+    expect(await addressOf(true, {}, connectionFrom(undefined))).toBe("unknown");
+    expect(await addressOf(true, {})).toBe("unknown");
+  });
+});
 
 describe("HTTP middleware", () => {
   it("adds baseline security headers", async () => {
@@ -63,6 +108,16 @@ describe("HTTP middleware", () => {
 
     expect(first.status).toBe(200);
     expect(second.status).toBe(429);
+  });
+
+  it("limits each connection address separately without a proxy", async () => {
+    const { app } = createTestApp({ env: { JANUA_RATE_LIMIT_MAX: "1" } });
+    const requestFrom = async (address: string) =>
+      (await app.request("/api/widget-config?siteToken=dev-site-token", {}, connectionFrom(address))).status;
+
+    expect(await requestFrom("198.51.100.1")).toBe(200);
+    expect(await requestFrom("198.51.100.1")).toBe(429);
+    expect(await requestFrom("198.51.100.2")).toBe(200);
   });
 
   it("applies a stricter rate limit to repeated chat turns", async () => {

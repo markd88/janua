@@ -4,7 +4,7 @@ import { streamSSE } from "hono/streaming";
 import { z } from "zod";
 import { errorResponses, jsonBody } from "../common/http/api-contract.js";
 import { createApiRouter } from "../common/http/api-router.js";
-import { clientKey, type RateLimitKeyResolver } from "../common/http/rate-limit.js";
+import { clientAddress, type RateLimitKeyResolver } from "../common/http/rate-limit.js";
 import type { ChatService } from "./chat-service.js";
 import { chatRequestSchema } from "./chat-types.js";
 
@@ -47,10 +47,13 @@ export function createChatApi({ chatService }: { chatService: ChatService }): Op
   return api;
 }
 
-/** Limits each conversation separately, so one busy visitor does not block the others. */
+/**
+ * Limits each conversation separately, so one busy visitor does not block the others at the same address.
+ * The caller chooses the IDs, so this needs a limit per address in front of it.
+ */
 export function createChatRateLimitKeyResolver(trustProxy: boolean): RateLimitKeyResolver {
   return async (c: Context) => {
-    const client = clientKey(c, trustProxy);
+    const client = clientAddress(c, trustProxy);
     const body = await c.req.raw
       .clone()
       .json()

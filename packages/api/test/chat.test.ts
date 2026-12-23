@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import type { Hono } from "hono";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -8,6 +9,52 @@ import { createTestApp } from "./test-app.js";
 
 afterEach(() => {
   vi.restoreAllMocks();
+});
+
+describe("Chat rate limit per address", () => {
+  /** A message in a conversation of its own, from a visitor of its own. */
+  function sendFirstMessage(app: Hono, headers: Record<string, string> = {}) {
+    return app.request("/api/chat", {
+      method: "POST",
+      body: JSON.stringify({
+        conversationId: `conv_${randomUUID()}`,
+        visitorId: `visitor_${randomUUID()}`,
+        siteToken: "dev-site-token",
+        message: "What do you sell?",
+      }),
+      headers: { "Content-Type": "application/json", ...headers },
+    });
+  }
+
+  it("limits a caller that makes up new IDs for each request", async () => {
+    const { app } = createTestApp({ env: { JANUA_RATE_LIMIT_MAX: "2" } });
+
+    expect((await sendFirstMessage(app)).status).toBe(200);
+    expect((await sendFirstMessage(app)).status).toBe(200);
+    const limited = await sendFirstMessage(app);
+
+    expect(limited.status).toBe(429);
+    expect((await limited.json()).error.code).toBe("RATE_LIMITED");
+    expect(limited.headers.get("x-ratelimit-limit")).toBe("2");
+    expect(limited.headers.get("x-ratelimit-remaining")).toBe("0");
+  });
+
+  it("does not let one address use up the limit of another", async () => {
+    const { app } = createTestApp({ env: { JANUA_RATE_LIMIT_MAX: "1", JANUA_TRUST_PROXY: "true" } });
+
+    expect((await sendFirstMessage(app, { "x-forwarded-for": "203.0.113.1" })).status).toBe(200);
+    expect((await sendFirstMessage(app, { "x-forwarded-for": "10.0.0.1, 203.0.113.1" })).status).toBe(429);
+    expect((await sendFirstMessage(app, { "x-forwarded-for": "203.0.113.2" })).status).toBe(200);
+  });
+
+  it("lets several visitors behind one address chat with the default limits", async () => {
+    const { app } = createTestApp();
+
+    const statuses = [];
+    for (let visitor = 0; visitor < 20; visitor += 1) statuses.push((await sendFirstMessage(app)).status);
+
+    expect(new Set(statuses)).toEqual(new Set([200]));
+  });
 });
 
 describe("Chat API", () => {

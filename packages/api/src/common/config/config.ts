@@ -90,6 +90,7 @@ const envSchema = z.object({
   JANUA_CHAT_RATE_LIMIT_WINDOW_MS: integer(1),
   JANUA_CHAT_RATE_LIMIT_MAX: integer(0),
   JANUA_ADMIN_RATE_LIMIT_MAX: integer(0),
+  JANUA_ADMIN_LOGIN_RATE_LIMIT_MAX: integer(1),
   JANUA_ADMIN_PASSWORD: text,
   JANUA_ADMIN_PASSWORD_HASH: passwordHash,
   JANUA_ADMIN_API_KEY: text,
@@ -201,6 +202,7 @@ export function loadConfig(env: NodeJS.ProcessEnv, options: { cwd?: string } = {
       max: vars.JANUA_CHAT_RATE_LIMIT_MAX ?? Math.min(rateLimit.max, 10),
     },
     adminRateLimit: { ...rateLimit, max: vars.JANUA_ADMIN_RATE_LIMIT_MAX ?? 120 },
+    adminLoginRateLimit: { ...rateLimit, max: vars.JANUA_ADMIN_LOGIN_RATE_LIMIT_MAX ?? 10 },
     admin: {
       password,
       passwordHash,

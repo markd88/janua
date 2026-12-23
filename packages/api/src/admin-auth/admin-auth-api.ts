@@ -6,6 +6,7 @@ import type { AppConfig } from "../common/config/config-types.js";
 import { ForbiddenError, UnauthorizedError } from "../common/error/app-error.js";
 import { ADMIN_SECURITY, errorResponses, jsonBody, jsonResponse } from "../common/http/api-contract.js";
 import { createApiRouter } from "../common/http/api-router.js";
+import { clientAddress, type RateLimitKeyResolver } from "../common/http/rate-limit.js";
 import type { AdminAuthService } from "./admin-auth-service.js";
 import { hashSessionToken } from "./password-util.js";
 
@@ -96,13 +97,34 @@ export function createAdminAuthApi({
   return api;
 }
 
-/** Limits each session or API key separately. */
-export function adminRateLimitKey(c: Context): string {
-  const sessionToken = readCookie(c, ADMIN_SESSION_COOKIE);
-  if (sessionToken) return `admin-session:${hashSessionToken(sessionToken).slice(0, 16)}`;
-  const apiKey = readApiKey(c);
-  if (!apiKey) return "admin:anonymous";
-  return `admin:${createHash("sha256").update(apiKey).digest("hex").slice(0, 16)}`;
+/**
+ * Limits each valid session or API key separately on each path, and all other requests by address.
+ * Those share one limit for every path: the guard answers on any path, so a new one must not allow more guesses.
+ */
+export function createAdminRateLimitKeyResolver({
+  adminAuthService,
+  trustProxy,
+}: {
+  adminAuthService: AdminAuthService;
+  trustProxy: boolean;
+}): RateLimitKeyResolver {
+  return (c) => {
+    const sessionToken = readCookie(c, ADMIN_SESSION_COOKIE);
+    const apiKey = readApiKey(c);
+    const credential = adminAuthService.identifyCredential({ sessionToken, apiKey });
+    if (credential === "session" && sessionToken) {
+      return `admin-session:${hashSessionToken(sessionToken).slice(0, 16)}:${c.req.path}`;
+    }
+    if (credential === "api-key" && apiKey) {
+      return `admin-key:${createHash("sha256").update(apiKey).digest("hex").slice(0, 16)}:${c.req.path}`;
+    }
+    return `admin-anon:${clientAddress(c, trustProxy)}`;
+  };
+}
+
+/** Limits login attempts by address, whatever credentials the request carries. */
+export function createAdminLoginRateLimitKeyResolver(trustProxy: boolean): RateLimitKeyResolver {
+  return (c) => `admin-login:${clientAddress(c, trustProxy)}`;
 }
 
 /** The names used by ADMIN_SECURITY. */

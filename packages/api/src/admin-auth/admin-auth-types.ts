@@ -18,3 +18,9 @@ export interface AdminAccountSetupResult {
   username: string;
   source: "existing" | "password" | "password-hash" | "default";
 }
+
+/** What a request to the Admin API presents, valid or not. */
+export interface AdminCredentials {
+  sessionToken?: string;
+  apiKey?: string;
+}

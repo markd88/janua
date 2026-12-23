@@ -64,6 +64,7 @@ describe("loadConfig", () => {
       rateLimit: { enabled: true, windowMs: 60_000, max: 60, trustProxy: false, maxBuckets: 10_000 },
       chatRateLimit: { enabled: true, windowMs: 60_000, max: 10, trustProxy: false, maxBuckets: 10_000 },
       adminRateLimit: { enabled: true, windowMs: 60_000, max: 120, trustProxy: false, maxBuckets: 10_000 },
+      adminLoginRateLimit: { enabled: true, windowMs: 60_000, max: 10, trustProxy: false, maxBuckets: 10_000 },
       llm: {
         ollamaBaseUrl: "http://localhost:11434",
         ollamaModel: "llama3.2:3b",
@@ -90,6 +91,7 @@ describe("loadConfig", () => {
         JANUA_PUBLIC_BASE_URL: "https://janua.example/",
         JANUA_ALLOWED_ORIGINS: "https://a.example/, https://b.example",
         JANUA_RATE_LIMIT_MAX: "5",
+        JANUA_ADMIN_LOGIN_RATE_LIMIT_MAX: "3",
         JANUA_TRUST_PROXY: "true",
         JANUA_SECURITY_HEADERS_ENABLED: "false",
         JANUA_ADMIN_API_KEY: "api-secret",
@@ -112,6 +114,7 @@ describe("loadConfig", () => {
       securityHeadersEnabled: false,
       rateLimit: { max: 5, trustProxy: true },
       chatRateLimit: { max: 5 },
+      adminLoginRateLimit: { max: 3, trustProxy: true },
       admin: { apiKey: "api-secret" },
       leadCapture: { webhookUrl: "https://hooks.example/env", triggerWords: ["demo", "quote"] },
       trace: { enabled: true, raw: false },
@@ -135,7 +138,12 @@ describe("loadConfig", () => {
       ([, name]) => name,
     );
     expect(names).toEqual(
-      expect.arrayContaining(["JANUA_ADMIN_PASSWORD", "JANUA_ADMIN_RATE_LIMIT_MAX", "JANUA_SECURITY_HEADERS_ENABLED"]),
+      expect.arrayContaining([
+        "JANUA_ADMIN_PASSWORD",
+        "JANUA_ADMIN_RATE_LIMIT_MAX",
+        "JANUA_ADMIN_LOGIN_RATE_LIMIT_MAX",
+        "JANUA_SECURITY_HEADERS_ENABLED",
+      ]),
     );
 
     const config = loadConfig(Object.fromEntries(names.map((name) => [name, ""])), { cwd: dir });
@@ -224,6 +232,12 @@ describe("loadConfig", () => {
 
   test("a non-numeric number fails and names the variable", () => {
     expect(() => loadConfig({ JANUA_RATE_LIMIT_MAX: "lots" }, { cwd: dir })).toThrow(/JANUA_RATE_LIMIT_MAX/);
+  });
+
+  test.each(["0", "-1", "lots"])("a login limit of %s fails and names the variable", (value) => {
+    expect(() => loadConfig({ JANUA_ADMIN_LOGIN_RATE_LIMIT_MAX: value }, { cwd: dir })).toThrow(
+      /JANUA_ADMIN_LOGIN_RATE_LIMIT_MAX/,
+    );
   });
 
   test("an unknown provider fails and lists the valid ones", () => {

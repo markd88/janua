@@ -44,6 +44,11 @@ Janua has no compatibility guarantees yet. Check these before upgrading.
 - A malformed Admin session cookie now returns 401 `AUTH_INVALID` instead of 500.
 - The agent trace now records the reason for an intent decision only with `JANUA_AGENT_TRACE_RAW`, because it can repeat the visitor's message.
 - `scripts/quickstart.sh` now keeps the values already set in `.env` when it runs again, including the Admin API key, the public URL and the allowed origins. It no longer writes `JANUA_ADMIN_API_KEY` itself, and `.env.example` leaves it commented out, so that a key in `data/admin-key` is used. Local URLs still follow a change of port.
+- Rate limits now tell visitors apart by the address of their connection. Before, all visitors shared one limit for each public endpoint unless `JANUA_TRUST_PROXY` was on. Behind a reverse proxy, set `JANUA_TRUST_PROXY=true`: every connection comes from the proxy, so visitors otherwise still share one limit, which now covers chat too.
+- With `JANUA_TRUST_PROXY`, the visitor's address is now the last entry of `X-Forwarded-For` instead of the first, which a client can make up. Behind more than one proxy, the one next to Janua must be set up so that the last entry is the visitor's address, not that of another proxy.
+- `POST /api/chat` is now also limited per address, by `JANUA_RATE_LIMIT_MAX` (60 per minute by default). Before, a new visitor or conversation ID in each request avoided the limit. To allow more messages per conversation than that, raise both `JANUA_RATE_LIMIT_MAX` and `JANUA_CHAT_RATE_LIMIT_MAX`.
+- Admin requests without a valid session or API key now share one limit per address across all paths (`JANUA_ADMIN_RATE_LIMIT_MAX`). Before, a new made-up cookie or key in each request avoided the limit.
+- `POST /api/admin/login` now allows 10 attempts per address and window, right or wrong, and then returns 429 `RATE_LIMITED`. Change it with `JANUA_ADMIN_LOGIN_RATE_LIMIT_MAX`, a whole number of at least 1.
 
 ### Added
 

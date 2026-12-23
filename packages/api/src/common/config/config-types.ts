@@ -19,6 +19,7 @@ export interface AppConfig {
   rateLimit: RateLimitOptions;
   chatRateLimit: RateLimitOptions;
   adminRateLimit: RateLimitOptions;
+  adminLoginRateLimit: RateLimitOptions;
   admin: { password: string; passwordHash?: string; apiKey: string; usingDefaultCredentials: boolean };
   llm: {
     provider: LlmProviderName;

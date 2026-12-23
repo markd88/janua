@@ -1,5 +1,9 @@
 import type { OpenAPIHono } from "@hono/zod-openapi";
-import { adminRateLimitKey, createAdminAuthApi } from "./admin-auth/admin-auth-api.js";
+import {
+  createAdminAuthApi,
+  createAdminLoginRateLimitKeyResolver,
+  createAdminRateLimitKeyResolver,
+} from "./admin-auth/admin-auth-api.js";
 import { createAdminAuthDao } from "./admin-auth/admin-auth-dao.js";
 import { createAdminAuthService } from "./admin-auth/admin-auth-service.js";
 import { createChatApi, createChatRateLimitKeyResolver } from "./chat/chat-api.js";
@@ -68,7 +72,7 @@ export function createServices({ config, db, llm, notify = deliverLeadWebhook }:
 /** Pass `services` when the caller also uses them, so that both share one set. */
 export function createApp(dependencies: AppDependencies, services = createServices(dependencies)): OpenAPIHono {
   const { config, requestLogging } = dependencies;
-  const { rateLimit, chatRateLimit, adminRateLimit } = config;
+  const { rateLimit, chatRateLimit, adminRateLimit, adminLoginRateLimit } = config;
   const { adminAuthService, knowledgeService, siteService, conversationService, leadService, chatService } = services;
   adminAuthService.ensureAccount();
   knowledgeService.ensureDemoContent();
@@ -85,9 +89,18 @@ export function createApp(dependencies: AppDependencies, services = createServic
     app.use(path, publicCors, createRateLimitMiddleware(rateLimit));
   }
   const chatRateLimitKey = createChatRateLimitKeyResolver(chatRateLimit.trustProxy);
-  app.use("/api/chat", publicCors, createRateLimitMiddleware(chatRateLimit, chatRateLimitKey));
+  app.use(
+    "/api/chat",
+    publicCors,
+    createRateLimitMiddleware(rateLimit),
+    createRateLimitMiddleware(chatRateLimit, chatRateLimitKey),
+  );
 
+  const { trustProxy } = adminRateLimit;
+  const adminRateLimitKey = createAdminRateLimitKeyResolver({ adminAuthService, trustProxy });
   app.use("/api/admin/*", createRateLimitMiddleware(adminRateLimit, adminRateLimitKey));
+  const adminLoginRateLimitKey = createAdminLoginRateLimitKeyResolver(adminLoginRateLimit.trustProxy);
+  app.use("/api/admin/login", createRateLimitMiddleware(adminLoginRateLimit, adminLoginRateLimitKey));
 
   // First, because it guards the admin routes of the APIs mounted after it.
   app.route("/", createAdminAuthApi({ adminAuthService, config }));

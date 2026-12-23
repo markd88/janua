@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { DEFAULT_ADMIN_KEY, type AppConfig } from "../common/config/config-types.js";
 import { UnauthorizedError } from "../common/error/app-error.js";
 import type { AdminAuthDao } from "./admin-auth-dao.js";
-import type { AdminAccountSetupResult } from "./admin-auth-types.js";
+import type { AdminAccountSetupResult, AdminCredentials } from "./admin-auth-types.js";
 import { hashPassword, hashSessionToken, verifyPassword } from "./password-util.js";
 
 const ADMIN_USERNAME = "admin";
@@ -11,6 +11,10 @@ const ADMIN_SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export type AdminAuthService = ReturnType<typeof createAdminAuthService>;
 
 export function createAdminAuthService({ adminAuthDao, config }: { adminAuthDao: AdminAuthDao; config: AppConfig }) {
+  const findSession = (token: string | undefined, now: Date) =>
+    token ? adminAuthDao.getSession(hashSessionToken(token), now) : undefined;
+  const isAdminApiKey = (apiKey: string | undefined) => apiKey === config.admin.apiKey;
+
   return {
     /** Applies the configured password, or sets the default one if there is no account yet. */
     ensureAccount(): AdminAccountSetupResult {
@@ -59,19 +63,22 @@ export function createAdminAuthService({ adminAuthDao, config }: { adminAuthDao:
     },
 
     /** Accepts a live session or the Admin API key. */
-    authenticate(
-      { sessionToken, apiKey }: { sessionToken?: string; apiKey?: string },
-      now = new Date(),
-    ): { username: string } | undefined {
-      if (sessionToken) {
-        const tokenHash = hashSessionToken(sessionToken);
-        const session = adminAuthDao.getSession(tokenHash, now);
-        if (session) {
-          adminAuthDao.touchSession(tokenHash, now);
-          return { username: session.username };
-        }
+    authenticate({ sessionToken, apiKey }: AdminCredentials, now = new Date()): { username: string } | undefined {
+      const session = findSession(sessionToken, now);
+      if (session) {
+        adminAuthDao.touchSession(session.tokenHash, now);
+        return { username: session.username };
       }
-      return apiKey === config.admin.apiKey ? { username: ADMIN_USERNAME } : undefined;
+      return isAdminApiKey(apiKey) ? { username: ADMIN_USERNAME } : undefined;
+    },
+
+    /** Which credential `authenticate` would accept. Changes nothing, so it does not count as using the session. */
+    identifyCredential(
+      { sessionToken, apiKey }: AdminCredentials,
+      now = new Date(),
+    ): "session" | "api-key" | undefined {
+      if (findSession(sessionToken, now)) return "session";
+      return isAdminApiKey(apiKey) ? "api-key" : undefined;
     },
 
     cleanupExpiredSessions(now: Date): number {
