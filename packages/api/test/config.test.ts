@@ -1,9 +1,13 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { hashPassword } from "../src/admin-auth/password-util.js";
 import { DEFAULT_PROMPT_TEMPLATES } from "../src/common/config/prompt-templates.js";
 import { ConfigError, loadConfig } from "../src/common/config/config.js";
+
+// The format of a scrypt hash: 64 bytes as base64url.
+const PASSWORD_HASH = `scrypt:salt:${"a".repeat(86)}`;
 
 let dir: string;
 
@@ -22,6 +26,10 @@ function writeAgentConfig(content: unknown): string {
   return path;
 }
 
+function readRepositoryFile(path: string): string {
+  return readFileSync(new URL(`../../../${path}`, import.meta.url), "utf8");
+}
+
 function issuesOf(env: NodeJS.ProcessEnv): string[] {
   try {
     loadConfig(env, { cwd: dir });
@@ -34,7 +42,7 @@ function issuesOf(env: NodeJS.ProcessEnv): string[] {
 
 describe("loadConfig", () => {
   test("defaults match the documented quickstart", () => {
-    const config = loadConfig({});
+    const config = loadConfig({}, { cwd: dir });
 
     expect(config.port).toBe(3000);
     expect(config.llm.provider).toBe("fake");
@@ -122,23 +130,89 @@ describe("loadConfig", () => {
     expect(config.llm.provider).toBe("fake");
   });
 
-  test("empty-string variables count as unset", () => {
-    const config = loadConfig({ JANUA_ADMIN_PASSWORD: "", JANUA_LEAD_WEBHOOK_URL: "", OPENAI_API_KEY: "" });
+  test("the empty variables that Docker Compose passes count as unset", () => {
+    const names = [...readRepositoryFile("docker-compose.yml").matchAll(/^ +(\w+): "\$\{\1:-\}"$/gm)].map(
+      ([, name]) => name,
+    );
+    expect(names).toEqual(
+      expect.arrayContaining(["JANUA_ADMIN_PASSWORD", "JANUA_ADMIN_RATE_LIMIT_MAX", "JANUA_SECURITY_HEADERS_ENABLED"]),
+    );
 
-    expect(config.admin.usingDefaultCredentials).toBe(true);
-    expect(config.leadCapture.webhookUrl).toBe("");
+    const config = loadConfig(Object.fromEntries(names.map((name) => [name, ""])), { cwd: dir });
+
+    expect(config).toEqual(loadConfig({}, { cwd: dir }));
+  });
+
+  test("a variable that holds only spaces counts as unset", () => {
+    const config = loadConfig({ PORT: " ", JANUA_AGENT_TRACE: "  " }, { cwd: dir });
+
+    expect(config).toEqual(loadConfig({}, { cwd: dir }));
+  });
+
+  test("a password hash in the wrong format fails and names the variable, without echoing it", () => {
+    for (const hash of ["hunter2", "scrypt:salt", "scrypt:salt:tooshort", "bcrypt:salt:" + "a".repeat(86)]) {
+      const issues = issuesOf({ JANUA_ADMIN_PASSWORD_HASH: hash });
+      expect(issues).toEqual([expect.stringMatching(/^JANUA_ADMIN_PASSWORD_HASH: must /)]);
+      expect(issues[0]).not.toContain(hash);
+    }
+  });
+
+  test("accepts the password hashes that the server makes", () => {
+    const hash = hashPassword("strong-password");
+
+    expect(loadConfig({ JANUA_ADMIN_PASSWORD_HASH: hash }, { cwd: dir }).admin.passwordHash).toBe(hash);
+  });
+
+  test.each(["not a url", "janua.example.com", "localhost:3000", "ftp://janua.example"])(
+    "the public URL %s fails and names the variable",
+    (url) => {
+      expect(issuesOf({ JANUA_PUBLIC_BASE_URL: url })).toEqual([
+        "JANUA_PUBLIC_BASE_URL: must be a URL that starts with http:// or https://",
+      ]);
+    },
+  );
+
+  test.each(["not a url", "ftp://hooks.example/lead", "http://localhost/lead", "http://10.0.0.1/lead"])(
+    "the webhook URL %s fails and names the variable or the field",
+    (url) => {
+      const path = writeAgentConfig({ leadCapture: { webhookUrl: url } });
+
+      expect(issuesOf({ JANUA_LEAD_WEBHOOK_URL: url, JANUA_AGENT_CONFIG_PATH: path })).toEqual([
+        expect.stringMatching(/^JANUA_LEAD_WEBHOOK_URL: /),
+        expect.stringContaining("agent-config.json: leadCapture.webhookUrl: "),
+      ]);
+    },
+  );
+
+  test.each([
+    [{ leadcapture: {} }, "leadcapture"],
+    [{ admin: { pasword: "x" } }, "pasword"],
+    [{ llm: { model: "gpt" } }, "model"],
+    [{ leadCapture: { webhookURL: "https://hooks.example" } }, "webhookURL"],
+    [{ prompts: { "prompt.sytem": "Hello" } }, "prompt.sytem"],
+  ])("a misspelled agent-config.json key fails and is named: %j", (content, key) => {
+    const issues = issuesOf({ JANUA_AGENT_CONFIG_PATH: writeAgentConfig(content) });
+
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toContain(key);
+  });
+
+  test("the example agent-config.json is valid", () => {
+    const path = writeAgentConfig(readRepositoryFile("config/agent-config.example.json"));
+
+    expect(loadConfig({ JANUA_AGENT_CONFIG_PATH: path }, { cwd: dir }).sourcePath).toBe(path);
   });
 
   test("a non-numeric number fails and names the variable", () => {
-    expect(() => loadConfig({ JANUA_RATE_LIMIT_MAX: "lots" })).toThrow(/JANUA_RATE_LIMIT_MAX/);
+    expect(() => loadConfig({ JANUA_RATE_LIMIT_MAX: "lots" }, { cwd: dir })).toThrow(/JANUA_RATE_LIMIT_MAX/);
   });
 
   test("an unknown provider fails and lists the valid ones", () => {
-    expect(() => loadConfig({ JANUA_LLM_PROVIDER: "claude" })).toThrow(/fake.*ollama.*openai/);
+    expect(() => loadConfig({ JANUA_LLM_PROVIDER: "claude" }, { cwd: dir })).toThrow(/fake.*ollama.*openai/);
   });
 
   test("openai without a key fails", () => {
-    expect(() => loadConfig({ JANUA_LLM_PROVIDER: "openai" })).toThrow(/OPENAI_API_KEY/);
+    expect(() => loadConfig({ JANUA_LLM_PROVIDER: "openai" }, { cwd: dir })).toThrow(/OPENAI_API_KEY/);
   });
 
   test("openai with a key succeeds", () => {
@@ -167,7 +241,7 @@ describe("loadConfig", () => {
   test("malformed agent-config.json fails and names the file", () => {
     const path = writeAgentConfig("{ not json");
 
-    expect(() => loadConfig({ JANUA_AGENT_CONFIG_PATH: path })).toThrow(new RegExp(path));
+    expect(() => loadConfig({ JANUA_AGENT_CONFIG_PATH: path }, { cwd: dir })).toThrow(new RegExp(path));
   });
 
   test("a malformed agent-config.json does not echo its contents", () => {
@@ -179,7 +253,7 @@ describe("loadConfig", () => {
   test("wrong-typed agent-config field fails and names the field", () => {
     const path = writeAgentConfig({ leadCapture: { triggerWords: "price" } });
 
-    expect(() => loadConfig({ JANUA_AGENT_CONFIG_PATH: path })).toThrow(/leadCapture\.triggerWords/);
+    expect(() => loadConfig({ JANUA_AGENT_CONFIG_PATH: path }, { cwd: dir })).toThrow(/leadCapture\.triggerWords/);
   });
 
   test("an unknown provider in agent-config fails and names the field", () => {
@@ -195,7 +269,7 @@ describe("loadConfig", () => {
       path,
       JSON.stringify({
         llm: { provider: "ollama", ollamaBaseUrl: "http://ollama.internal:11434", ollamaModel: "qwen2.5:7b" },
-        leadCapture: { triggerWords: ["book demo"], webhookUrl: "https://hooks.example/file", leadForm: {} },
+        leadCapture: { triggerWords: ["book demo"], webhookUrl: "https://hooks.example/file" },
         prompts: { "prompt.system": "Internal prompt for {{business_name}}." },
       }),
     );
@@ -229,8 +303,8 @@ describe("loadConfig", () => {
   });
 
   test("the old variable names are ignored", () => {
-    expect(loadConfig({ ADMIN_API_KEY: "old" }).admin.apiKey).toBe("admin-key");
-    expect(loadConfig({ LEAD_WEBHOOK_URL: "https://old.example" }).leadCapture.webhookUrl).toBe("");
+    expect(loadConfig({ ADMIN_API_KEY: "old" }, { cwd: dir }).admin.apiKey).toBe("admin-key");
+    expect(loadConfig({ LEAD_WEBHOOK_URL: "https://old.example" }, { cwd: dir }).leadCapture.webhookUrl).toBe("");
   });
 
   test("uses the admin key file, and the environment variable over it", () => {
@@ -253,8 +327,8 @@ describe("loadConfig", () => {
     expect(loadConfig({ ...base, JANUA_ADMIN_PASSWORD: "env-password" }, { cwd: dir }).admin.password).toBe(
       "env-password",
     );
-    expect(loadConfig({ ...base, JANUA_ADMIN_PASSWORD_HASH: "scrypt:a:b" }, { cwd: dir }).admin.passwordHash).toBe(
-      "scrypt:a:b",
+    expect(loadConfig({ ...base, JANUA_ADMIN_PASSWORD_HASH: PASSWORD_HASH }, { cwd: dir }).admin.passwordHash).toBe(
+      PASSWORD_HASH,
     );
   });
 
@@ -265,6 +339,6 @@ describe("loadConfig", () => {
     expect(usingDefaults({ JANUA_ADMIN_API_KEY: "api-secret" })).toBe(true);
     expect(usingDefaults({ JANUA_ADMIN_API_KEY: "api-secret", JANUA_ADMIN_PASSWORD: "admin-key" })).toBe(true);
     expect(usingDefaults({ JANUA_ADMIN_API_KEY: "api-secret", JANUA_ADMIN_PASSWORD: "strong-password" })).toBe(false);
-    expect(usingDefaults({ JANUA_ADMIN_API_KEY: "api-secret", JANUA_ADMIN_PASSWORD_HASH: "scrypt:a:b" })).toBe(false);
+    expect(usingDefaults({ JANUA_ADMIN_API_KEY: "api-secret", JANUA_ADMIN_PASSWORD_HASH: PASSWORD_HASH })).toBe(false);
   });
 });

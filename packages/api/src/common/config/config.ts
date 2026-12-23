@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { z } from "zod";
+import { assertSafeWebhookUrl } from "../../clients/webhook/webhook-client.js";
 import { DEFAULT_PROMPT_TEMPLATES, PROMPT_TEMPLATE_KEYS, type PromptTemplates } from "./prompt-templates.js";
 import { parseAllowedOrigins } from "../http/cors.js";
 import { DEFAULT_ADMIN_KEY, LLM_PROVIDERS, type AppConfig } from "./config-types.js";
@@ -44,6 +45,29 @@ function integer(min: number, max = Number.MAX_SAFE_INTEGER) {
     .optional();
 }
 
+// The format of hashPassword in admin-auth: 64 bytes as base64url. Any other value would refuse every password.
+const passwordHash = z
+  .string()
+  .regex(/^scrypt:[^:]+:[\w+/-]{86}={0,2}$/, { error: "must look like scrypt:<salt>:<hash>; see .env.example" })
+  .optional();
+
+const publicUrl = z
+  .string()
+  .refine((value) => /^https?:\/\//i.test(value) && URL.canParse(value), {
+    error: "must be a URL that starts with http:// or https://",
+  })
+  .optional();
+
+/** Applies the rules of the webhook client at startup, so that a bad URL does not fail on every lead instead. */
+function checkWebhookUrl(value: string | undefined, context: z.RefinementCtx): void {
+  if (value === undefined) return;
+  try {
+    assertSafeWebhookUrl(value);
+  } catch (error) {
+    context.addIssue({ code: "custom", message: error instanceof Error ? error.message : "Invalid URL" });
+  }
+}
+
 const providerName = z.enum(LLM_PROVIDERS, { error: `must be one of ${LLM_PROVIDERS.join(", ")}` }).optional();
 
 const envSchema = z.object({
@@ -55,7 +79,7 @@ const envSchema = z.object({
   JANUA_MIGRATIONS_DIR: text,
   JANUA_ADMIN_DIST_DIR: text,
   JANUA_WIDGET_DIST_DIR: text,
-  JANUA_PUBLIC_BASE_URL: text,
+  JANUA_PUBLIC_BASE_URL: publicUrl,
   JANUA_ALLOWED_ORIGINS: text,
   JANUA_SECURITY_HEADERS_ENABLED: flag,
   JANUA_RATE_LIMIT_ENABLED: flag,
@@ -67,7 +91,7 @@ const envSchema = z.object({
   JANUA_CHAT_RATE_LIMIT_MAX: integer(0),
   JANUA_ADMIN_RATE_LIMIT_MAX: integer(0),
   JANUA_ADMIN_PASSWORD: text,
-  JANUA_ADMIN_PASSWORD_HASH: text,
+  JANUA_ADMIN_PASSWORD_HASH: passwordHash,
   JANUA_ADMIN_API_KEY: text,
   JANUA_ADMIN_KEY_FILE: text,
   JANUA_LLM_PROVIDER: providerName,
@@ -77,7 +101,7 @@ const envSchema = z.object({
   OPENAI_BASE_URL: text,
   OPENAI_MODEL: text,
   OPENAI_API_KEY: text,
-  JANUA_LEAD_WEBHOOK_URL: text,
+  JANUA_LEAD_WEBHOOK_URL: text.superRefine(checkWebhookUrl),
   JANUA_INTENT_TRIGGER_WORDS: text,
   JANUA_AGENT_TRACE: flag,
   JANUA_AGENT_TRACE_RAW: flag,
@@ -93,10 +117,11 @@ const fileText = z
   .transform((value) => value.trim() || undefined)
   .optional();
 
-const agentFileSchema = z.object({
-  admin: z.object({ password: fileText }).optional(),
+// Strict, so that a misspelled key is reported instead of ignored.
+const agentFileSchema = z.strictObject({
+  admin: z.strictObject({ password: fileText }).optional(),
   llm: z
-    .object({
+    .strictObject({
       provider: providerName,
       ollamaBaseUrl: fileText,
       ollamaModel: fileText,
@@ -105,12 +130,12 @@ const agentFileSchema = z.object({
     })
     .optional(),
   leadCapture: z
-    .object({
+    .strictObject({
       triggerWords: z
         .array(z.string())
         .transform((words) => words.map((word) => word.trim()).filter(Boolean))
         .optional(),
-      webhookUrl: fileText,
+      webhookUrl: fileText.superRefine(checkWebhookUrl),
     })
     .optional(),
   prompts: z.partialRecord(z.enum(PROMPT_TEMPLATE_KEYS), fileText).optional(),
