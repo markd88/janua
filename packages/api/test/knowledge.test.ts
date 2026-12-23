@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { openDatabase } from "../src/db/database.js";
 import { createBusinessInfoDao } from "../src/knowledge/business-info-dao.js";
 import { createKnowledgeDao } from "../src/knowledge/knowledge-dao.js";
 import { adminHeaders, createDemoKnowledgeService, createTestApp } from "./test-app.js";
@@ -117,6 +118,24 @@ describe("Demo content", () => {
         .list()
         .find((pair) => pair.id === "qa_demo_1")?.answer,
     ).toContain("Janua Spa");
+  });
+
+  it("does not bring the demo FAQ back after a restart once every FAQ is deleted", () => {
+    const { db, services } = createTestApp();
+    services.knowledgeService.deleteQaPair("qa_demo_1");
+
+    expect(createTestApp({ db }).services.knowledgeService.listQaPairs()).toEqual([]);
+  });
+
+  it("does not add the demo FAQ to a database that already has FAQs", () => {
+    const db = openDatabase(":memory:");
+    createKnowledgeDao(db).create({ id: "qa_own", question: "Do you repair clocks?", answer: "Yes.", tags: [] });
+
+    expect(
+      createTestApp({ db })
+        .services.knowledgeService.listQaPairs()
+        .map((pair) => pair.id),
+    ).toEqual(["qa_own"]);
   });
 
   it("keeps customized business info when the app starts again", () => {

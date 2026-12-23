@@ -20,9 +20,11 @@ export function createKnowledgeService({
   knowledgeDao: KnowledgeDao;
 }) {
   return {
-    /** Adds the demo FAQ when there are no FAQs, so the demo page has something to answer from. */
+    /** Gives a new installation the demo FAQ, once: a merchant who deletes it does not get it back. */
     ensureDemoContent(): void {
+      if (knowledgeDao.isDemoSeeded()) return;
       if (knowledgeDao.list().length === 0) knowledgeDao.create(DEMO_QA_PAIR);
+      knowledgeDao.markDemoSeeded();
     },
 
     getBusinessInfo(): BusinessInfo {

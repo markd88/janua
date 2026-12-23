@@ -1,9 +1,11 @@
 import { desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import type { Database } from "../db/database.js";
-import { knowledge } from "../db/schema.js";
+import { knowledge, settings } from "../db/schema.js";
 import { parseStoredJson } from "../db/stored-json.js";
 import type { QaPair, QaPairInput } from "./knowledge-types.js";
+
+const DEMO_SEEDED_KEY = "demo_content_seeded";
 
 const storedTagsSchema = z.array(z.string());
 
@@ -40,6 +42,15 @@ export function createKnowledgeDao(db: Database) {
 
     delete(id: string): boolean {
       return db.delete(knowledge).where(eq(knowledge.id, id)).run().changes > 0;
+    },
+
+    /** Whether this database has been through demo seeding. Stays true when the FAQs are deleted. */
+    isDemoSeeded(): boolean {
+      return db.select().from(settings).where(eq(settings.key, DEMO_SEEDED_KEY)).get() !== undefined;
+    },
+
+    markDemoSeeded(): void {
+      db.insert(settings).values({ key: DEMO_SEEDED_KEY, value: "true" }).onConflictDoNothing().run();
     },
   };
 }
