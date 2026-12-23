@@ -1,5 +1,6 @@
 import { deliverWebhook } from "../clients/webhook/webhook-client.js";
 import { BadRequestError, NotFoundError } from "../common/error/app-error.js";
+import { logFailure } from "../common/error/log-failure.js";
 import type { ConversationService } from "../conversation/conversation-service.js";
 import type { SiteService } from "../site/site-service.js";
 import type { LeadDao } from "./lead-dao.js";
@@ -57,6 +58,7 @@ export function createLeadService({
       return { ...result, notificationStatus: "sent" };
     } catch (error) {
       const message = error instanceof Error ? error.message : "Unknown notification error";
+      logFailure("lead.webhook_failed", error, { leadId: result.id, error: message });
       leadDao.updateNotification(result.id, "failed", message);
       return { ...result, notificationStatus: "failed" };
     }

@@ -1,3 +1,4 @@
+import { logFailure } from "../common/error/log-failure.js";
 import type { BusinessInfo } from "../knowledge/knowledge-types.js";
 import type { ConversationMessage } from "../conversation/conversation-types.js";
 import type { LlmClient, Message } from "../clients/llm/llm-types.js";
@@ -56,7 +57,8 @@ async function judgeLeadIntent(input: LeadCaptureDecisionInput): Promise<{ shoul
       content += chunk.content;
     }
     return parseLeadJudgeResponse(content);
-  } catch {
+  } catch (error) {
+    logFailure("chat.error", error, { step: "lead_judgement" });
     return { shouldCapture: false, reason: "AI lead judgement failed" };
   }
 }

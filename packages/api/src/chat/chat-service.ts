@@ -1,6 +1,7 @@
 import type { LlmClient } from "../clients/llm/llm-types.js";
 import type { AppConfig } from "../common/config/config-types.js";
 import { UnauthorizedError } from "../common/error/app-error.js";
+import { logFailure } from "../common/error/log-failure.js";
 import type { AgentTraceLogger, AgentTraceTurn } from "../common/trace/agent-trace.js";
 import type { ConversationService } from "../conversation/conversation-service.js";
 import type { ConversationMessage } from "../conversation/conversation-types.js";
@@ -22,6 +23,7 @@ import { buildPromptMessages, type BuiltPromptMessages } from "./prompt-config.j
 
 const DEDUPE_WINDOW_MS = 30_000;
 const HISTORY_LIMIT = 20;
+const TURN_FAILED_MESSAGE = "The assistant is unavailable right now. Please try again.";
 
 export interface ChatServiceDependencies {
   llm: LlmClient;
@@ -192,12 +194,13 @@ export function createChatService({
         durationMs: Date.now() - startedAt,
       });
     } catch (error) {
+      logFailure("chat.error", error, { step: "answer" });
       trace.error("chat.error", error, {
         outputChars: content.length,
         chunkCount,
         durationMs: Date.now() - startedAt,
       });
-      yield { type: "error", message: error instanceof Error ? error.message : "Unexpected error" };
+      yield { type: "error", message: TURN_FAILED_MESSAGE };
     }
   }
 

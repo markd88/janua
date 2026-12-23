@@ -1,4 +1,4 @@
-import type { ChatChunk, LlmClient, Message } from "./llm-types.js";
+import { LlmRequestError, type ChatChunk, type LlmClient, type Message } from "./llm-types.js";
 
 export interface OpenAiClientOptions {
   apiKey: string;
@@ -30,7 +30,9 @@ export class OpenAiClient implements LlmClient {
     );
 
     if (!response.ok) {
-      throw new Error(`OpenAI request failed: ${response.status}${await responseErrorSuffix(response)}`);
+      const { status } = response;
+      const { suffix, code } = await readErrorResponse(response);
+      throw new LlmRequestError(`OpenAI request failed: ${status}${suffix}`, { status, code });
     }
     if (!response.body) {
       throw new Error(`OpenAI request failed: ${response.status} missing response body`);
@@ -69,15 +71,17 @@ export class OpenAiClient implements LlmClient {
   }
 }
 
-async function responseErrorSuffix(response: Response): Promise<string> {
+async function readErrorResponse(response: Response): Promise<{ suffix: string; code?: string }> {
   const body = await response.text().catch(() => "");
-  if (!body) return "";
+  if (!body) return { suffix: "" };
 
   try {
-    const parsed = JSON.parse(body) as { error?: { message?: string } };
-    const message = parsed.error?.message?.trim();
-    return message ? ` - ${message}` : "";
+    const { error } = JSON.parse(body) as { error?: { message?: string; code?: unknown } };
+    const message = error?.message?.trim();
+    // Only an identifier such as invalid_api_key: free text could quote the request.
+    const code = typeof error?.code === "string" && /^\w{1,64}$/.test(error.code) ? error.code : undefined;
+    return { suffix: message ? ` - ${message}` : "", code };
   } catch {
-    return ` - ${body.slice(0, 500)}`;
+    return { suffix: ` - ${body.slice(0, 500)}` };
   }
 }

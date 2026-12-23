@@ -1,3 +1,4 @@
+import { logFailure } from "../common/error/log-failure.js";
 import type { BusinessInfo, QaPair } from "../knowledge/knowledge-types.js";
 import type { ConversationMessage } from "../conversation/conversation-types.js";
 import type { LlmClient, Message } from "../clients/llm/llm-types.js";
@@ -26,6 +27,7 @@ export async function classifyBusinessIntent(input: BusinessIntentInput): Promis
     }
     return parseBusinessIntentResponse(content, input.businessInfo);
   } catch (error) {
+    logFailure("chat.error", error, { step: "intent" });
     return {
       related: true,
       confidence: 0,
@@ -66,7 +68,7 @@ export function buildBusinessIntentMessages(input: Omit<BusinessIntentInput, "ll
       role: "user",
       content: [
         `Business profile:\n${formatBusinessProfile(input.businessInfo)}`,
-        `Known Q&A:\n${formatQASummary(input.qaPairs)}`,
+        `Known Q&A:\n${formatQaSummary(input.qaPairs)}`,
         `Recent conversation:\n${formatRecentHistory(input.history)}`,
         `Visitor message:\n${input.message}`,
       ].join("\n\n"),
@@ -137,7 +139,7 @@ function formatBusinessProfile(businessInfo: BusinessInfo): string {
     : "No business profile has been configured.";
 }
 
-function formatQASummary(qaPairs: QaPair[]): string {
+function formatQaSummary(qaPairs: QaPair[]): string {
   if (qaPairs.length === 0) return "No Q&A has been configured.";
   return qaPairs
     .slice(0, 20)

@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import type { Hono } from "hono";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ChatChunk, LlmClient, Message } from "../src/clients/llm/llm-types.js";
+import { LlmRequestError, type ChatChunk, type LlmClient, type Message } from "../src/clients/llm/llm-types.js";
 import { DEFAULT_PROMPT_TEMPLATES } from "../src/common/config/prompt-templates.js";
 import { AgentTraceTurn } from "../src/common/trace/agent-trace.js";
 import { createTestApp } from "./test-app.js";
@@ -276,7 +276,8 @@ describe("Chat API", () => {
     expect(body.error.code).toBe("REQUEST_INVALID");
   });
 
-  it("ends the stream with an error event when the model fails mid-stream", async () => {
+  it("ends the stream with a fixed error message and logs the cause when the model fails mid-stream", async () => {
+    const errorLog = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const llm: LlmClient = {
       async *chat(messages) {
         if (messages[0]?.content.includes("You classify whether a visitor message is related")) {
@@ -284,7 +285,7 @@ describe("Chat API", () => {
           return;
         }
         yield { content: "Hel", done: false };
-        throw new Error("upstream reset");
+        throw new LlmRequestError("rejected sk-secret: What are your hours?", { status: 401, code: "invalid_api_key" });
       },
     };
     const { app, services } = createTestApp({ llm });
@@ -299,10 +300,47 @@ describe("Chat API", () => {
 
     expect(events).toEqual([
       { event: "token", data: { content: "Hel" } },
-      { event: "error", data: { message: "upstream reset" } },
+      { event: "error", data: { message: "The assistant is unavailable right now. Please try again." } },
     ]);
     expect(services.conversationService.loadAll(body.conversationId)).toMatchObject([
       { role: "user", content: body.message },
+    ]);
+    expect(errorLog.mock.calls.map(([line]) => JSON.parse(line))).toEqual([
+      {
+        ts: expect.any(String),
+        level: "error",
+        event: "chat.error",
+        step: "answer",
+        errorType: "LlmRequestError",
+        status: 401,
+        code: "invalid_api_key",
+      },
+    ]);
+  });
+
+  it("logs a model failure in the steps that let the turn continue", async () => {
+    const errorLog = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    let calls = 0;
+    const llm: LlmClient = {
+      async *chat() {
+        calls += 1;
+        if (calls !== 2) throw new TypeError("fetch failed", { cause: { code: "ECONNREFUSED" } });
+        yield { content: "We open at 10am.", done: false };
+      },
+    };
+    const { app } = createTestApp({ llm });
+
+    const events = await postChatAndCollect(app, {
+      conversationId: "conv_step_failure",
+      visitorId: "visitor_step_failure",
+      siteToken: "dev-site-token",
+      message: "What are your hours?",
+    });
+
+    expect(events.at(-1)?.event).toBe("done");
+    expect(errorLog.mock.calls.map(([line]) => JSON.parse(line))).toMatchObject([
+      { event: "chat.error", step: "intent", errorType: "TypeError", code: "ECONNREFUSED" },
+      { event: "chat.error", step: "lead_judgement", errorType: "TypeError", code: "ECONNREFUSED" },
     ]);
   });
 

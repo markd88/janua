@@ -1,10 +1,14 @@
 import type { Hono } from "hono";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createConversationDao } from "../src/conversation/conversation-dao.js";
 import { openDatabase, type Database } from "../src/db/database.js";
 import { createLeadDao } from "../src/lead/lead-dao.js";
 import type { LeadNotifier, LeadRecord } from "../src/lead/lead-types.js";
 import { adminHeaders, createTestApp } from "./test-app.js";
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe("Lead API", () => {
   it("captures leads", async () => {
@@ -165,7 +169,8 @@ describe("Lead API", () => {
     expect(delivered[0]?.url).toBe("https://hooks.example/startup-configured");
   });
 
-  it("records failed lead webhook delivery errors", async () => {
+  it("records and logs failed lead webhook delivery errors", async () => {
+    const errorLog = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const { app } = createTestApp({
       env: { JANUA_LEAD_WEBHOOK_URL: "https://hooks.example/leads" },
       notify: async () => {
@@ -194,6 +199,15 @@ describe("Lead API", () => {
     expect(leadsBody.items[0]).toMatchObject({
       notificationStatus: "failed",
       lastNotifyError: "Webhook returned 500",
+    });
+    expect(errorLog).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(errorLog.mock.calls[0][0])).toEqual({
+      ts: expect.any(String),
+      level: "error",
+      event: "lead.webhook_failed",
+      leadId: body.leadId,
+      error: "Webhook returned 500",
+      errorType: "Error",
     });
   });
 

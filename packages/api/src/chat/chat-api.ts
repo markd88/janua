@@ -14,7 +14,7 @@ const CHAT_DESCRIPTION = `Answers with server-sent events. The data of every eve
 - \`sources\`: \`{ "sources": KnowledgeSource[] }\`. The approved facts the answer was based on, once the answer is complete.
 - \`lead\`: \`{ "shouldCapture": true, "reason": "trigger_word" | "ai_judgement", "detail"?: string }\`. Sent only when the widget should show the lead form.
 - \`done\`: \`{ "ok": true, "deduplicated"?: true }\`. The last event of a successful turn. \`deduplicated\` marks the replay of an answer to a message repeated within 30 seconds.
-- \`error\`: \`{ "message": string }\`. The last event when the model fails after the stream has started.
+- \`error\`: \`{ "message": string }\`. The last event when the turn fails after the stream has started. The message is fixed; the cause is only logged on the server.
 
 Failures before the stream starts are normal JSON error responses.`;
 

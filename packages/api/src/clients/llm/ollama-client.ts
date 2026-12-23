@@ -1,4 +1,4 @@
-import type { ChatChunk, LlmClient, Message } from "./llm-types.js";
+import { LlmRequestError, type ChatChunk, type LlmClient, type Message } from "./llm-types.js";
 
 export interface OllamaClientOptions {
   baseUrl: string;
@@ -23,7 +23,7 @@ export class OllamaClient implements LlmClient {
     });
 
     if (!response.ok || !response.body) {
-      throw new Error(`Ollama request failed: ${response.status}`);
+      throw new LlmRequestError(`Ollama request failed: ${response.status}`, { status: response.status });
     }
 
     const reader = response.body.getReader();

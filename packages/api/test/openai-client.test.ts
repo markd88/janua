@@ -51,10 +51,15 @@ describe("OpenAiClient", () => {
     );
   });
 
-  it("includes OpenAI error response messages", async () => {
+  it("reports the status, code and message of an OpenAI error response", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => new Response(JSON.stringify({ error: { message: "Invalid API key" } }), { status: 401 })),
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ error: { message: "Invalid API key", code: "invalid_api_key" } }), {
+            status: 401,
+          }),
+      ),
     );
 
     const provider = new OpenAiClient({ apiKey: "bad-key", model: "gpt-test" });
@@ -64,6 +69,10 @@ describe("OpenAiClient", () => {
       for await (const _chunk of provider.chat([{ role: "user", content: "hello" }])) {
         // Consume the stream to trigger provider errors.
       }
-    }).rejects.toThrow("OpenAI request failed: 401 - Invalid API key");
+    }).rejects.toMatchObject({
+      message: "OpenAI request failed: 401 - Invalid API key",
+      status: 401,
+      code: "invalid_api_key",
+    });
   });
 });

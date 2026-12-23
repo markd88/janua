@@ -15,11 +15,12 @@ export function traceIntent(
   const rejected = redirectMessage !== undefined;
   trace[rejected ? "warn" : "event"](
     "intent.assessment",
-    { related, confidence, reason, failed: intent.failed === true, rejected },
-    { redirectMessage: intent.redirectMessage },
+    { related, confidence, failed: intent.failed === true, rejected },
+    // The model words the reason itself and may repeat the visitor's message in it.
+    { reason, redirectMessage: intent.redirectMessage },
   );
   if (rejected) {
-    trace.warn("intent.off_topic_rejected", { confidence, reason, outputChars: redirectMessage.length });
+    trace.warn("intent.off_topic_rejected", { confidence, outputChars: redirectMessage.length });
   }
 }
 
