@@ -1,0 +1,43 @@
+import { useQuery } from "@tanstack/react-query";
+import { listConversationMessages, type ConversationMessage } from "../../lib/api.js";
+
+const PAGE_SIZE = 100;
+const POLL_INTERVAL_MS = 2_000;
+
+/**
+ * All messages of a conversation, oldest first, kept up to date while the component is shown and the browser tab is
+ * visible. After a failure, `data` still has the messages loaded before.
+ */
+export function useConversationMessages(conversationId: string) {
+  return useQuery({
+    queryKey: ["conversation-messages", conversationId],
+    queryFn: ({ client, queryKey, signal }) =>
+      fetchMessages(conversationId, client.getQueryData<ConversationMessage[]>(queryKey) ?? [], signal),
+    refetchInterval: POLL_INTERVAL_MS,
+    // Forgotten when closed, so that opening it again starts with the first page.
+    gcTime: 0,
+    meta: { showsOwnError: true },
+  });
+}
+
+/**
+ * Loads the messages that are not in `loaded` yet. Messages are only ever added at the end, so all pages before the
+ * last loaded one are complete and are not requested again.
+ */
+async function fetchMessages(
+  id: string,
+  loaded: ConversationMessage[],
+  signal: AbortSignal,
+): Promise<ConversationMessage[]> {
+  let page = Math.max(1, Math.ceil(loaded.length / PAGE_SIZE));
+  const messages = loaded.slice(0, (page - 1) * PAGE_SIZE);
+  for (; ; page += 1) {
+    const { items, pagination } = await listConversationMessages({
+      path: { id },
+      query: { page, limit: PAGE_SIZE },
+      signal,
+    });
+    messages.push(...items);
+    if (items.length === 0 || messages.length >= pagination.total) return messages;
+  }
+}

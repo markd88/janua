@@ -3,10 +3,18 @@ import { cleanup } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, vi } from "vitest";
 import { server } from "./fake-server.js";
 
+// jsdom does not lay out the page or track pointers, so it lacks these. The select component calls them.
+Element.prototype.scrollIntoView = () => undefined;
+Element.prototype.hasPointerCapture = () => false;
+
 const inFlight = new Set<string>();
 const unhandled: string[] = [];
 
-server.events.on("request:start", ({ requestId }) => void inFlight.add(requestId));
+server.events.on("request:start", ({ request, requestId }) => {
+  inFlight.add(requestId);
+  // msw never reports the end of a request that the page cancels.
+  request.signal.addEventListener("abort", () => void inFlight.delete(requestId));
+});
 server.events.on("request:end", ({ requestId }) => void inFlight.delete(requestId));
 server.events.on("request:unhandled", ({ request }) => void unhandled.push(`${request.method} ${request.url}`));
 

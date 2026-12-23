@@ -1,5 +1,6 @@
 import { Navigate, Route, Routes } from "react-router-dom";
-import { LegacyKnowledgePage, LegacyLeadsPage, LegacySitePage } from "../legacy-pages.js";
+import { LeadInboxPage } from "../features/lead-inbox/index.js";
+import { LegacyKnowledgePage, LegacySitePage } from "../legacy-pages.js";
 import { AdminLayout } from "./admin-layout.js";
 import { RequireSession } from "./require-session.js";
 
@@ -9,7 +10,7 @@ export function AdminRoutes() {
     <Routes>
       <Route element={<RequireSession />}>
         <Route element={<AdminLayout />}>
-          <Route path="leads" element={<LegacyLeadsPage />} />
+          <Route path="leads" element={<LeadInboxPage />} />
           <Route path="knowledge" element={<LegacyKnowledgePage />} />
           <Route path="site" element={<LegacySitePage />} />
           <Route path="*" element={<Navigate to="/leads" replace />} />

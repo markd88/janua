@@ -1,5 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw/http";
+import type { SetupServer } from "msw/node";
 import { describe, expect, it, vi } from "vitest";
 import { advanceClockTo } from "./fake-clock.js";
 import { createFakeServer, makeLead, makeMessage } from "./fake-server.js";
@@ -15,6 +16,15 @@ const twentyOneLeads = Array.from({ length: 21 }, (_, index) =>
     createdAt: new Date(Date.UTC(2026, 0, 31 - index)).toISOString(),
   }),
 );
+
+/** Holds back the fake server's answer to the next request for a path until `release` is called. */
+function holdAnswer(server: SetupServer, method: "get" | "patch", path: string): { release: () => void } {
+  let release: () => void = () => undefined;
+  const isReleased = new Promise<void>((resolve) => (release = resolve));
+  // Returns nothing, so the fake server's own handler answers, only later.
+  server.use(http[method](path, () => isReleased, { once: true }));
+  return { release };
+}
 
 describe("the lead table", () => {
   it("shows each lead's name, company, phone and email under the column headings", async () => {
@@ -174,13 +184,183 @@ describe("the lead table", () => {
     expect(await screen.findByRole("heading", { name: "Install widget" })).toBeVisible();
   });
 
-  it.todo("does not say the inbox is empty while leads are loading or after loading failed");
-  it.todo("removes an error message once the next request succeeds");
-  it.todo("names the status control of each lead for screen readers");
+  it("does not say the inbox is empty while leads are loading or after loading failed", async () => {
+    const { server, requests, failNext } = createFakeServer();
+    const { release } = holdAnswer(server, "get", "/api/admin/leads");
+    failNext("GET", "/api/admin/leads", 500, "SERVER_ERROR", "The database is unavailable");
+    renderAdmin();
+
+    try {
+      expect(await screen.findByRole("button", { name: "Refresh Leads" })).toBeVisible();
+      expect(requests.some((request) => request.path === "/api/admin/leads")).toBe(false);
+      expect(screen.queryByText("Your lead inbox is empty")).not.toBeInTheDocument();
+    } finally {
+      release();
+    }
+
+    expect(await screen.findByText("The database is unavailable")).toBeVisible();
+    expect(screen.queryByText("Your lead inbox is empty")).not.toBeInTheDocument();
+  });
+
+  it("removes an error message once the next request succeeds", async () => {
+    const { failNext } = createFakeServer({ leads: [makeLead({ name: "Ada Park" })] });
+    failNext("GET", "/api/admin/leads", 500, "SERVER_ERROR", "The database is unavailable");
+    const { user } = renderAdmin();
+    await screen.findByText("The database is unavailable");
+
+    await user.click(screen.getByRole("button", { name: "Refresh Leads" }));
+
+    expect(await screen.findByText("Ada Park")).toBeVisible();
+    await waitFor(() => expect(screen.queryByText("The database is unavailable")).not.toBeInTheDocument());
+  });
+
+  it("keeps the leads on screen when refreshing them fails", async () => {
+    const { failNext } = createFakeServer({ leads: [makeLead({ name: "Ada Park" })] });
+    const { user } = renderAdmin();
+    await screen.findByText("Ada Park");
+    failNext("GET", "/api/admin/leads", 500, "SERVER_ERROR", "The database is unavailable");
+
+    await user.click(screen.getByRole("button", { name: "Refresh Leads" }));
+
+    expect(await screen.findByText("The database is unavailable")).toBeVisible();
+    expect(screen.getByText("Ada Park")).toBeVisible();
+    expect(screen.queryByText("Leads refreshed")).not.toBeInTheDocument();
+  });
+
+  it("names the status control of each lead for screen readers", async () => {
+    createFakeServer({
+      leads: [
+        makeLead({ id: "lead_1", name: "Ada Park", status: "not_interested" }),
+        makeLead({ id: "lead_2", name: "Ben Ortiz", status: "new" }),
+      ],
+    });
+    renderAdmin();
+
+    expect(await screen.findByRole("combobox", { name: "Status of Ada Park" })).toHaveTextContent("Not interested");
+    expect(screen.getByRole("combobox", { name: "Status of Ben Ortiz" })).toHaveTextContent("New");
+  });
+
+  it("shows the new status while it is being saved, and the old one again if that fails", async () => {
+    const { server, failNext } = createFakeServer({ leads: [makeLead({ id: "lead_7", status: "new" })] });
+    const { release } = holdAnswer(server, "patch", "/api/admin/leads/lead_7/status");
+    failNext("PATCH", "/api/admin/leads/lead_7/status", 500, "SERVER_ERROR", "The database is unavailable");
+    const { user } = renderAdmin();
+
+    await user.click(await screen.findByRole("combobox"));
+    await user.click(await screen.findByRole("option", { name: "Contacted" }));
+    try {
+      await waitFor(() => expect(screen.getByRole("combobox")).toHaveTextContent("Contacted"));
+    } finally {
+      release();
+    }
+
+    expect(await screen.findByText("The database is unavailable")).toBeVisible();
+    expect(screen.getByRole("combobox")).toHaveTextContent("New");
+  });
+
+  it("keeps a new status when a list requested before the change arrives after it", async () => {
+    const { server, state } = createFakeServer({ leads: [makeLead({ name: "Ada Park", status: "new" })] });
+    const { user } = renderAdmin();
+    await screen.findByText("Ada Park");
+    const oldList = { items: state.leads, pagination: { page: 1, limit: 20, total: 1 } };
+    let release: () => void = () => undefined;
+    const isReleased = new Promise<void>((resolve) => (release = resolve));
+    server.use(http.get("/api/admin/leads", () => isReleased.then(() => HttpResponse.json(oldList)), { once: true }));
+    await user.click(screen.getByRole("button", { name: "Refresh Leads" }));
+
+    try {
+      await user.click(screen.getByRole("combobox"));
+      await user.click(await screen.findByRole("option", { name: "Contacted" }));
+      // The list requested after the change, which also completes the refresh.
+      await screen.findByText("Leads refreshed");
+    } finally {
+      release();
+    }
+
+    // Long enough for the old list to arrive.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.getByRole("combobox")).toHaveTextContent("Contacted");
+  });
+
+  it("saves the status chosen last when it is changed twice in a row", async () => {
+    const { server, state, requests } = createFakeServer({ leads: [makeLead({ id: "lead_7", status: "new" })] });
+    // Only the first change is slow. The second must still not overtake it.
+    const { release } = holdAnswer(server, "patch", "/api/admin/leads/lead_7/status");
+    const { user } = renderAdmin();
+
+    await user.click(await screen.findByRole("combobox"));
+    await user.click(await screen.findByRole("option", { name: "Contacted" }));
+    try {
+      await user.click(screen.getByRole("combobox"));
+      await user.click(await screen.findByRole("option", { name: "Not interested" }));
+      expect(screen.getByRole("combobox")).toHaveTextContent("Not interested");
+      // Long enough for the second change to arrive.
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    } finally {
+      release();
+    }
+
+    await waitFor(() => expect(state.leads[0]?.status).toBe("not_interested"));
+    expect(requests.filter((request) => request.method === "PATCH").map((request) => request.body)).toEqual([
+      { status: "contacted" },
+      { status: "not_interested" },
+    ]);
+    expect(await screen.findByText("Lead status updated")).toBeVisible();
+    expect(screen.getByRole("combobox")).toHaveTextContent("Not interested");
+  });
+
+  it("tells screen readers which column the leads are sorted by", async () => {
+    createFakeServer({ leads: [makeLead()] });
+    const { user } = renderAdmin();
+
+    expect(await screen.findByRole("columnheader", { name: "Created" })).toHaveAttribute("aria-sort", "descending");
+    await user.click(screen.getByRole("button", { name: "Name" }));
+
+    expect(screen.getByRole("columnheader", { name: "Name" })).toHaveAttribute("aria-sort", "ascending");
+    expect(screen.getByRole("columnheader", { name: "Created" })).not.toHaveAttribute("aria-sort");
+  });
+
+  it("says which leads are shown, and turns pages only as far as there are any", async () => {
+    createFakeServer({ leads: twentyOneLeads });
+    const { user } = renderAdmin();
+
+    expect(await screen.findByText("1–20 of 21")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Go to previous page" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Go to next page" }));
+
+    expect(await screen.findByText("21–21 of 21")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Go to next page" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Go to previous page" }));
+
+    expect(await screen.findByText("1–20 of 21")).toBeVisible();
+    expect(leadNames()).toHaveLength(20);
+  });
+
+  it("keeps showing the current page until the next one has loaded", async () => {
+    const { server } = createFakeServer({ leads: twentyOneLeads });
+    const { user } = renderAdmin();
+    await screen.findByText("Visitor 1");
+    const { release } = holdAnswer(server, "get", "/api/admin/leads");
+
+    await user.click(screen.getByRole("button", { name: "Go to next page" }));
+    try {
+      expect(screen.getByText("Visitor 1")).toBeVisible();
+    } finally {
+      release();
+    }
+
+    expect(await screen.findByText("Visitor 21")).toBeVisible();
+    expect(screen.queryByText("Visitor 1")).not.toBeInTheDocument();
+  });
 });
 
 describe("a lead's conversation", () => {
   const lead = makeLead({ name: "Ada Park", conversationId: "conversation_9" });
+
+  /** "Message <first>" to "Message <last>". */
+  const makeMessages = (first: number, last: number) =>
+    Array.from({ length: last - first + 1 }, (_, index) => makeMessage({ content: `Message ${first + index}` }));
+  const shownMessages = () => screen.getAllByText(/^Message \d+$/).map((message) => message.textContent);
 
   it("opens in a dialog and closes again", async () => {
     createFakeServer({
@@ -297,7 +477,130 @@ describe("a lead's conversation", () => {
     expect(requests).toHaveLength(countBefore);
   });
 
-  it.todo("requests only the last page and later ones when polling a conversation longer than 100 messages");
-  it.todo("stays closed when a request for its messages finishes after it was closed");
-  it.todo("closes when Escape is pressed");
+  it("requests only the last page and later ones when polling a conversation longer than 100 messages", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const messages = makeMessages(1, 200);
+    const { state, requests } = createFakeServer({ leads: [lead], messages: { conversation_9: messages } });
+    const { user } = renderAdmin();
+    await user.click(await screen.findByRole("button", { name: "Show conversation" }));
+    await screen.findByText("Message 200");
+    const requestedPages = () =>
+      requests
+        .filter((request) => request.path.endsWith("/conversation_9/messages"))
+        .map((request) => `${request.query.page} (${request.query.limit})`);
+    expect(requestedPages()).toEqual(["1 (100)", "2 (100)"]);
+
+    state.messages.conversation_9 = [...messages, ...makeMessages(201, 301)];
+    await vi.advanceTimersByTimeAsync(2_000);
+
+    expect(await screen.findByText("Message 301")).toBeVisible();
+    expect(requestedPages().slice(2)).toEqual(["2 (100)", "3 (100)", "4 (100)"]);
+    expect(shownMessages()).toEqual(makeMessages(1, 301).map((message) => message.content));
+
+    await vi.advanceTimersByTimeAsync(2_000);
+    await waitFor(() => expect(requestedPages().slice(5)).toEqual(["4 (100)"]));
+    expect(shownMessages()).toHaveLength(301);
+  });
+
+  it("keeps the messages and shows the error when asking for new ones fails, until it works again", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { state, failNext } = createFakeServer({
+      leads: [lead],
+      messages: { conversation_9: [makeMessage({ content: "First message" })] },
+    });
+    const { user } = renderAdmin();
+    await user.click(await screen.findByRole("button", { name: "Show conversation" }));
+    await screen.findByText("First message");
+    failNext("GET", "/api/admin/conversations/conversation_9/messages", 500, "SERVER_ERROR", "The database is down");
+
+    await vi.advanceTimersByTimeAsync(2_000);
+
+    const dialog = within(screen.getByRole("dialog"));
+    expect(await dialog.findByText("The database is down")).toBeVisible();
+    // Not in the error bar as well.
+    expect(screen.getAllByText("The database is down")).toHaveLength(1);
+    expect(dialog.getByText("First message")).toBeVisible();
+
+    state.messages.conversation_9?.push(makeMessage({ content: "Second message" }));
+    await vi.advanceTimersByTimeAsync(2_000);
+
+    expect(await dialog.findByText("Second message")).toBeVisible();
+    expect(dialog.queryByText("The database is down")).not.toBeInTheDocument();
+  });
+
+  it("does not ask for new messages while the browser tab is hidden", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { state, requests } = createFakeServer({
+      leads: [lead],
+      messages: { conversation_9: [makeMessage({ content: "First message" })] },
+    });
+    const { user } = renderAdmin();
+    await user.click(await screen.findByRole("button", { name: "Show conversation" }));
+    await screen.findByText("First message");
+
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    const countBefore = requests.length;
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(requests).toHaveLength(countBefore);
+
+    visibility.mockReturnValue("visible");
+    state.messages.conversation_9?.push(makeMessage({ content: "Second message" }));
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(await screen.findByText("Second message")).toBeVisible();
+  });
+
+  it("loads the whole conversation again when it is opened again", async () => {
+    const { state, server } = createFakeServer({
+      leads: [lead],
+      messages: { conversation_9: [makeMessage({ content: "First message" })] },
+    });
+    const { user } = renderAdmin();
+    await user.click(await screen.findByRole("button", { name: "Show conversation" }));
+    await screen.findByText("First message");
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    state.messages.conversation_9 = [makeMessage({ content: "Another message" })];
+    const { release } = holdAnswer(server, "get", "/api/admin/conversations/conversation_9/messages");
+
+    await user.click(screen.getByRole("button", { name: "Show conversation" }));
+    try {
+      expect(await screen.findByText("Loading transcript...")).toBeVisible();
+      expect(screen.queryByText("First message")).not.toBeInTheDocument();
+    } finally {
+      release();
+    }
+
+    expect(await screen.findByText("Another message")).toBeVisible();
+  });
+
+  it("stays closed when a request for its messages finishes after it was closed", async () => {
+    const { server } = createFakeServer({ leads: [lead], messages: { conversation_9: [makeMessage()] } });
+    const { release } = holdAnswer(server, "get", "/api/admin/conversations/conversation_9/messages");
+    const { user } = renderAdmin();
+    await user.click(await screen.findByRole("button", { name: "Show conversation" }));
+    try {
+      await screen.findByText("Loading transcript...");
+      await user.click(screen.getByRole("button", { name: "Close" }));
+    } finally {
+      release();
+    }
+
+    // Long enough for the answer to arrive.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.queryByText("Can someone call me?")).not.toBeInTheDocument();
+  });
+
+  it("closes when Escape is pressed", async () => {
+    createFakeServer({ leads: [lead] });
+    const { user } = renderAdmin();
+    const showConversation = await screen.findByRole("button", { name: "Show conversation" });
+    await user.click(showConversation);
+    await screen.findByRole("dialog");
+
+    await user.keyboard("{Escape}");
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    // So that a keyboard user goes on from the same lead.
+    await waitFor(() => expect(showConversation).toHaveFocus());
+  });
 });

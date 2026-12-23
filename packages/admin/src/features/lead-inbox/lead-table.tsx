@@ -1,0 +1,87 @@
+import { useMemo, useState } from "react";
+import { SortableTableHead } from "../../components/sortable-table-head.js";
+import { TablePagination } from "../../components/table-pagination.js";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+  TableRowHead,
+} from "../../components/ui/table.js";
+import type { Lead, Pagination } from "../../lib/api.js";
+import { ConversationDialog } from "./conversation-dialog.js";
+import { formatDate } from "./format-date.js";
+import { LeadStatusSelect } from "./lead-status-select.js";
+import { sortLeads, type LeadSort } from "./sort-leads.js";
+
+const sortableColumns: Array<{ id: LeadSort["column"]; label: string }> = [
+  { id: "name", label: "Name" },
+  { id: "phone", label: "Phone" },
+  { id: "email", label: "Email" },
+  { id: "createdAt", label: "Created" },
+  { id: "status", label: "Status" },
+];
+
+/** One page of leads. Sorting applies to that page only. */
+export function LeadTable({
+  leads,
+  pagination,
+  onPageChange,
+}: {
+  leads: Lead[];
+  pagination: Pagination;
+  onPageChange: (page: number) => void;
+}) {
+  const [sort, setSort] = useState<LeadSort>({ column: "createdAt", order: "desc" });
+  const sortedLeads = useMemo(() => sortLeads(leads, sort), [leads, sort]);
+
+  function sortBy(column: LeadSort["column"]): void {
+    setSort({ column, order: sort.column === column && sort.order === "asc" ? "desc" : "asc" });
+  }
+
+  return (
+    <section className="min-w-0 overflow-hidden rounded-2xl border border-border bg-card">
+      <div className="flex min-h-16 items-center justify-between gap-4 px-4">
+        <h2 className="text-xl font-semibold">Lead Center</h2>
+        <span className="text-sm text-muted-foreground">{pagination.total} total leads</span>
+      </div>
+      <Table aria-label="lead center table" className="min-w-215">
+        <TableHeader>
+          <TableRow>
+            {sortableColumns.map(({ id, label }) => (
+              <SortableTableHead
+                key={id}
+                label={label}
+                order={sort.column === id ? sort.order : undefined}
+                onSort={() => sortBy(id)}
+              />
+            ))}
+            <TableHead className="text-right">Conversation</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {sortedLeads.map((lead) => (
+            <TableRow key={lead.id}>
+              <TableRowHead>
+                {lead.name}
+                {lead.company ? <div className="text-muted-foreground">{lead.company}</div> : null}
+              </TableRowHead>
+              <TableCell>{lead.phone || "-"}</TableCell>
+              <TableCell>{lead.email || "-"}</TableCell>
+              <TableCell>{formatDate(lead.createdAt)}</TableCell>
+              <TableCell>
+                <LeadStatusSelect lead={lead} />
+              </TableCell>
+              <TableCell className="text-right">
+                <ConversationDialog conversationId={lead.conversationId} />
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+      <TablePagination {...pagination} onPageChange={onPageChange} />
+    </section>
+  );
+}
