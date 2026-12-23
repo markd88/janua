@@ -1,9 +1,9 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw/http";
-import type { SetupServer } from "msw/node";
 import { describe, expect, it, vi } from "vitest";
 import { advanceClockTo } from "./fake-clock.js";
 import { createFakeServer, makeLead, makeMessage } from "./fake-server.js";
+import { holdAnswer } from "./hold-answer.js";
 import { renderAdmin } from "./render-admin.js";
 
 const leadNames = () => screen.getAllByRole("rowheader").map((cell) => cell.textContent);
@@ -16,15 +16,6 @@ const twentyOneLeads = Array.from({ length: 21 }, (_, index) =>
     createdAt: new Date(Date.UTC(2026, 0, 31 - index)).toISOString(),
   }),
 );
-
-/** Holds back the fake server's answer to the next request for a path until `release` is called. */
-function holdAnswer(server: SetupServer, method: "get" | "patch", path: string): { release: () => void } {
-  let release: () => void = () => undefined;
-  const isReleased = new Promise<void>((resolve) => (release = resolve));
-  // Returns nothing, so the fake server's own handler answers, only later.
-  server.use(http[method](path, () => isReleased, { once: true }));
-  return { release };
-}
 
 describe("the lead table", () => {
   it("shows each lead's name, company, phone and email under the column headings", async () => {
@@ -333,6 +324,75 @@ describe("the lead table", () => {
     expect(await screen.findByText("The server sent a response the Admin could not read.")).toBeVisible();
     expect(screen.getByText("Ada Park")).toBeVisible();
     expect(screen.queryByText("Leads refreshed")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["has no list", {}],
+    ["has a list of another shape", { items: "none", pagination: { page: 1, limit: 20, total: 0 } }],
+    ["does not say which page it is", { items: [] }],
+  ])("shows an error, and keeps working, when a successful answer %s", async (_name, body) => {
+    const { server } = createFakeServer({ leads: [makeLead({ name: "Ada Park" })] });
+    server.use(http.get("/api/admin/leads", () => HttpResponse.json(body), { once: true }));
+    const { user } = renderAdmin();
+
+    expect(await screen.findByText("The server sent a response the Admin could not read.")).toBeVisible();
+    expect(screen.queryByText("Your lead inbox is empty")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Refresh Leads" }));
+
+    expect(await screen.findByText("Ada Park")).toBeVisible();
+  });
+
+  it("shows a change on the next page although that page was requested before the change", async () => {
+    const { server, state } = createFakeServer({ leads: twentyOneLeads });
+    const { user } = renderAdmin();
+    await screen.findByText("Visitor 1");
+    const oldPage = { items: [twentyOneLeads[20]], pagination: { page: 2, limit: 20, total: 21 } };
+    let release: () => void = () => undefined;
+    const isReleased = new Promise<void>((resolve) => (release = resolve));
+    server.use(http.get("/api/admin/leads", () => isReleased.then(() => HttpResponse.json(oldPage)), { once: true }));
+    await user.click(screen.getByRole("button", { name: "Go to next page" }));
+
+    try {
+      state.leads = state.leads.map((lead) => (lead.id === "lead_21" ? { ...lead, name: "Renamed" } : lead));
+      // Saving a status makes every page of the list out of date.
+      await user.click(screen.getByRole("combobox", { name: "Status of Visitor 1" }));
+      await user.click(await screen.findByRole("option", { name: "Contacted" }));
+      await screen.findByText("Lead status updated");
+    } finally {
+      release();
+    }
+
+    expect(await screen.findByText("Renamed")).toBeVisible();
+    expect(screen.queryByText("Visitor 21")).not.toBeInTheDocument();
+  });
+
+  it("shows the last page there is when the one on screen no longer exists", async () => {
+    const { state } = createFakeServer({ leads: twentyOneLeads });
+    const { user } = renderAdmin();
+    await user.click(await screen.findByRole("button", { name: "Go to next page" }));
+    await screen.findByText("Visitor 21");
+    state.leads = state.leads.slice(0, 20);
+
+    await user.click(screen.getByRole("button", { name: "Refresh Leads" }));
+
+    expect(await screen.findByText("1–20 of 20")).toBeVisible();
+    expect(leadNames()).toHaveLength(20);
+    // The first page is now the one that is refreshed, also when there is a second one again.
+    state.leads = twentyOneLeads;
+    await user.click(screen.getByRole("button", { name: "Refresh Leads" }));
+    expect(await screen.findByText("1–20 of 21")).toBeVisible();
+  });
+
+  it("shows the last page there is when the next one has gone", async () => {
+    const { state } = createFakeServer({ leads: twentyOneLeads });
+    const { user } = renderAdmin();
+    await screen.findByText("1–20 of 21");
+    state.leads = state.leads.slice(0, 5);
+
+    await user.click(screen.getByRole("button", { name: "Go to next page" }));
+
+    expect(await screen.findByText("1–5 of 5")).toBeVisible();
+    expect(leadNames()).toHaveLength(5);
   });
 
   it("names the status control of each lead for screen readers", async () => {
