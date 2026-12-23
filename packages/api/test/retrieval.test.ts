@@ -54,6 +54,15 @@ describe("search", () => {
     ]);
   });
 
+  it("finds a passage that has the word in another form", async () => {
+    const { retrievalService, sourceService } = setUp();
+    sourceService.add({ type: "text", name: "Notes", text: "Our prices are on the wall." });
+
+    const { items } = await retrievalService.search("price");
+
+    expect(items).toMatchObject([{ kind: "passage", passage: { content: "Our prices are on the wall." } }]);
+  });
+
   it.each(["hello there", "what is the capital of France", "??"])("finds nothing for %j", async (question) => {
     const { retrievalService } = setUpSpa();
 
@@ -131,6 +140,38 @@ describe("buildContext", () => {
     ]);
   });
 
+  it("still holds the FAQs that did not match, after those that did", async () => {
+    const { knowledgeService } = setUp();
+    knowledgeService.createQaPair({ question: "Are pets welcome?", answer: "Only guide dogs.", tags: [] });
+    await new Promise((resolve) => setTimeout(resolve, 2));
+    knowledgeService.createQaPair({ question: "Do you have parking?", answer: "Yes.", tags: [] });
+
+    const { context, matched } = await knowledgeService.buildContext("pets");
+
+    expect(matched).toBe(true);
+    expect(context.sources.flatMap((source) => (source.type === "qa" ? [source.question] : []))).toEqual([
+      "Are pets welcome?",
+      "Do you have parking?",
+    ]);
+    expect(context.promptPart.indexOf("parking")).toBeGreaterThan(context.promptPart.indexOf("pets welcome"));
+  });
+
+  it("fills with at most 2,000 characters of FAQs that did not match", async () => {
+    const { knowledgeService } = setUp();
+    for (const name of ["sauna", "oldest", "middle", "newest"]) {
+      await new Promise((resolve) => setTimeout(resolve, 2));
+      knowledgeService.createQaPair({ question: name, answer: "x".repeat(900), tags: [] });
+    }
+
+    const { context } = await knowledgeService.buildContext("sauna");
+
+    expect(context.sources.flatMap((source) => (source.type === "qa" ? [source.question] : []))).toEqual([
+      "sauna",
+      "newest",
+      "middle",
+    ]);
+  });
+
   it("holds only the most recently changed FAQs, up to 2,000 characters of them, when nothing matches", async () => {
     const { knowledgeService } = setUpSpa();
     for (const name of ["oldest", "middle", "newest"]) {
@@ -194,6 +235,8 @@ describe("buildContext", () => {
     expect(context.sources.flatMap((source) => (source.type === "qa" ? [source.question] : []))).toEqual([
       "massage prices",
       "massage",
+      // Did not match, so it follows.
+      "facial",
     ]);
   });
 });

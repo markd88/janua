@@ -14,7 +14,7 @@ import {
 import type { RetrievalService, RetrievedItem } from "./retrieval-service.js";
 
 const MAX_KNOWLEDGE_CHARACTERS = 8_000;
-const MAX_FALLBACK_FAQ_CHARACTERS = 2_000;
+const MAX_FILL_FAQ_CHARACTERS = 2_000;
 
 export type KnowledgeService = ReturnType<typeof createKnowledgeService>;
 
@@ -72,19 +72,22 @@ export function createKnowledgeService({
       const { items, matched } = await retrievalService.search(userMessage);
       const businessInfo = businessInfoDao.get();
       const qaPairs = knowledgeDao.list();
-      const context = buildKnowledgeContext({ businessInfo, items: matched ? items : recentFaqs(qaPairs) });
+      // The other FAQs follow what matched: the model can answer from one that shares no word with the question.
+      const context = buildKnowledgeContext({ businessInfo, items: [...items, ...fillFaqs(qaPairs, items)] });
       return { businessInfo, qaPairs, context, matched };
     },
   };
 }
 
-/** The FAQs to fall back on: whole ones, from the start of the list, up to the first that does not fit. */
-function recentFaqs(qaPairs: QaPair[]): RetrievedItem[] {
+/** The FAQs that did not match: whole ones, in the order of the list, up to the first that does not fit. */
+function fillFaqs(qaPairs: QaPair[], matches: RetrievedItem[]): RetrievedItem[] {
+  const matchedIds = new Set(matches.map((item) => item.kind === "faq" && item.pair.id));
   const items: RetrievedItem[] = [];
   let characters = 0;
   for (const pair of qaPairs) {
+    if (matchedIds.has(pair.id)) continue;
     characters += formatPair(pair).length;
-    if (characters > MAX_FALLBACK_FAQ_CHARACTERS) break;
+    if (characters > MAX_FILL_FAQ_CHARACTERS) break;
     items.push({ kind: "faq", pair });
   }
   return items;

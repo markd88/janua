@@ -29,7 +29,7 @@ CREATE TABLE `knowledge_sources` (
 --> statement-breakpoint
 ALTER TABLE `knowledge` ADD `embedding` blob;--> statement-breakpoint
 ALTER TABLE `knowledge` ADD `embedding_model` text;--> statement-breakpoint
-CREATE VIRTUAL TABLE knowledge_passages_fts USING fts5(heading, content, content='knowledge_passages', content_rowid='rowid', tokenize='unicode61 remove_diacritics 2');--> statement-breakpoint
+CREATE VIRTUAL TABLE knowledge_passages_fts USING fts5(heading, content, content='knowledge_passages', content_rowid='rowid', tokenize='porter unicode61 remove_diacritics 2');--> statement-breakpoint
 CREATE TRIGGER knowledge_passages_fts_insert AFTER INSERT ON knowledge_passages BEGIN
   INSERT INTO knowledge_passages_fts(rowid, heading, content) VALUES (new.rowid, new.heading, new.content);
 END;--> statement-breakpoint
