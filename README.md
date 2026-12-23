@@ -151,7 +151,7 @@ server {
 ```
 
 - **Keep Janua's own port closed to the outside.** With `JANUA_TRUST_PROXY=true`, a client that reaches the port directly can forge the forwarded address and avoid every limit per address. For the same reason, leave the setting off when there is no proxy.
-  - Docker Compose publishes the port on all IPv4 interfaces by default, and a host firewall such as `ufw` may not block ports that Docker publishes.
+  - Docker Compose publishes the port on all interfaces by default, and a host firewall such as `ufw` may not block ports that Docker publishes.
   - If the proxy runs on the same machine, as in the example, also set `JANUA_BIND_ADDRESS=127.0.0.1` in `.env`.
   - If the proxy runs on another machine, allow only that machine to reach the port, in the network or cloud firewall.
 - **Only one proxy is supported.** Behind two, such as a CDN in front of nginx, the last entry is the address of the outer proxy, not the visitor's.

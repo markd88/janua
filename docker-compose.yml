@@ -2,7 +2,7 @@ services:
   app:
     build: .
     ports:
-      - "${JANUA_BIND_ADDRESS:-0.0.0.0}:${JANUA_PORT:-3000}:3000"
+      - "${JANUA_BIND_ADDRESS:+${JANUA_BIND_ADDRESS}:}${JANUA_PORT:-3000}:3000"
     environment:
       PORT: "3000"
       JANUA_ADMIN_API_KEY: "${JANUA_ADMIN_API_KEY:-}"
