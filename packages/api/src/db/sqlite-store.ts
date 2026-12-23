@@ -542,11 +542,7 @@ function rowToLeadRecord(row: LeadRow): LeadRecord {
 }
 
 function findMigrationsFolder(): string | undefined {
-  const candidates = [
-    process.env.JANUA_MIGRATIONS_DIR,
-    join(process.cwd(), "packages/api/src/db/migrations"),
-    join(process.cwd(), "src/db/migrations"),
-  ].filter(Boolean) as string[];
+  const candidates = [join(process.cwd(), "packages/api/src/db/migrations"), join(process.cwd(), "src/db/migrations")];
   return candidates.find((candidate) => existsSync(candidate));
 }
 

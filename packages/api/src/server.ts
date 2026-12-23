@@ -1,5 +1,4 @@
 import { serve } from "@hono/node-server";
-import { dirname } from "node:path";
 import { cpus, totalmem } from "node:os";
 import { FakeLlmClient } from "./clients/llm/fake-client.js";
 import { OllamaClient } from "./clients/llm/ollama-client.js";
@@ -9,81 +8,57 @@ import { SqliteStore } from "./db/sqlite-store.js";
 import { recommendOllamaModel } from "./clients/llm/hardware-util.js";
 import type { JanuaStore } from "./db/store.js";
 import type { LlmClient } from "./clients/llm/llm-types.js";
-import { loadAgentConfig, type ResolvedLlmConfig } from "./agent-config.js";
 import { ensureAdminAccount } from "./admin-auth.js";
 import { createApp } from "./app.js";
-import { resolveAdminKey } from "./config.js";
+import { ConfigError, loadConfig, type AppConfig } from "./common/config/config.js";
 import { runFirstRunSetup } from "./first-run.js";
-import { parseAllowedOrigins } from "./security.js";
 
-const port = Number(process.env.PORT ?? 3000);
-const databasePath = process.env.JANUA_DB_PATH ?? "data/janua.db";
-const dataDir = process.env.JANUA_DATA_DIR ?? dirname(databasePath);
-const configDir = process.env.JANUA_CONFIG_DIR ?? "config";
-const production = process.env.NODE_ENV === "production";
-const store = await SqliteStore.create({ filename: databasePath, seedDefaultSiteToken: !production });
-const agentConfig = loadAgentConfig({ configDir });
-const llmConfig = agentConfig.llm;
-const llm = createLLMProvider(llmConfig);
-const ollamaRuntime = createOllamaRuntime(llmConfig);
-const hardwareRecommendation = detectHardwareRecommendation();
-const adminKey = resolveAdminKey(process.env, { keyFile: process.env.JANUA_ADMIN_KEY_FILE ?? `${dataDir}/admin-key` });
-const allowedOrigins = parseAllowedOrigins(process.env.JANUA_ALLOWED_ORIGINS);
-const rateLimit = {
-  enabled: process.env.JANUA_RATE_LIMIT_ENABLED !== "false",
-  windowMs: Number(process.env.JANUA_RATE_LIMIT_WINDOW_MS ?? 60_000),
-  max: Number(process.env.JANUA_RATE_LIMIT_MAX ?? 60),
-  trustProxy: process.env.JANUA_TRUST_PROXY === "true",
-  maxBuckets: Number(process.env.JANUA_RATE_LIMIT_MAX_BUCKETS ?? 10_000),
-};
-const adminRateLimit = {
-  ...rateLimit,
-  max: Number(process.env.JANUA_ADMIN_RATE_LIMIT_MAX ?? 120),
-};
-const chatRateLimit = {
-  ...rateLimit,
-  windowMs: Number(process.env.JANUA_CHAT_RATE_LIMIT_WINDOW_MS ?? rateLimit.windowMs),
-  max: Number(process.env.JANUA_CHAT_RATE_LIMIT_MAX ?? Math.min(rateLimit.max, 10)),
-};
-const publicBaseUrl = (process.env.JANUA_PUBLIC_BASE_URL ?? `http://localhost:${port}`).replace(/\/$/, "");
-const adminAccount = ensureAdminAccount(store, {
-  configuredPassword: agentConfig.admin.password,
+const config = loadConfigOrExit();
+const store = await SqliteStore.create({
+  filename: config.databasePath,
+  migrationsFolder: config.migrationsDir,
+  seedDefaultSiteToken: !config.production,
 });
+const llm = createLLMProvider(config.llm);
+const ollamaRuntime = createOllamaRuntime(config.llm);
+const hardwareRecommendation = detectHardwareRecommendation();
+const adminAccount = ensureAdminAccount(store, config.admin);
 
 await runFirstRunSetup(store, {
-  publicBaseUrl,
-  llmProvider: llmConfig.provider,
-  ollamaBaseUrl: llmConfig.ollamaBaseUrl,
-  ollamaModel: llmConfig.ollamaModel,
-  adminKey,
+  publicBaseUrl: config.publicBaseUrl || `http://localhost:${config.port}`,
+  llmProvider: config.llm.provider,
+  ollamaBaseUrl: config.llm.ollamaBaseUrl,
+  ollamaModel: config.llm.ollamaModel,
   adminAccount,
-  production,
+  production: config.production,
 });
-startConversationCleanup(store);
+startConversationCleanup(store, config.conversationCleanup);
 
 serve(
   {
-    fetch: createApp({
-      store,
-      llm,
-      adminKey: adminKey.key,
-      allowedOrigins,
-      rateLimit,
-      chatRateLimit,
-      adminRateLimit,
-      agentConfig,
-    }).fetch,
-    port,
+    fetch: createApp({ config, store, llm, requestLogging: true }).fetch,
+    port: config.port,
   },
   (info) => {
     console.log(`Janua API listening on http://localhost:${info.port}`);
+    if (config.admin.usingDefaultCredentials) {
+      console.log(
+        JSON.stringify({
+          ts: new Date().toISOString(),
+          level: "warn",
+          event: "admin.default_credentials",
+          message:
+            "The default admin credentials are in use. Set JANUA_ADMIN_PASSWORD and JANUA_ADMIN_API_KEY before exposing Janua.",
+        }),
+      );
+    }
     console.log(
       JSON.stringify({
         ts: new Date().toISOString(),
         level: "info",
         event: "agent.config",
-        source: agentConfig.sourcePath ?? "env/defaults",
-        provider: agentConfig.llm.provider,
+        source: config.sourcePath ?? "env/defaults",
+        provider: config.llm.provider,
       }),
     );
     console.log(
@@ -94,7 +69,7 @@ serve(
         ...hardwareRecommendation,
       }),
     );
-    if (ollamaRuntime && process.env.JANUA_OLLAMA_PREWARM !== "false") {
+    if (ollamaRuntime && config.llm.ollamaPrewarm) {
       void ollamaRuntime.prewarm().then((result) => {
         console.log(
           JSON.stringify({
@@ -117,31 +92,39 @@ serve(
   },
 );
 
-function createLLMProvider(config: ResolvedLlmConfig): LlmClient {
-  if (config.provider === "ollama") {
+function loadConfigOrExit(): AppConfig {
+  try {
+    return loadConfig(process.env);
+  } catch (error) {
+    if (!(error instanceof ConfigError)) throw error;
+    for (const issue of error.issues) console.error(`Configuration error: ${issue}`);
+    process.exit(1);
+  }
+}
+
+function createLLMProvider(llm: AppConfig["llm"]): LlmClient {
+  if (llm.provider === "ollama") {
     return new OllamaClient({
-      baseUrl: config.ollamaBaseUrl,
-      model: config.ollamaModel,
+      baseUrl: llm.ollamaBaseUrl,
+      model: llm.ollamaModel,
     });
   }
-  if (config.provider === "openai") {
-    if (!process.env.OPENAI_API_KEY) {
-      throw new Error("OPENAI_API_KEY is required when the OpenAI provider is selected");
-    }
+  if (llm.provider === "openai") {
     return new OpenAiClient({
-      apiKey: process.env.OPENAI_API_KEY,
-      model: config.openaiModel,
-      baseUrl: config.openaiBaseUrl,
+      // loadConfig rejects the openai provider without a key.
+      apiKey: llm.openaiApiKey ?? "",
+      model: llm.openaiModel,
+      baseUrl: llm.openaiBaseUrl,
     });
   }
   return new FakeLlmClient();
 }
 
-function createOllamaRuntime(config: ResolvedLlmConfig): OllamaRuntime | undefined {
-  if (config.provider !== "ollama") return undefined;
+function createOllamaRuntime(llm: AppConfig["llm"]): OllamaRuntime | undefined {
+  if (llm.provider !== "ollama") return undefined;
   return new OllamaRuntime({
-    baseUrl: config.ollamaBaseUrl,
-    model: config.ollamaModel,
+    baseUrl: llm.ollamaBaseUrl,
+    model: llm.ollamaModel,
   });
 }
 
@@ -156,14 +139,13 @@ function detectHardwareRecommendation() {
   };
 }
 
-function startConversationCleanup(store: JanuaStore): void {
-  if (process.env.JANUA_CONVERSATION_CLEANUP_ENABLED === "false") return;
+function startConversationCleanup(store: JanuaStore, cleanup: AppConfig["conversationCleanup"]): void {
+  if (!cleanup.enabled) return;
   runConversationCleanup(store);
 
-  const intervalMs = Number(process.env.JANUA_CONVERSATION_CLEANUP_INTERVAL_MS ?? 60 * 60 * 1000);
-  if (!Number.isFinite(intervalMs) || intervalMs <= 0) return;
+  if (cleanup.intervalMs <= 0) return;
 
-  const timer = setInterval(() => runConversationCleanup(store), intervalMs);
+  const timer = setInterval(() => runConversationCleanup(store), cleanup.intervalMs);
   timer.unref?.();
 }
 

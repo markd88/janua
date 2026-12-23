@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import type { JanuaStore } from "./db/store.js";
-import type { ResolvedAdminKey } from "./config.js";
 import type { AdminAccountSetupResult } from "./admin-auth.js";
 
 export interface FirstRunOptions {
@@ -8,7 +7,6 @@ export interface FirstRunOptions {
   llmProvider: string;
   ollamaBaseUrl?: string;
   ollamaModel?: string;
-  adminKey: ResolvedAdminKey;
   adminAccount?: AdminAccountSetupResult;
   production: boolean;
 }
@@ -69,7 +67,6 @@ function logStartupInstructions(options: FirstRunOptions & { siteToken: string; 
   if (options.adminAccount) {
     console.log(`Admin password source: ${options.adminAccount.source}`);
   }
-  console.log(`Admin API key source: ${options.adminKey.source}`);
   console.log(`Site token: ${options.siteToken}`);
   console.log(`Embed snippet: ${embedCode}`);
   if (options.llmProvider === "ollama") {

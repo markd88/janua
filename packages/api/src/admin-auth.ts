@@ -1,7 +1,7 @@
 import type { AdminSession } from "./admin-auth/admin-auth-types.js";
 import type { JanuaStore } from "./db/store.js";
 import { createHash, randomBytes, randomUUID, scryptSync, timingSafeEqual } from "node:crypto";
-import { DEFAULT_ADMIN_KEY } from "./admin-defaults.js";
+import { DEFAULT_ADMIN_KEY } from "./common/config/config-types.js";
 
 export const ADMIN_SESSION_COOKIE = "janua_admin_session";
 export const ADMIN_SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -10,40 +10,32 @@ export const ADMIN_USERNAME = "admin";
 const SCRYPT_KEY_LENGTH = 64;
 
 export interface EnsureAdminAccountOptions {
-  configuredPassword?: string;
-  env?: NodeJS.ProcessEnv;
+  password?: string;
+  passwordHash?: string;
 }
 
 export interface AdminAccountSetupResult {
   username: string;
-  source: "existing" | "env-password" | "env-hash" | "config-password" | "default";
+  source: "existing" | "password" | "password-hash" | "default";
 }
 
 export function ensureAdminAccount(store: JanuaStore, options: EnsureAdminAccountOptions): AdminAccountSetupResult {
-  const env = options.env ?? process.env;
   const username = ADMIN_USERNAME;
   const now = new Date().toISOString();
-  const envPassword = env.JANUA_ADMIN_PASSWORD?.trim();
-  const envHash = env.JANUA_ADMIN_PASSWORD_HASH?.trim();
-  if (envHash) {
-    store.upsertAdminUser({ username, passwordHash: envHash, createdAt: now, updatedAt: now });
-    return { username, source: "env-hash" };
-  }
-  if (envPassword) {
-    store.upsertAdminUser({ username, passwordHash: hashPassword(envPassword), createdAt: now, updatedAt: now });
-    return { username, source: "env-password" };
-  }
+  const save = (passwordHash: string) =>
+    store.upsertAdminUser({ username, passwordHash, createdAt: now, updatedAt: now });
 
-  const configuredPassword = options.configuredPassword?.trim();
-  if (configuredPassword) {
-    store.upsertAdminUser({ username, passwordHash: hashPassword(configuredPassword), createdAt: now, updatedAt: now });
-    return { username, source: "config-password" };
+  if (options.passwordHash) {
+    save(options.passwordHash);
+    return { username, source: "password-hash" };
   }
+  if (options.password) {
+    save(hashPassword(options.password));
+    return { username, source: "password" };
+  }
+  if (store.getAdminUser(username)) return { username, source: "existing" };
 
-  const existing = store.getAdminUser(username);
-  if (existing) return { username, source: "existing" };
-
-  store.upsertAdminUser({ username, passwordHash: hashPassword(DEFAULT_ADMIN_KEY), createdAt: now, updatedAt: now });
+  save(hashPassword(DEFAULT_ADMIN_KEY));
   return { username, source: "default" };
 }
 

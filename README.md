@@ -123,7 +123,9 @@ Copy the example config only when you need server-side customization for prompts
 cp config/agent-config.example.json config/agent-config.json
 ```
 
-Janua reads this file at startup. Restart the API after changing it.
+Janua reads this file at startup. Restart the API after changing it. Values in the file take precedence over the matching environment variables, except the Admin password: `JANUA_ADMIN_PASSWORD` and `JANUA_ADMIN_PASSWORD_HASH` win over `admin.password`.
+
+[`.env.example`](./.env.example) lists the common environment variables, including `JANUA_ADMIN_API_KEY` for the automation API key and `JANUA_LEAD_WEBHOOK_URL` for lead notifications. Janua validates the whole configuration at startup: if a variable or a field in `config/agent-config.json` is invalid, it prints every problem and exits.
 
 ## Development
 

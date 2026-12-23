@@ -23,17 +23,14 @@ import {
   hashSessionToken,
   verifyPassword,
 } from "./admin-auth.js";
-import { DEFAULT_ADMIN_KEY } from "./admin-defaults.js";
 import { ZodError } from "zod";
-import type { AgentRuntimeConfig } from "./agent-config.js";
+import type { AppConfig } from "./common/config/config-types.js";
 import {
   apiError,
   createRateLimitMiddleware,
   createRequestLoggingMiddleware,
   createSecurityHeadersMiddleware,
-  parseAllowedOrigins,
   resolveCorsOrigin,
-  type RateLimitOptions,
 } from "./security.js";
 import {
   adminLoginSchema,
@@ -50,45 +47,32 @@ const LEAD_SUBMITTED_ASSISTANT_MESSAGE = "We received your form and will contact
 const CHAT_USER_DEDUPE_WINDOW_MS = 30_000;
 
 export interface AppDependencies {
+  config: AppConfig;
   store?: JanuaStore;
   llm?: LlmClient;
-  adminKey?: string;
-  allowedOrigins?: string[];
-  rateLimit?: RateLimitOptions;
-  chatRateLimit?: RateLimitOptions;
-  adminRateLimit?: RateLimitOptions;
-  agentConfig?: AgentRuntimeConfig;
   leadNotifier?: (url: string, lead: LeadRecord) => Promise<void>;
   requestLogging?: boolean;
 }
 
-export function createApp(deps: AppDependencies = {}) {
+export function createApp(deps: AppDependencies) {
   const app = new Hono();
+  const { config } = deps;
   const store = deps.store ?? new InMemoryStore();
   const llm = deps.llm ?? new FakeLlmClient();
-  const adminKey = deps.adminKey ?? DEFAULT_ADMIN_KEY;
-  const allowedOrigins = parseAllowedOrigins(deps.allowedOrigins?.join(","));
-  const rateLimit = deps.rateLimit ?? {
-    enabled: true,
-    windowMs: 60_000,
-    max: 60,
-    trustProxy: false,
-    maxBuckets: 10_000,
-  };
-  const chatRateLimit = deps.chatRateLimit ?? { ...rateLimit, max: Math.min(rateLimit.max, 10) };
-  const adminRateLimit = deps.adminRateLimit ?? { ...rateLimit, max: 120 };
-  const agentConfig = deps.agentConfig ?? defaultAgentConfig();
-  const leadWebhookUrl = agentConfig.leadCapture.webhookUrl.trim();
+  const { allowedOrigins, rateLimit, chatRateLimit, adminRateLimit } = config;
+  const leadWebhookUrl = config.leadCapture.webhookUrl;
   const leadNotifier = deps.leadNotifier ?? deliverLeadWebhook;
-  const traceLogger = new AgentTraceLogger();
-  ensureAdminAccount(store, {
-    configuredPassword: agentConfig.admin.password,
+  const traceLogger = new AgentTraceLogger({
+    enabled: config.trace.enabled,
+    includeRaw: config.trace.raw,
+    logPath: config.trace.path,
   });
+  ensureAdminAccount(store, config.admin);
 
-  if (deps.requestLogging ?? process.env.NODE_ENV !== "test") {
+  if (deps.requestLogging) {
     app.use("*", createRequestLoggingMiddleware());
   }
-  app.use("*", createSecurityHeadersMiddleware({ enabled: process.env.JANUA_SECURITY_HEADERS_ENABLED !== "false" }));
+  app.use("*", createSecurityHeadersMiddleware({ enabled: config.securityHeadersEnabled }));
 
   const publicApiCors = cors({
     origin: (origin) => resolveCorsOrigin(resolveAllowedOrigins(store, allowedOrigins))(origin),
@@ -112,20 +96,20 @@ export function createApp(deps: AppDependencies = {}) {
 
   app.get("/health", (c) => c.json({ ok: true }));
 
-  app.get("/admin", (c) => c.html(readAsset("admin", "index.html")));
+  app.get("/admin", (c) => c.html(readAsset("admin", "index.html", config.staticDirs.admin)));
   app.get("/demo", (c) => c.html(demoHtml(store.getSetting("site_token") ?? "dev-site-token")));
   app.get("/admin/admin.js", (c) => {
     c.header("Content-Type", "application/javascript; charset=utf-8");
-    return c.body(readAsset("admin", "admin.js"));
+    return c.body(readAsset("admin", "admin.js", config.staticDirs.admin));
   });
-  app.get("/admin/*", (c) => c.html(readAsset("admin", "index.html")));
+  app.get("/admin/*", (c) => c.html(readAsset("admin", "index.html", config.staticDirs.admin)));
   app.get("/widget.js", (c) => {
     c.header("Content-Type", "application/javascript; charset=utf-8");
-    return c.body(readAsset("widget", "widget.js"));
+    return c.body(readAsset("widget", "widget.js", config.staticDirs.widget));
   });
   app.get("/api/widget.js", (c) => {
     c.header("Content-Type", "application/javascript; charset=utf-8");
-    return c.body(readAsset("widget", "widget.js"));
+    return c.body(readAsset("widget", "widget.js", config.staticDirs.widget));
   });
 
   app.get("/api/widget-config", (c) => {
@@ -169,8 +153,8 @@ export function createApp(deps: AppDependencies = {}) {
     const trace = traceLogger.startTurn({
       conversationId: body.conversationId,
       visitorId: body.visitorId,
-      provider: agentConfig.llm.provider,
-      model: selectedModelName(agentConfig),
+      provider: config.llm.provider,
+      model: selectedModelName(config),
     });
     trace.event(
       "chat.request",
@@ -325,7 +309,7 @@ export function createApp(deps: AppDependencies = {}) {
       qaPairs,
       userMessage: body.message,
       history,
-      getSetting: (key) => agentConfig.prompts[key as keyof typeof agentConfig.prompts],
+      getSetting: (key) => config.prompts[key as keyof typeof config.prompts],
     });
     const sourceSummary = summarizeSources(prompt.sources);
     const questionSignals = detectQuestionSignals(body.message);
@@ -360,15 +344,15 @@ export function createApp(deps: AppDependencies = {}) {
         messageCount: prompt.messages.length,
         systemPromptChars: prompt.systemPrompt.length,
         knowledgeChars: prompt.knowledgePrompt.length,
-        antiHallucinationEnabled: Boolean(agentConfig.prompts["prompt.anti_hallucination"].trim()),
-        promptTemplateModes: promptTemplateModes(agentConfig),
+        antiHallucinationEnabled: Boolean(config.prompts["prompt.anti_hallucination"].trim()),
+        promptTemplateModes: promptTemplateModes(config),
       },
       {
         messages: prompt.messages,
       },
     );
     const leadFlow = new LeadCaptureFlow(store, {
-      triggerWords: agentConfig.leadCapture.triggerWords,
+      triggerWords: config.leadCapture.triggerWords,
     });
 
     return streamSSE(c, async (stream) => {
@@ -489,7 +473,7 @@ export function createApp(deps: AppDependencies = {}) {
     try {
       const webhookUrl = leadWebhookUrl || undefined;
       const leadFlow = new LeadCaptureFlow(store, {
-        triggerWords: agentConfig.leadCapture.triggerWords,
+        triggerWords: config.leadCapture.triggerWords,
         notify: webhookUrl ? (lead) => leadNotifier(webhookUrl, lead) : undefined,
       });
       const result = await leadFlow.capture(body);
@@ -518,7 +502,7 @@ export function createApp(deps: AppDependencies = {}) {
     }
 
     const { session, token } = createAdminSession(store, ADMIN_USERNAME);
-    c.header("Set-Cookie", buildAdminSessionCookie(token, session.expiresAt));
+    c.header("Set-Cookie", buildAdminSessionCookie(token, session.expiresAt, config.production));
     return c.json({ authenticated: true, expiresAt: session.expiresAt });
   });
 
@@ -528,7 +512,7 @@ export function createApp(deps: AppDependencies = {}) {
     }
     const token = readCookie(c, ADMIN_SESSION_COOKIE);
     if (token) store.deleteAdminSession(hashSessionToken(token));
-    c.header("Set-Cookie", clearAdminSessionCookie());
+    c.header("Set-Cookie", clearAdminSessionCookie(config.production));
     return c.json({ success: true });
   });
 
@@ -537,7 +521,7 @@ export function createApp(deps: AppDependencies = {}) {
       return apiError(c, 403, "CORS_ORIGIN_DENIED", "Admin API requires a same-origin request");
     }
 
-    const auth = authenticateAdminRequest(c, store, adminKey);
+    const auth = authenticateAdminRequest(c, store, config.admin.apiKey);
     if (!auth.authenticated) {
       return apiError(c, 401, "AUTH_INVALID", "Admin login required");
     }
@@ -575,9 +559,9 @@ export function createApp(deps: AppDependencies = {}) {
     return c.json({ businessInfo: store.getBusinessInfo() });
   });
 
-  app.get("/api/admin/settings", (c) => c.json({ settings: buildAdminSettings(store, c.req.url) }));
+  app.get("/api/admin/settings", (c) => c.json({ settings: buildAdminSettings(store, config, c.req.url) }));
 
-  app.get("/api/admin/site", (c) => c.json({ site: buildSiteSettings(store, c.req.url) }));
+  app.get("/api/admin/site", (c) => c.json({ site: buildSiteSettings(store, config, c.req.url) }));
 
   app.get("/api/admin/knowledge", (c) => {
     const pagination = parsePagination(c);
@@ -622,29 +606,9 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : "Unexpected error";
 }
 
-function defaultAgentConfig(): AgentRuntimeConfig {
-  return {
-    admin: {
-      password: "",
-    },
-    llm: {
-      provider: "fake",
-      ollamaBaseUrl: "http://localhost:11434",
-      ollamaModel: "llama3.2:3b",
-      openaiBaseUrl: "https://api.openai.com/v1",
-      openaiModel: "gpt-4o-mini",
-    },
-    leadCapture: {
-      triggerWords: ["talk to someone", "get a quote", "interested", "contact me"],
-      webhookUrl: "",
-    },
-    prompts: DEFAULT_PROMPT_TEMPLATES,
-  };
-}
-
-function selectedModelName(agentConfig: AgentRuntimeConfig): string {
-  if (agentConfig.llm.provider === "ollama") return agentConfig.llm.ollamaModel;
-  if (agentConfig.llm.provider === "openai") return agentConfig.llm.openaiModel;
+function selectedModelName(config: AppConfig): string {
+  if (config.llm.provider === "ollama") return config.llm.ollamaModel;
+  if (config.llm.provider === "openai") return config.llm.openaiModel;
   return "fake";
 }
 
@@ -730,11 +694,11 @@ function assessGrounding(input: {
   };
 }
 
-function promptTemplateModes(agentConfig: AgentRuntimeConfig): Record<string, "default" | "custom"> {
+function promptTemplateModes(config: AppConfig): Record<string, "default" | "custom"> {
   return Object.fromEntries(
     PROMPT_TEMPLATE_KEYS.map((key) => [
       key,
-      agentConfig.prompts[key] === DEFAULT_PROMPT_TEMPLATES[key] ? "default" : "custom",
+      config.prompts[key] === DEFAULT_PROMPT_TEMPLATES[key] ? "default" : "custom",
     ]),
   );
 }
@@ -816,14 +780,14 @@ function readCookie(c: Context, name: string): string | undefined {
   return undefined;
 }
 
-function buildAdminSessionCookie(token: string, expiresAt: string): string {
-  const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
+function buildAdminSessionCookie(token: string, expiresAt: string, production: boolean): string {
+  const secure = production ? "; Secure" : "";
   const maxAge = Math.max(0, Math.floor((Date.parse(expiresAt) - Date.now()) / 1000));
   return `${ADMIN_SESSION_COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure}`;
 }
 
-function clearAdminSessionCookie(): string {
-  const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
+function clearAdminSessionCookie(production: boolean): string {
+  const secure = production ? "; Secure" : "";
   return `${ADMIN_SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure}`;
 }
 
@@ -837,26 +801,25 @@ function adminRateLimitKey(c: Context): string {
   return `admin:${createHash("sha256").update(token).digest("hex").slice(0, 16)}`;
 }
 
-function buildAdminSettings(store: JanuaStore, requestUrl: string) {
+function buildAdminSettings(store: JanuaStore, config: AppConfig, requestUrl: string) {
   return {
     businessInfo: store.getBusinessInfo(),
-    site: buildSiteSettings(store, requestUrl),
+    site: buildSiteSettings(store, config, requestUrl),
     runtime: {
-      nodeEnv: process.env.NODE_ENV ?? "development",
-      publicBaseUrl: process.env.JANUA_PUBLIC_BASE_URL ?? "",
-      databaseConfigured: Boolean(process.env.JANUA_DB_PATH),
-      rateLimitEnabled: process.env.JANUA_RATE_LIMIT_ENABLED !== "false",
-      trustProxy: process.env.JANUA_TRUST_PROXY === "true",
-      securityHeadersEnabled: process.env.JANUA_SECURITY_HEADERS_ENABLED !== "false",
-      conversationCleanupEnabled: process.env.JANUA_CONVERSATION_CLEANUP_ENABLED !== "false",
+      nodeEnv: config.production ? "production" : "development",
+      publicBaseUrl: config.publicBaseUrl,
+      databaseConfigured: Boolean(config.databasePath),
+      rateLimitEnabled: config.rateLimit.enabled,
+      trustProxy: config.rateLimit.trustProxy,
+      securityHeadersEnabled: config.securityHeadersEnabled,
+      conversationCleanupEnabled: config.conversationCleanup.enabled,
     },
     secrets: {},
   };
 }
 
-function buildSiteSettings(store: JanuaStore, requestUrl: string) {
-  const publicBaseUrl = (process.env.JANUA_PUBLIC_BASE_URL || "").replace(/\/$/, "");
-  const baseUrl = publicBaseUrl || new URL(requestUrl).origin;
+function buildSiteSettings(store: JanuaStore, config: AppConfig, requestUrl: string) {
+  const baseUrl = config.publicBaseUrl || new URL(requestUrl).origin;
   const widgetScriptUrl = `${baseUrl}/api/widget.js`;
   const siteToken = store.getSetting("site_token") ?? "";
   return {
@@ -1008,8 +971,7 @@ function errorResponse(
   return apiError(c, fallbackStatus, fallbackCode, errorMessage(error));
 }
 
-function readAsset(packageName: "admin" | "widget", fileName: string): string {
-  const overrideDir = packageName === "admin" ? process.env.JANUA_ADMIN_DIST_DIR : process.env.JANUA_WIDGET_DIST_DIR;
+function readAsset(packageName: "admin" | "widget", fileName: string, overrideDir?: string): string {
   const candidates = [
     overrideDir ? join(overrideDir, fileName) : "",
     join(process.cwd(), `../${packageName}/dist`, fileName),

@@ -31,10 +31,9 @@ export class AgentTraceLogger {
   private stream?: WriteStream;
 
   constructor(options: AgentTraceLoggerOptions = {}) {
-    this.enabled = options.enabled ?? process.env.JANUA_AGENT_TRACE === "1";
-    this.includeRaw = options.includeRaw ?? process.env.JANUA_AGENT_TRACE_RAW === "1";
-    this.logPath =
-      options.logPath ?? process.env.JANUA_AGENT_TRACE_PATH ?? resolve(process.cwd(), "logs/agent-trace.ndjson");
+    this.enabled = options.enabled ?? false;
+    this.includeRaw = options.includeRaw ?? false;
+    this.logPath = options.logPath ?? resolve(process.cwd(), "logs/agent-trace.ndjson");
   }
 
   startTurn(input: AgentTraceTurnInput = {}): AgentTraceTurn {

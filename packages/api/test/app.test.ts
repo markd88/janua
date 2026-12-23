@@ -1,22 +1,21 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { describe, expect, it, vi } from "vitest";
 import type { ChatChunk, LlmClient, Message } from "../src/clients/llm/llm-types.js";
 import type { LeadRecord } from "../src/lead/lead-types.js";
-import { type PromptTemplates, DEFAULT_PROMPT_TEMPLATES } from "../src/chat/prompt-config.js";
+import type { PromptTemplates } from "../src/chat/prompt-config.js";
 import { InMemoryStore } from "../src/db/store.js";
 import { SqliteStore } from "../src/db/sqlite-store.js";
 import { createApp } from "../src/app.js";
-import { loadAgentConfig, type AgentRuntimeConfig } from "../src/agent-config.js";
+import { loadConfig, type AppConfig } from "../src/common/config/config.js";
+import { DEFAULT_ADMIN_KEY } from "../src/common/config/config-types.js";
 import { ensureAdminAccount } from "../src/admin-auth.js";
-import { DEFAULT_ADMIN_KEY } from "../src/admin-defaults.js";
-import { resolveAdminKey } from "../src/config.js";
 import { runFirstRunSetup } from "../src/first-run.js";
 
 describe("Janua API", () => {
   it("returns widget config for a valid site token", async () => {
-    const app = createApp();
+    const app = createApp({ config: testConfig() });
     const response = await app.request("/api/widget-config?siteToken=dev-site-token");
 
     expect(response.status).toBe(200);
@@ -32,7 +31,7 @@ describe("Janua API", () => {
   });
 
   it("adds baseline security headers", async () => {
-    const app = createApp();
+    const app = createApp({ config: testConfig() });
     const response = await app.request("/health");
     const csp = response.headers.get("content-security-policy") ?? "";
 
@@ -44,63 +43,8 @@ describe("Janua API", () => {
     expect(response.headers.get("referrer-policy")).toBe("strict-origin-when-cross-origin");
   });
 
-  it("loads product-internal agent config from startup JSON", () => {
-    const dir = mkdtempSync(join(tmpdir(), "janua-agent-config-"));
-    const configPath = join(dir, "agent-config.json");
-
-    try {
-      writeFileSync(
-        configPath,
-        JSON.stringify({
-          admin: {
-            password: "config-admin-key",
-          },
-          llm: {
-            provider: "ollama",
-            ollamaBaseUrl: "http://ollama.internal:11434",
-            ollamaModel: "qwen2.5:7b",
-          },
-          leadCapture: {
-            triggerWords: ["book demo"],
-            webhookUrl: "https://hooks.example/leads",
-            leadForm: {
-              company: { enabled: true, required: true, label: "Company", placeholder: "Company name" },
-              email: { enabled: true, required: true, label: "Email", placeholder: "Email" },
-            },
-          },
-          prompts: {
-            "prompt.system": "Internal prompt for {{business_name}}.",
-          },
-        }),
-      );
-
-      const config = loadAgentConfig({
-        configDir: dir,
-        env: {
-          JANUA_AGENT_CONFIG_PATH: configPath,
-          JANUA_LLM_PROVIDER: "fake",
-        },
-      });
-
-      expect(config.sourcePath).toBe(configPath);
-      expect(config.admin.password).toBe("config-admin-key");
-      expect(config.llm).toMatchObject({
-        provider: "ollama",
-        ollamaBaseUrl: "http://ollama.internal:11434",
-        ollamaModel: "qwen2.5:7b",
-      });
-      expect(config.leadCapture.triggerWords).toEqual(["book demo"]);
-      expect(config.leadCapture.webhookUrl).toBe("https://hooks.example/leads");
-      expect("leadForm" in config.leadCapture).toBe(false);
-      expect(config.prompts["prompt.system"]).toBe("Internal prompt for {{business_name}}.");
-      expect(config.prompts["prompt.handoff"]).toBe(DEFAULT_PROMPT_TEMPLATES["prompt.handoff"]);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
   it("serves the Admin SPA for deep links", async () => {
-    const app = createApp();
+    const app = createApp({ config: testConfig() });
     const response = await app.request("/admin/knowledge");
     const text = await response.text();
 
@@ -110,7 +54,7 @@ describe("Janua API", () => {
   });
 
   it("streams chat events and restores messages for the same visitor", async () => {
-    const app = createApp();
+    const app = createApp({ config: testConfig() });
     const body = {
       conversationId: "conv_api_1",
       visitorId: "visitor_api_1",
@@ -146,7 +90,7 @@ describe("Janua API", () => {
 
   it("deduplicates retried chat requests before the assistant replies", async () => {
     const store = new InMemoryStore();
-    const app = createApp({ store });
+    const app = createApp({ config: testConfig(), store });
     const body = {
       conversationId: "conv_retry_duplicate",
       visitorId: "visitor_retry_duplicate",
@@ -176,7 +120,7 @@ describe("Janua API", () => {
   it("replays the existing assistant reply for retried completed chat requests", async () => {
     const store = new InMemoryStore();
     const llm = new QueuedLLMProvider([]);
-    const app = createApp({ store, llm });
+    const app = createApp({ config: testConfig(), store, llm });
     const body = {
       conversationId: "conv_completed_retry",
       visitorId: "visitor_completed_retry",
@@ -228,7 +172,7 @@ describe("Janua API", () => {
         redirectMessage,
       }),
     ]);
-    const app = createApp({ store, llm });
+    const app = createApp({ config: testConfig(), store, llm });
     const body = {
       conversationId: "conv_off_topic",
       visitorId: "visitor_off_topic",
@@ -257,7 +201,7 @@ describe("Janua API", () => {
 
   it("falls back to the main LLM when intent classification is invalid", async () => {
     const llm = new QueuedLLMProvider(["not json", "Business answer"]);
-    const app = createApp({ llm });
+    const app = createApp({ config: testConfig(), llm });
 
     const chat = await app.request("/api/chat", {
       method: "POST",
@@ -290,7 +234,7 @@ describe("Janua API", () => {
     ]);
     const app = createApp({
       llm,
-      agentConfig: testAgentConfig({ triggerWords: ["never-match-this-message"] }),
+      config: testAgentConfig({ triggerWords: ["never-match-this-message"] }),
     });
 
     const chat = await app.request("/api/chat", {
@@ -321,7 +265,7 @@ describe("Janua API", () => {
       }),
       "ok",
     ]);
-    const app = createApp({ llm });
+    const app = createApp({ config: testConfig(), llm });
 
     const chat = await app.request("/api/chat", {
       method: "POST",
@@ -342,7 +286,7 @@ describe("Janua API", () => {
   });
 
   it("rejects restore for a mismatched visitor", async () => {
-    const app = createApp();
+    const app = createApp({ config: testConfig() });
     await app.request("/api/conversation/restore", {
       method: "POST",
       body: JSON.stringify({
@@ -367,7 +311,7 @@ describe("Janua API", () => {
   });
 
   it("captures leads", async () => {
-    const app = createApp();
+    const app = createApp({ config: testConfig() });
     const response = await app.request("/api/lead", {
       method: "POST",
       body: JSON.stringify({
@@ -386,7 +330,7 @@ describe("Janua API", () => {
   });
 
   it("records lead form submission in the conversation transcript", async () => {
-    const app = createApp();
+    const app = createApp({ config: testConfig() });
     const response = await app.request("/api/lead", {
       method: "POST",
       body: JSON.stringify({
@@ -415,7 +359,7 @@ describe("Janua API", () => {
   });
 
   it("updates lead status from the admin API", async () => {
-    const app = createApp();
+    const app = createApp({ config: testConfig() });
     const captured = await app.request("/api/lead", {
       method: "POST",
       body: JSON.stringify({
@@ -442,7 +386,7 @@ describe("Janua API", () => {
   });
 
   it("paginates admin leads", async () => {
-    const app = createApp();
+    const app = createApp({ config: testConfig() });
     for (const index of [1, 2, 3]) {
       await app.request("/api/lead", {
         method: "POST",
@@ -469,7 +413,7 @@ describe("Janua API", () => {
   it("sends configured lead webhooks", async () => {
     const delivered: Array<{ url: string; lead: LeadRecord }> = [];
     const app = createApp({
-      agentConfig: testAgentConfig({ webhookUrl: "https://hooks.example/leads" }),
+      config: testAgentConfig({ webhookUrl: "https://hooks.example/leads" }),
       leadNotifier: async (url, lead) => {
         delivered.push({ url, lead });
       },
@@ -501,7 +445,7 @@ describe("Janua API", () => {
   it("uses the startup-configured lead webhook URL", async () => {
     const delivered: Array<{ url: string; lead: LeadRecord }> = [];
     const app = createApp({
-      agentConfig: testAgentConfig({ webhookUrl: "https://hooks.example/startup-configured" }),
+      config: testAgentConfig({ webhookUrl: "https://hooks.example/startup-configured" }),
       leadNotifier: async (url, lead) => {
         delivered.push({ url, lead });
       },
@@ -526,7 +470,7 @@ describe("Janua API", () => {
 
   it("records failed lead webhook delivery errors", async () => {
     const app = createApp({
-      agentConfig: testAgentConfig({ webhookUrl: "https://hooks.example/leads" }),
+      config: testAgentConfig({ webhookUrl: "https://hooks.example/leads" }),
       leadNotifier: async () => {
         throw new Error("Webhook returned 500");
       },
@@ -557,7 +501,7 @@ describe("Janua API", () => {
   });
 
   it("returns conversation transcript for admin", async () => {
-    const app = createApp();
+    const app = createApp({ config: testConfig() });
     const chat = await app.request("/api/chat", {
       method: "POST",
       body: JSON.stringify({
@@ -580,7 +524,7 @@ describe("Janua API", () => {
   });
 
   it("updates business info and uses it in widget-safe config paths", async () => {
-    const app = createApp();
+    const app = createApp({ config: testConfig() });
     const response = await app.request("/api/admin/business-info", {
       method: "PUT",
       body: JSON.stringify({
@@ -603,7 +547,7 @@ describe("Janua API", () => {
   });
 
   it("reads site install settings from server configuration", async () => {
-    const app = createApp({ allowedOrigins: ["https://initial.example"] });
+    const app = createApp({ config: testConfig({ JANUA_ALLOWED_ORIGINS: "https://initial.example" }) });
 
     const read = await app.request("/api/admin/site", { headers: adminHeaders() });
     const initial = await read.json();
@@ -621,7 +565,7 @@ describe("Janua API", () => {
   });
 
   it("does not expose an admin site settings write API in v0.1", async () => {
-    const app = createApp();
+    const app = createApp({ config: testConfig() });
     const update = await app.request("/api/admin/site", {
       method: "PUT",
       body: JSON.stringify({
@@ -636,8 +580,10 @@ describe("Janua API", () => {
 
   it("returns unified admin settings with masked secret metadata", async () => {
     const app = createApp({
-      adminKey: "super-secret-admin-key-1234",
-      allowedOrigins: ["https://allowed.example"],
+      config: testConfig({
+        JANUA_ADMIN_API_KEY: "super-secret-admin-key-1234",
+        JANUA_ALLOWED_ORIGINS: "https://allowed.example",
+      }),
     });
 
     const response = await app.request("/api/admin/settings", {
@@ -669,7 +615,7 @@ describe("Janua API", () => {
   });
 
   it("applies server-configured site origins to public API CORS", async () => {
-    const app = createApp({ allowedOrigins: ["https://allowed-from-server.example"] });
+    const app = createApp({ config: testConfig({ JANUA_ALLOWED_ORIGINS: "https://allowed-from-server.example" }) });
     const allowed = await app.request("/api/widget-config?siteToken=dev-site-token", {
       headers: { Origin: "https://allowed-from-server.example" },
     });
@@ -682,7 +628,7 @@ describe("Janua API", () => {
   });
 
   it("creates, updates, and deletes Q&A pairs", async () => {
-    const app = createApp();
+    const app = createApp({ config: testConfig() });
     const create = await app.request("/api/admin/knowledge", {
       method: "POST",
       body: JSON.stringify({ question: "Do you repair clocks?", answer: "Yes.", tags: ["repair"] }),
@@ -711,7 +657,7 @@ describe("Janua API", () => {
   });
 
   it("paginates FAQ pairs", async () => {
-    const app = createApp();
+    const app = createApp({ config: testConfig() });
     await app.request("/api/admin/knowledge", {
       method: "POST",
       body: JSON.stringify({ question: "Do you offer emergency plumbing?", answer: "Yes.", tags: ["urgent"] }),
@@ -734,7 +680,7 @@ describe("Janua API", () => {
   });
 
   it("does not expose merchant admin agent settings", async () => {
-    const app = createApp();
+    const app = createApp({ config: testConfig() });
     const read = await app.request("/api/admin/agent-settings", {
       headers: adminHeaders(),
     });
@@ -750,7 +696,7 @@ describe("Janua API", () => {
 
   it("uses the fixed lead form: name required, phone and email optional", async () => {
     const app = createApp({
-      agentConfig: testAgentConfig({
+      config: testAgentConfig({
         webhookUrl: "https://hooks.example/leads",
       }),
       leadNotifier: async () => undefined,
@@ -787,7 +733,7 @@ describe("Janua API", () => {
   });
 
   it("does not expose merchant admin LLM benchmark operations", async () => {
-    const app = createApp();
+    const app = createApp({ config: testConfig() });
     const response = await app.request("/api/admin/llm/benchmark", {
       method: "POST",
       body: JSON.stringify({}),
@@ -801,7 +747,7 @@ describe("Janua API", () => {
     const llm = new CapturingLLMProvider();
     const app = createApp({
       llm,
-      agentConfig: testAgentConfig({
+      config: testAgentConfig({
         prompts: {
           "prompt.system": "Custom concierge for {{business_name}}.",
         },
@@ -825,7 +771,7 @@ describe("Janua API", () => {
   });
 
   it("rejects admin requests without the admin key", async () => {
-    const app = createApp();
+    const app = createApp({ config: testConfig() });
     const response = await app.request("/api/admin/leads");
     const body = await response.json();
 
@@ -834,7 +780,7 @@ describe("Janua API", () => {
   });
 
   it("supports admin login sessions with httpOnly cookies", async () => {
-    const app = createApp();
+    const app = createApp({ config: testConfig() });
 
     const failed = await app.request("/api/admin/login", {
       method: "POST",
@@ -879,8 +825,8 @@ describe("Janua API", () => {
   it("uses the default admin password when no password is configured", () => {
     const store = new InMemoryStore();
 
-    const first = ensureAdminAccount(store, { env: {} });
-    const second = ensureAdminAccount(store, { env: {} });
+    const first = ensureAdminAccount(store, {});
+    const second = ensureAdminAccount(store, {});
 
     expect(first).toEqual({ username: "admin", source: "default" });
     expect(second).toEqual({ username: "admin", source: "existing" });
@@ -888,7 +834,7 @@ describe("Janua API", () => {
 
   it("uses configured agent admin password for login", async () => {
     const app = createApp({
-      agentConfig: testAgentConfig({ adminPassword: "configured-admin-password" }),
+      config: testAgentConfig({ adminPassword: "configured-admin-password" }),
     });
 
     const defaultPassword = await app.request("/api/admin/login", {
@@ -908,11 +854,11 @@ describe("Janua API", () => {
 
   it("lets configured admin password replace an existing default password", async () => {
     const store = new InMemoryStore();
-    ensureAdminAccount(store, { env: {} });
-    ensureAdminAccount(store, { env: {}, configuredPassword: "configured-admin-password" });
+    ensureAdminAccount(store, {});
+    ensureAdminAccount(store, { password: "configured-admin-password" });
     const app = createApp({
       store,
-      agentConfig: testAgentConfig(),
+      config: testAgentConfig(),
     });
 
     const defaultPassword = await app.request("/api/admin/login", {
@@ -931,7 +877,7 @@ describe("Janua API", () => {
   });
 
   it("accepts x-api-key for design-compatible admin auth", async () => {
-    const app = createApp();
+    const app = createApp({ config: testConfig() });
     const response = await app.request("/api/admin/leads", {
       headers: { "x-api-key": DEFAULT_ADMIN_KEY },
     });
@@ -940,7 +886,7 @@ describe("Janua API", () => {
   });
 
   it("rejects the deprecated x-admin-key header", async () => {
-    const app = createApp();
+    const app = createApp({ config: testConfig() });
     const response = await app.request("/api/admin/leads", {
       headers: { "x-admin-key": DEFAULT_ADMIN_KEY },
     });
@@ -950,7 +896,7 @@ describe("Janua API", () => {
 
   it("rate limits admin requests per admin key", async () => {
     const app = createApp({
-      adminRateLimit: { enabled: true, windowMs: 60_000, max: 1, trustProxy: false, maxBuckets: 10 },
+      config: testConfig({ JANUA_ADMIN_RATE_LIMIT_MAX: "1" }),
     });
 
     const first = await app.request("/api/admin/leads", { headers: adminHeaders() });
@@ -961,7 +907,7 @@ describe("Janua API", () => {
   });
 
   it("allows same-origin admin requests", async () => {
-    const app = createApp();
+    const app = createApp({ config: testConfig() });
     const response = await app.request("https://janua.example/api/admin/leads", {
       headers: { ...adminHeaders(), Origin: "https://janua.example" },
     });
@@ -971,7 +917,7 @@ describe("Janua API", () => {
   });
 
   it("rejects cross-origin admin requests even with a valid admin key", async () => {
-    const app = createApp({ allowedOrigins: ["https://customer-site.example"] });
+    const app = createApp({ config: testConfig({ JANUA_ALLOWED_ORIGINS: "https://customer-site.example" }) });
     const response = await app.request("https://janua.example/api/admin/leads", {
       headers: { ...adminHeaders(), Origin: "https://evil.example" },
     });
@@ -983,7 +929,7 @@ describe("Janua API", () => {
   });
 
   it("rejects invalid public request bodies with structured validation errors", async () => {
-    const app = createApp();
+    const app = createApp({ config: testConfig() });
     const response = await app.request("/api/chat", {
       method: "POST",
       body: JSON.stringify({
@@ -1001,7 +947,7 @@ describe("Janua API", () => {
   });
 
   it("rate limits public widget endpoints", async () => {
-    const app = createApp({ rateLimit: { enabled: true, windowMs: 60_000, max: 1, trustProxy: true, maxBuckets: 10 } });
+    const app = createApp({ config: testConfig({ JANUA_RATE_LIMIT_MAX: "1", JANUA_TRUST_PROXY: "true" }) });
     const headers = { "x-forwarded-for": "203.0.113.10" };
 
     const first = await app.request("/api/widget-config?siteToken=dev-site-token", { headers });
@@ -1015,7 +961,7 @@ describe("Janua API", () => {
 
   it("does not trust spoofed proxy headers unless explicitly configured", async () => {
     const app = createApp({
-      rateLimit: { enabled: true, windowMs: 60_000, max: 1, trustProxy: false, maxBuckets: 10 },
+      config: testConfig({ JANUA_RATE_LIMIT_MAX: "1" }),
     });
 
     const first = await app.request("/api/widget-config?siteToken=dev-site-token", {
@@ -1031,7 +977,7 @@ describe("Janua API", () => {
 
   it("applies a stricter rate limit to repeated chat turns", async () => {
     const app = createApp({
-      chatRateLimit: { enabled: true, windowMs: 60_000, max: 1, trustProxy: true, maxBuckets: 10 },
+      config: testConfig({ JANUA_CHAT_RATE_LIMIT_MAX: "1", JANUA_TRUST_PROXY: "true" }),
     });
     const body = {
       conversationId: "conv_rate_limit",
@@ -1059,7 +1005,7 @@ describe("Janua API", () => {
   });
 
   it("applies the configured CORS allowlist", async () => {
-    const app = createApp({ allowedOrigins: ["https://allowed.example"] });
+    const app = createApp({ config: testConfig({ JANUA_ALLOWED_ORIGINS: "https://allowed.example" }) });
 
     const allowed = await app.request("/api/widget-config?siteToken=dev-site-token", {
       headers: { Origin: "https://allowed.example" },
@@ -1073,7 +1019,7 @@ describe("Janua API", () => {
   });
 
   it("normalizes allowed origin trailing slashes", async () => {
-    const app = createApp({ allowedOrigins: ["https://allowed.example/"] });
+    const app = createApp({ config: testConfig({ JANUA_ALLOWED_ORIGINS: "https://allowed.example/" }) });
     const publicApi = await app.request("/api/widget-config?siteToken=dev-site-token", {
       headers: { Origin: "https://allowed.example" },
     });
@@ -1081,35 +1027,9 @@ describe("Janua API", () => {
     expect(publicApi.headers.get("access-control-allow-origin")).toBe("https://allowed.example");
   });
 
-  it("uses the default admin key when no API key is configured", () => {
-    expect(resolveAdminKey({ NODE_ENV: "production", ADMIN_API_KEY: undefined })).toEqual({
-      key: DEFAULT_ADMIN_KEY,
-      source: "default",
-    });
-    expect(resolveAdminKey({ NODE_ENV: "production", ADMIN_API_KEY: "prod-secret" })).toMatchObject({
-      key: "prod-secret",
-      source: "env",
-    });
-  });
-
-  it("reuses a production admin key file when present", () => {
-    const dir = mkdtempSync(join(tmpdir(), "janua-admin-key-"));
-    const keyFile = join(dir, "admin-key");
-
-    try {
-      writeFileSync(keyFile, `${DEFAULT_ADMIN_KEY}\n`);
-      const resolved = resolveAdminKey({ NODE_ENV: "production", ADMIN_API_KEY: undefined }, { keyFile });
-
-      expect(resolved).toEqual({ key: DEFAULT_ADMIN_KEY, source: "file" });
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
   it("keeps an existing production site token and logs install instructions", async () => {
     const dir = mkdtempSync(join(tmpdir(), "janua-first-run-"));
     const store = new InMemoryStore();
-    const adminKey = { key: "prod-secret", source: "env" as const };
     const logSpy = vi.spyOn(console, "log").mockImplementation(() => undefined);
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => undefined);
 
@@ -1117,7 +1037,6 @@ describe("Janua API", () => {
       const result = await runFirstRunSetup(store, {
         publicBaseUrl: "https://janua.example",
         llmProvider: "fake",
-        adminKey,
         production: true,
       });
 
@@ -1145,7 +1064,6 @@ describe("Janua API", () => {
       const result = await runFirstRunSetup(store, {
         publicBaseUrl: "https://janua.example",
         llmProvider: "fake",
-        adminKey: { key: "prod-secret", source: "env" },
         production: true,
       });
 
@@ -1166,7 +1084,6 @@ describe("Janua API", () => {
       const result = await runFirstRunSetup(store, {
         publicBaseUrl: "https://janua.example",
         llmProvider: "fake",
-        adminKey: { key: "prod-secret", source: "env" },
         production: true,
       });
 
@@ -1181,7 +1098,7 @@ describe("Janua API", () => {
   it("serves admin and widget assets after build", async () => {
     const store = new InMemoryStore();
     store.setSetting("site_token", "real-demo-token");
-    const app = createApp({ store });
+    const app = createApp({ config: testConfig(), store });
 
     const admin = await app.request("/admin");
     const demo = await app.request("/demo");
@@ -1210,6 +1127,11 @@ function adminHeaders(): Record<string, string> {
   return { "Content-Type": "application/json", Authorization: `Bearer ${DEFAULT_ADMIN_KEY}` };
 }
 
+// A cwd with no config/ or data/ keeps local files out of the tests.
+function testConfig(env: NodeJS.ProcessEnv = {}) {
+  return loadConfig(env, { cwd: join(tmpdir(), "janua-test-no-config") });
+}
+
 function testAgentConfig(
   overrides: {
     adminPassword?: string;
@@ -1217,26 +1139,16 @@ function testAgentConfig(
     triggerWords?: string[];
     prompts?: Partial<PromptTemplates>;
   } = {},
-): AgentRuntimeConfig {
+): AppConfig {
+  const base = testConfig();
   return {
-    admin: {
-      password: overrides.adminPassword ?? "",
-    },
-    llm: {
-      provider: "fake",
-      ollamaBaseUrl: "http://localhost:11434",
-      ollamaModel: "llama3.2:3b",
-      openaiBaseUrl: "https://api.openai.com/v1",
-      openaiModel: "gpt-4o-mini",
-    },
+    ...base,
+    admin: { ...base.admin, password: overrides.adminPassword ?? "" },
     leadCapture: {
       triggerWords: overrides.triggerWords ?? ["talk to someone", "get a quote", "interested", "contact me"],
       webhookUrl: overrides.webhookUrl ?? "",
     },
-    prompts: {
-      ...DEFAULT_PROMPT_TEMPLATES,
-      ...overrides.prompts,
-    },
+    prompts: { ...base.prompts, ...overrides.prompts },
   };
 }
 

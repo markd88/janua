@@ -419,7 +419,7 @@ mkdir -p data config
 ask JANUA_PORT "Janua port [default 3000]:"
 JANUA_PORT="${JANUA_PORT:-3000}"
 JANUA_PUBLIC_BASE_URL="http://localhost:${JANUA_PORT}"
-write_env ADMIN_API_KEY "admin-key"
+write_env JANUA_ADMIN_API_KEY "admin-key"
 write_env JANUA_PORT "$JANUA_PORT"
 write_env JANUA_PUBLIC_BASE_URL "$JANUA_PUBLIC_BASE_URL"
 write_env JANUA_ALLOWED_ORIGINS "$JANUA_PUBLIC_BASE_URL"

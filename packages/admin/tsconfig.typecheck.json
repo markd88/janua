@@ -10,5 +10,6 @@
     "vite.config.ts",
     "../api/src/admin-contract.ts",
     "../api/src/**/*-types.ts"
-  ]
+  ],
+  "exclude": ["../api/src/common/config/**"]
 }

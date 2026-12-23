@@ -1,0 +1,40 @@
+import type { PromptTemplates } from "../../chat/prompt-config.js";
+import type { RateLimitOptions } from "../http/rate-limit.js";
+
+export const DEFAULT_ADMIN_KEY = "admin-key";
+
+export const LLM_PROVIDERS = ["fake", "ollama", "openai"] as const;
+
+export type LlmProviderName = (typeof LLM_PROVIDERS)[number];
+
+export interface AppConfig {
+  port: number;
+  production: boolean;
+  dataDir: string;
+  databasePath: string;
+  /** Empty when JANUA_PUBLIC_BASE_URL is unset; callers then derive the URL from the port or the request. */
+  publicBaseUrl: string;
+  allowedOrigins: string[];
+  securityHeadersEnabled: boolean;
+  rateLimit: RateLimitOptions;
+  chatRateLimit: RateLimitOptions;
+  adminRateLimit: RateLimitOptions;
+  admin: { password: string; passwordHash?: string; apiKey: string; usingDefaultCredentials: boolean };
+  llm: {
+    provider: LlmProviderName;
+    ollamaBaseUrl: string;
+    ollamaModel: string;
+    ollamaPrewarm: boolean;
+    openaiBaseUrl: string;
+    openaiModel: string;
+    openaiApiKey?: string;
+  };
+  leadCapture: { triggerWords: string[]; webhookUrl: string };
+  prompts: PromptTemplates;
+  trace: { enabled: boolean; raw: boolean; path?: string };
+  conversationCleanup: { enabled: boolean; intervalMs: number };
+  staticDirs: { admin?: string; widget?: string };
+  migrationsDir?: string;
+  /** The agent-config.json that was read, if there was one. */
+  sourcePath?: string;
+}

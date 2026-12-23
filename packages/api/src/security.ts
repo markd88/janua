@@ -1,4 +1,5 @@
 import type { Context, MiddlewareHandler } from "hono";
+import type { RateLimitOptions } from "./common/http/rate-limit.js";
 
 export type ErrorCode =
   "AUTH_INVALID" | "CORS_ORIGIN_DENIED" | "RATE_LIMITED" | "REQUEST_INVALID" | "SITE_TOKEN_INVALID" | "SERVER_ERROR";
@@ -9,14 +10,6 @@ export type ApiErrorBody = {
     message: string;
   };
 };
-
-export interface RateLimitOptions {
-  enabled: boolean;
-  windowMs: number;
-  max: number;
-  trustProxy: boolean;
-  maxBuckets: number;
-}
 
 export interface RequestLogEntry {
   ts: string;
