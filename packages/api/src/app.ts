@@ -100,7 +100,7 @@ export function createApp(dependencies: AppDependencies, services = createServic
   const adminRateLimitKey = createAdminRateLimitKeyResolver({ adminAuthService, trustProxy });
   app.use("/api/admin/*", createRateLimitMiddleware(adminRateLimit, adminRateLimitKey));
   const adminLoginRateLimitKey = createAdminLoginRateLimitKeyResolver(adminLoginRateLimit.trustProxy);
-  // Only POST: any website can make a browser send GET requests, which would use up its login attempts.
+  // Only POST: GET requests are not login attempts, and some cross-site ones pass the origin check.
   app.post(ADMIN_LOGIN_PATH, createRateLimitMiddleware(adminLoginRateLimit, adminLoginRateLimitKey));
 
   // First, because it guards the admin routes of the APIs mounted after it.
