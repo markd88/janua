@@ -1,4 +1,4 @@
-import { DEFAULT_PROMPT_TEMPLATES, type PromptTemplates } from "@janua/core";
+import { DEFAULT_PROMPT_TEMPLATES, type PromptTemplates } from "./chat/prompt-config.js";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 

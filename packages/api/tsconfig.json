@@ -6,6 +6,5 @@
     "rootDir": "src",
     "types": ["node"]
   },
-  "references": [{ "path": "../core" }],
   "include": ["src/**/*.ts"]
 }

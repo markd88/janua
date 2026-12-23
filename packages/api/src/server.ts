@@ -1,16 +1,14 @@
 import { serve } from "@hono/node-server";
 import { dirname } from "node:path";
 import { cpus, totalmem } from "node:os";
-import {
-  FakeLLMProvider,
-  OllamaProvider,
-  OllamaRuntime,
-  OpenAIProvider,
-  SqliteStore,
-  recommendOllamaModel,
-  type JanuaStore,
-  type LLMProvider,
-} from "@janua/core";
+import { FakeLlmClient } from "./clients/llm/fake-client.js";
+import { OllamaClient } from "./clients/llm/ollama-client.js";
+import { OllamaRuntime } from "./clients/llm/ollama-runtime.js";
+import { OpenAiClient } from "./clients/llm/openai-client.js";
+import { SqliteStore } from "./db/sqlite-store.js";
+import { recommendOllamaModel } from "./clients/llm/hardware-util.js";
+import type { JanuaStore } from "./db/store.js";
+import type { LlmClient } from "./clients/llm/llm-types.js";
 import { loadAgentConfig, type ResolvedLlmConfig } from "./agent-config.js";
 import { ensureAdminAccount } from "./admin-auth.js";
 import { createApp } from "./app.js";
@@ -119,9 +117,9 @@ serve(
   },
 );
 
-function createLLMProvider(config: ResolvedLlmConfig): LLMProvider {
+function createLLMProvider(config: ResolvedLlmConfig): LlmClient {
   if (config.provider === "ollama") {
-    return new OllamaProvider({
+    return new OllamaClient({
       baseUrl: config.ollamaBaseUrl,
       model: config.ollamaModel,
     });
@@ -130,13 +128,13 @@ function createLLMProvider(config: ResolvedLlmConfig): LLMProvider {
     if (!process.env.OPENAI_API_KEY) {
       throw new Error("OPENAI_API_KEY is required when the OpenAI provider is selected");
     }
-    return new OpenAIProvider({
+    return new OpenAiClient({
       apiKey: process.env.OPENAI_API_KEY,
       model: config.openaiModel,
       baseUrl: config.openaiBaseUrl,
     });
   }
-  return new FakeLLMProvider();
+  return new FakeLlmClient();
 }
 
 function createOllamaRuntime(config: ResolvedLlmConfig): OllamaRuntime | undefined {

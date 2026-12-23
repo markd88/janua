@@ -1,4 +1,4 @@
-import type { LeadRecord } from "./types.js";
+import type { LeadRecord } from "../../lead/lead-types.js";
 
 export interface LeadCapturedEvent {
   event: "lead.captured";

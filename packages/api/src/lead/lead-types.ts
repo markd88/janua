@@ -1,4 +1,37 @@
-import type { LeadFormConfig, LeadFormFieldConfig, LeadFormFieldKey } from "./types.js";
+export interface LeadFormInput {
+  name: string;
+  email?: string;
+  phone?: string;
+  company?: string;
+  message: string;
+  conversationId: string;
+}
+
+export interface LeadRecord extends LeadFormInput {
+  id: string;
+  source: "janua-widget";
+  status: "new" | "contacted" | "not_interested";
+  notificationStatus: "not_configured" | "sent" | "failed";
+  lastNotifyError?: string;
+  createdAt: string;
+}
+
+export interface LeadCaptureResult {
+  id: string;
+  isUpdate: boolean;
+  notificationStatus: LeadRecord["notificationStatus"];
+}
+
+export type LeadFormFieldKey = "name" | "email" | "phone" | "company";
+
+export interface LeadFormFieldConfig {
+  enabled: boolean;
+  required: boolean;
+  label: string;
+  placeholder: string;
+}
+
+export type LeadFormConfig = Record<LeadFormFieldKey, LeadFormFieldConfig>;
 
 export const LEAD_FORM_FIELD_KEYS: LeadFormFieldKey[] = ["name", "phone", "email", "company"];
 

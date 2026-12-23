@@ -1,22 +1,14 @@
-import {
-  buildPromptMessages,
-  DEFAULT_LEAD_FORM_CONFIG,
-  DEFAULT_PROMPT_TEMPLATES,
-  classifyBusinessIntent,
-  deliverLeadWebhook,
-  FakeLLMProvider,
-  InMemoryStore,
-  LeadCaptureFlow,
-  AgentTraceLogger,
-  PROMPT_TEMPLATE_KEYS,
-  type BusinessInfo,
-  type ConversationMessage,
-  type JanuaStore,
-  type KnowledgeSource,
-  type LeadFormConfig,
-  type LeadRecord,
-  type LLMProvider,
-} from "@janua/core";
+import { buildPromptMessages, DEFAULT_PROMPT_TEMPLATES, PROMPT_TEMPLATE_KEYS } from "./chat/prompt-config.js";
+import { DEFAULT_LEAD_FORM_CONFIG, type LeadFormConfig, type LeadRecord } from "./lead/lead-types.js";
+import { classifyBusinessIntent } from "./chat/intent-service.js";
+import { deliverLeadWebhook } from "./clients/webhook/webhook-client.js";
+import { FakeLlmClient } from "./clients/llm/fake-client.js";
+import { InMemoryStore, type JanuaStore } from "./db/store.js";
+import { LeadCaptureFlow } from "./chat/lead-intent-service.js";
+import { AgentTraceLogger } from "./common/trace/agent-trace.js";
+import type { BusinessInfo, KnowledgeSource } from "./knowledge/knowledge-types.js";
+import type { ConversationMessage } from "./conversation/conversation-types.js";
+import type { LlmClient } from "./clients/llm/llm-types.js";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -59,7 +51,7 @@ const CHAT_USER_DEDUPE_WINDOW_MS = 30_000;
 
 export interface AppDependencies {
   store?: JanuaStore;
-  llm?: LLMProvider;
+  llm?: LlmClient;
   adminKey?: string;
   allowedOrigins?: string[];
   rateLimit?: RateLimitOptions;
@@ -73,7 +65,7 @@ export interface AppDependencies {
 export function createApp(deps: AppDependencies = {}) {
   const app = new Hono();
   const store = deps.store ?? new InMemoryStore();
-  const llm = deps.llm ?? new FakeLLMProvider();
+  const llm = deps.llm ?? new FakeLlmClient();
   const adminKey = deps.adminKey ?? DEFAULT_ADMIN_KEY;
   const allowedOrigins = parseAllowedOrigins(deps.allowedOrigins?.join(","));
   const rateLimit = deps.rateLimit ?? {

@@ -4,5 +4,11 @@
     "noEmit": true,
     "rootDir": "../.."
   },
-  "include": ["src/**/*.ts", "src/**/*.tsx", "vite.config.ts", "../core/src/**/*.ts"]
+  "include": [
+    "src/**/*.ts",
+    "src/**/*.tsx",
+    "vite.config.ts",
+    "../api/src/admin-contract.ts",
+    "../api/src/**/*-types.ts"
+  ]
 }

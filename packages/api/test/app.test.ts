@@ -2,8 +2,11 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { describe, expect, it, vi } from "vitest";
-import type { ChatChunk, LeadRecord, LLMProvider, Message, PromptTemplates } from "@janua/core";
-import { DEFAULT_PROMPT_TEMPLATES, InMemoryStore, SqliteStore } from "@janua/core";
+import type { ChatChunk, LlmClient, Message } from "../src/clients/llm/llm-types.js";
+import type { LeadRecord } from "../src/lead/lead-types.js";
+import { type PromptTemplates, DEFAULT_PROMPT_TEMPLATES } from "../src/chat/prompt-config.js";
+import { InMemoryStore } from "../src/db/store.js";
+import { SqliteStore } from "../src/db/sqlite-store.js";
 import { createApp } from "../src/app.js";
 import { loadAgentConfig, type AgentRuntimeConfig } from "../src/agent-config.js";
 import { ensureAdminAccount } from "../src/admin-auth.js";
@@ -1237,7 +1240,7 @@ function testAgentConfig(
   };
 }
 
-class CapturingLLMProvider implements LLMProvider {
+class CapturingLLMProvider implements LlmClient {
   lastMessages: Message[] = [];
   calls: Message[][] = [];
 
@@ -1249,7 +1252,7 @@ class CapturingLLMProvider implements LLMProvider {
   }
 }
 
-class QueuedLLMProvider implements LLMProvider {
+class QueuedLLMProvider implements LlmClient {
   calls = 0;
 
   constructor(private readonly responses: string[]) {}

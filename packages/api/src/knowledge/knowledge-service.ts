@@ -1,8 +1,8 @@
-import type { BusinessInfo, KnowledgeContext, KnowledgeSource, QAPair } from "./types.js";
+import type { BusinessInfo, KnowledgeContext, KnowledgeSource, QaPair } from "./knowledge-types.js";
 
 export interface BuildKnowledgeContextInput {
   businessInfo: BusinessInfo;
-  qaPairs: QAPair[];
+  qaPairs: QaPair[];
   userMessage: string;
   maxCharacters?: number;
 }
@@ -54,7 +54,7 @@ export function buildKnowledgeContext(input: BuildKnowledgeContextInput): Knowle
   };
 }
 
-function selectRelevantPairs(qaPairs: QAPair[], userMessage: string): QAPair[] {
+function selectRelevantPairs(qaPairs: QaPair[], userMessage: string): QaPair[] {
   const terms = normalize(userMessage)
     .split(/\s+/)
     .filter((term) => term.length > 2);
@@ -65,7 +65,7 @@ function selectRelevantPairs(qaPairs: QAPair[], userMessage: string): QAPair[] {
   });
 }
 
-function scorePair(pair: QAPair, terms: string[]): number {
+function scorePair(pair: QaPair, terms: string[]): number {
   const haystack = normalize(`${pair.question} ${pair.answer} ${pair.tags.join(" ")}`);
   return terms.reduce((score, term) => score + (haystack.includes(term) ? 1 : 0), 0);
 }

@@ -1,4 +1,5 @@
-import type { AdminSession, JanuaStore } from "@janua/core";
+import type { AdminSession } from "./admin-auth/admin-auth-types.js";
+import type { JanuaStore } from "./db/store.js";
 import { createHash, randomBytes, randomUUID, scryptSync, timingSafeEqual } from "node:crypto";
 import { DEFAULT_ADMIN_KEY } from "./admin-defaults.js";
 

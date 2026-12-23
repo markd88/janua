@@ -1,4 +1,33 @@
-import type { BusinessInfo } from "./types.js";
+export interface BusinessInfo {
+  business_name: string;
+  phone: string;
+  email: string;
+  address: string;
+  store_hours: string;
+  services: string;
+  custom_fields: Record<string, string>;
+}
+
+export interface QaPair {
+  id: string;
+  question: string;
+  answer: string;
+  tags: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface KnowledgeSource {
+  type: "qa" | "business_info";
+  id?: string;
+  question?: string;
+  field?: string;
+}
+
+export interface KnowledgeContext {
+  promptPart: string;
+  sources: KnowledgeSource[];
+}
 
 type LegacyBusinessInfo = Omit<BusinessInfo, "services"> & {
   services?: string | string[];

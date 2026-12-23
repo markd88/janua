@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { JanuaStore } from "@janua/core";
+import type { JanuaStore } from "./db/store.js";
 import type { ResolvedAdminKey } from "./config.js";
 import type { AdminAccountSetupResult } from "./admin-auth.js";
 

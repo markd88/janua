@@ -8,8 +8,8 @@
   "type": "module",
   "scripts": {
     "build": "pnpm -r build",
-    "dev": "concurrently -n core,api,widget,admin -c yellow,blue,magenta,cyan \"pnpm --filter @janua/core dev\" \"pnpm --filter @janua/api dev\" \"pnpm --filter @janua/widget dev\" \"pnpm --filter @janua/admin dev\"",
-    "db:migrate": "pnpm --filter @janua/core db:migrate",
+    "dev": "concurrently -n api,widget,admin -c blue,magenta,cyan \"pnpm --filter @janua/api dev\" \"pnpm --filter @janua/widget dev\" \"pnpm --filter @janua/admin dev\"",
+    "db:migrate": "pnpm --filter @janua/api db:migrate",
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
     "test": "pnpm -r test",

@@ -4,20 +4,13 @@ import Database from "better-sqlite3";
 import { and, desc, eq, gte, inArray, lt } from "drizzle-orm";
 import { drizzle, type BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
-import * as schema from "./db/schema.js";
-import type {
-  AdminSession,
-  AdminUser,
-  BusinessInfo,
-  ConversationMessage,
-  ConversationRecord,
-  LeadRecord,
-  PublicWidgetConfig,
-  QAPair,
-} from "./types.js";
+import * as schema from "./schema.js";
+import type { AdminSession, AdminUser } from "../admin-auth/admin-auth-types.js";
+import { type BusinessInfo, type QaPair, normalizeBusinessInfo } from "../knowledge/knowledge-types.js";
+import type { ConversationMessage, ConversationRecord } from "../conversation/conversation-types.js";
+import { type LeadRecord, DEFAULT_LEAD_FORM_CONFIG } from "../lead/lead-types.js";
+import type { PublicWidgetConfig } from "../site/site-types.js";
 import type { JanuaStore } from "./store.js";
-import { normalizeBusinessInfo } from "./business-info.js";
-import { DEFAULT_LEAD_FORM_CONFIG } from "./lead-form.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -75,7 +68,7 @@ export class SqliteStore implements JanuaStore {
     this.setSetting("business_info", JSON.stringify(normalizeBusinessInfo(info)));
   }
 
-  listQAPairs(): QAPair[] {
+  listQAPairs(): QaPair[] {
     const rows = this.orm.select().from(schema.knowledge).orderBy(desc(schema.knowledge.updatedAt)).all();
     return rows.map((row) => ({
       id: row.id,
@@ -87,7 +80,7 @@ export class SqliteStore implements JanuaStore {
     }));
   }
 
-  upsertQAPair(input: Pick<QAPair, "question" | "answer" | "tags"> & { id?: string }): QAPair {
+  upsertQAPair(input: Pick<QaPair, "question" | "answer" | "tags"> & { id?: string }): QaPair {
     const now = new Date().toISOString();
     const id = input.id ?? crypto.randomUUID();
     const existing = input.id ? this.findQAPair(input.id) : undefined;
@@ -520,7 +513,7 @@ export class SqliteStore implements JanuaStore {
     }
   }
 
-  private findQAPair(id: string): QAPair | undefined {
+  private findQAPair(id: string): QaPair | undefined {
     return this.listQAPairs().find((pair) => pair.id === id);
   }
 
@@ -551,8 +544,8 @@ function rowToLeadRecord(row: LeadRow): LeadRecord {
 function findMigrationsFolder(): string | undefined {
   const candidates = [
     process.env.JANUA_MIGRATIONS_DIR,
-    join(process.cwd(), "packages/core/drizzle"),
-    join(process.cwd(), "../core/drizzle"),
+    join(process.cwd(), "packages/api/src/db/migrations"),
+    join(process.cwd(), "src/db/migrations"),
   ].filter(Boolean) as string[];
   return candidates.find((candidate) => existsSync(candidate));
 }

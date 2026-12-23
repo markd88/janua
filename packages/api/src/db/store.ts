@@ -1,15 +1,8 @@
-import type {
-  BusinessInfo,
-  ConversationMessage,
-  ConversationRecord,
-  AdminSession,
-  AdminUser,
-  LeadRecord,
-  PublicWidgetConfig,
-  QAPair,
-} from "./types.js";
-import { normalizeBusinessInfo } from "./business-info.js";
-import { DEFAULT_LEAD_FORM_CONFIG } from "./lead-form.js";
+import { type BusinessInfo, type QaPair, normalizeBusinessInfo } from "../knowledge/knowledge-types.js";
+import type { ConversationMessage, ConversationRecord } from "../conversation/conversation-types.js";
+import type { AdminSession, AdminUser } from "../admin-auth/admin-auth-types.js";
+import { type LeadRecord, DEFAULT_LEAD_FORM_CONFIG } from "../lead/lead-types.js";
+import type { PublicWidgetConfig } from "../site/site-types.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -18,8 +11,8 @@ export interface JanuaStore {
   setSetting(key: string, value: string): void;
   getBusinessInfo(): BusinessInfo;
   setBusinessInfo(info: BusinessInfo): void;
-  listQAPairs(): QAPair[];
-  upsertQAPair(input: Pick<QAPair, "question" | "answer" | "tags"> & { id?: string }): QAPair;
+  listQAPairs(): QaPair[];
+  upsertQAPair(input: Pick<QaPair, "question" | "answer" | "tags"> & { id?: string }): QaPair;
   deleteQAPair(id: string): boolean;
   getPublicWidgetConfig(): PublicWidgetConfig;
   setPublicWidgetConfig(config: PublicWidgetConfig): void;
@@ -58,7 +51,7 @@ export class InMemoryStore implements JanuaStore {
     services: "Janua Spa offers massage therapy, facials, body treatments, and gift cards.",
     custom_fields: {},
   };
-  private qaPairs: QAPair[] = [
+  private qaPairs: QaPair[] = [
     {
       id: "qa_demo_1",
       question: "What services do you offer?",
@@ -109,11 +102,11 @@ export class InMemoryStore implements JanuaStore {
     this.businessInfo = normalizeBusinessInfo(info);
   }
 
-  listQAPairs(): QAPair[] {
+  listQAPairs(): QaPair[] {
     return [...this.qaPairs].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   }
 
-  upsertQAPair(input: Pick<QAPair, "question" | "answer" | "tags"> & { id?: string }): QAPair {
+  upsertQAPair(input: Pick<QaPair, "question" | "answer" | "tags"> & { id?: string }): QaPair {
     const now = new Date().toISOString();
     const existing = input.id ? this.qaPairs.find((pair) => pair.id === input.id) : undefined;
     if (existing) {
@@ -124,7 +117,7 @@ export class InMemoryStore implements JanuaStore {
       return existing;
     }
 
-    const pair: QAPair = {
+    const pair: QaPair = {
       id: input.id ?? crypto.randomUUID(),
       question: input.question,
       answer: input.answer,

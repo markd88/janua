@@ -1,5 +1,7 @@
-import type { BusinessInfo, ConversationMessage, Message, QAPair } from "./types.js";
-import { buildKnowledgeContext } from "./knowledge.js";
+import type { BusinessInfo, QaPair } from "../knowledge/knowledge-types.js";
+import type { ConversationMessage } from "../conversation/conversation-types.js";
+import type { Message } from "../clients/llm/llm-types.js";
+import { buildKnowledgeContext } from "../knowledge/knowledge-service.js";
 
 export type PromptTemplateKey =
   | "prompt.system"
@@ -12,7 +14,7 @@ export type PromptTemplates = Record<PromptTemplateKey, string>;
 
 export interface BuildPromptMessagesInput {
   businessInfo: BusinessInfo;
-  qaPairs: QAPair[];
+  qaPairs: QaPair[];
   userMessage: string;
   history: ConversationMessage[];
   getSetting?: (key: string) => string | undefined;

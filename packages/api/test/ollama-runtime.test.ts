@@ -1,0 +1,46 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { OllamaRuntime } from "../src/clients/llm/ollama-runtime.js";
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("OllamaRuntime", () => {
+  it("pulls a missing model before prewarming", async () => {
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ models: [] }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ status: "success" }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ models: [{ name: "llama3.2:3b" }] }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ response: "pong" }), { status: 200 }));
+
+    const runtime = new OllamaRuntime({ baseUrl: "http://ollama.local", model: "llama3.2:3b", fetchImpl });
+    const result = await runtime.prewarm();
+
+    expect(result).toMatchObject({ ok: true, modelInstalled: true });
+    expect(fetchImpl).toHaveBeenNthCalledWith(
+      2,
+      "http://ollama.local/api/pull",
+      expect.objectContaining({ method: "POST" }),
+    );
+    expect(fetchImpl).toHaveBeenNthCalledWith(
+      4,
+      "http://ollama.local/api/generate",
+      expect.objectContaining({ method: "POST" }),
+    );
+  });
+
+  it("reports benchmark throughput and slow warnings", async () => {
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(JSON.stringify({ response: "hello world", eval_count: 4, eval_duration: 1_000_000_000 }), {
+        status: 200,
+      }),
+    );
+    const runtime = new OllamaRuntime({ baseUrl: "http://ollama.local", model: "tiny", fetchImpl });
+
+    const result = await runtime.benchmark();
+
+    expect(result.tokensPerSecond).toBe(4);
+    expect(result.warning).toContain("may feel slow");
+  });
+});

@@ -27,7 +27,7 @@ import {
   Typography,
   createTheme,
 } from "@mui/material";
-import type { BusinessInfo, ConversationMessage, LeadRecord, QAPair } from "@janua/core";
+import type { BusinessInfo, ConversationMessage, LeadRecord, QaPair } from "@janua/api/admin-contract";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Link, Navigate, NavLink, Route, Routes } from "react-router-dom";
 
@@ -35,7 +35,7 @@ type BusinessInfoDraft = Omit<BusinessInfo, "custom_fields"> & {
   customFields: Array<{ key: string; value: string }>;
 };
 
-type KnowledgeInput = Pick<QAPair, "question" | "answer" | "tags">;
+type KnowledgeInput = Pick<QaPair, "question" | "answer" | "tags">;
 
 type SiteSettings = {
   embedCode: string;
@@ -183,7 +183,7 @@ function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useLocalStorage("janua:sidebarCollapsed", "false");
   const [authState, setAuthState] = useState<"checking" | "authenticated" | "unauthenticated">("checking");
   const [businessInfo, setBusinessInfo] = useState<BusinessInfo>(emptyBusinessInfo);
-  const [qaPairs, setQaPairs] = useState<QAPair[]>([]);
+  const [qaPairs, setQaPairs] = useState<QaPair[]>([]);
   const [leads, setLeads] = useState<LeadRecord[]>([]);
   const [leadPagination, setLeadPagination] = useState<PaginationState>(defaultPagination);
   const [knowledgePagination, setKnowledgePagination] = useState<PaginationState>(defaultPagination);
@@ -229,7 +229,7 @@ function App() {
     try {
       const [settingsBody, knowledge, leadBody] = await Promise.all([
         api.get<{ settings: AdminSettingsPayload }>("/api/admin/settings"),
-        api.get<{ qaPairs: QAPair[]; pagination: PaginationState }>(
+        api.get<{ qaPairs: QaPair[]; pagination: PaginationState }>(
           adminListPath("/api/admin/knowledge", knowledgePagination),
         ),
         api.get<{ leads: LeadRecord[]; pagination: PaginationState }>(
@@ -301,7 +301,7 @@ function App() {
 
   async function refreshKnowledge(page = knowledgePagination.page): Promise<void> {
     try {
-      const body = await api.get<{ qaPairs: QAPair[]; pagination: PaginationState }>(
+      const body = await api.get<{ qaPairs: QaPair[]; pagination: PaginationState }>(
         adminListPath("/api/admin/knowledge", { ...knowledgePagination, page }),
       );
       setQaPairs(body.qaPairs);
@@ -848,7 +848,7 @@ function KnowledgeBase({
   onDeleteKnowledge,
 }: {
   businessInfo: BusinessInfo;
-  qaPairs: QAPair[];
+  qaPairs: QaPair[];
   pagination: PaginationState;
   onPageChange: (page: number) => void;
   onSaveBusinessInfo: (input: BusinessInfo) => Promise<void>;
@@ -936,7 +936,7 @@ function KnowledgeList({
   onUpdate,
   onDelete,
 }: {
-  qaPairs: QAPair[];
+  qaPairs: QaPair[];
   pagination: PaginationState;
   onPageChange: (page: number) => void;
   onCreate: (input: KnowledgeInput) => Promise<void>;
@@ -969,7 +969,7 @@ function KnowledgeList({
     });
   }
 
-  function startEdit(pair: QAPair): void {
+  function startEdit(pair: QaPair): void {
     setEditingId(pair.id);
     setEditDraft({ question: pair.question, answer: pair.answer });
   }
@@ -1381,14 +1381,14 @@ function getLeadSortValue(lead: LeadRecord, columnId: LeadColumnId): string | nu
   return String(lead[columnId] ?? "").toLowerCase();
 }
 
-function sortFaqPairs(qaPairs: QAPair[], order: SortOrder, orderBy: FaqColumnId): QAPair[] {
+function sortFaqPairs(qaPairs: QaPair[], order: SortOrder, orderBy: FaqColumnId): QaPair[] {
   return [...qaPairs].sort((a, b) => {
     const comparison = compareLeadValues(getFaqSortValue(a, orderBy), getFaqSortValue(b, orderBy));
     return order === "asc" ? comparison : -comparison;
   });
 }
 
-function getFaqSortValue(pair: QAPair, columnId: FaqColumnId): string | number {
+function getFaqSortValue(pair: QaPair, columnId: FaqColumnId): string | number {
   return pair[columnId].toLowerCase();
 }
 

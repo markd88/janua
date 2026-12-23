@@ -1,13 +1,8 @@
-import type {
-  BusinessInfo,
-  ConversationMessage,
-  LeadCaptureResult,
-  LeadFormInput,
-  LeadRecord,
-  LLMProvider,
-  Message,
-} from "./types.js";
-import type { JanuaStore } from "./store.js";
+import type { BusinessInfo } from "../knowledge/knowledge-types.js";
+import type { ConversationMessage } from "../conversation/conversation-types.js";
+import type { LeadCaptureResult, LeadFormInput, LeadRecord } from "../lead/lead-types.js";
+import type { LlmClient, Message } from "../clients/llm/llm-types.js";
+import type { JanuaStore } from "../db/store.js";
 
 export interface LeadCaptureFlowOptions {
   triggerWords: string[];
@@ -18,7 +13,7 @@ export interface LeadCaptureDecisionInput {
   message: string;
   history: ConversationMessage[];
   businessInfo: BusinessInfo;
-  llm: LLMProvider;
+  llm: LlmClient;
 }
 
 export interface LeadCaptureDecision {

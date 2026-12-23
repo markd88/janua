@@ -1,11 +1,13 @@
-import type { BusinessInfo, ConversationMessage, LLMProvider, Message, QAPair } from "./types.js";
+import type { BusinessInfo, QaPair } from "../knowledge/knowledge-types.js";
+import type { ConversationMessage } from "../conversation/conversation-types.js";
+import type { LlmClient, Message } from "../clients/llm/llm-types.js";
 
 export interface BusinessIntentInput {
   businessInfo: BusinessInfo;
-  qaPairs: QAPair[];
+  qaPairs: QaPair[];
   history: ConversationMessage[];
   message: string;
-  llm: LLMProvider;
+  llm: LlmClient;
 }
 
 export interface BusinessIntentResult {
@@ -135,7 +137,7 @@ function formatBusinessProfile(businessInfo: BusinessInfo): string {
     : "No business profile has been configured.";
 }
 
-function formatQASummary(qaPairs: QAPair[]): string {
+function formatQASummary(qaPairs: QaPair[]): string {
   if (qaPairs.length === 0) return "No Q&A has been configured.";
   return qaPairs
     .slice(0, 20)
