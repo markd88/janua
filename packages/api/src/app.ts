@@ -29,11 +29,13 @@ import { paginate, parsePagination } from "./common/http/pagination.js";
 import { createRateLimitMiddleware } from "./common/http/rate-limit.js";
 import { createRequestLoggingMiddleware } from "./common/http/request-logging.js";
 import { createSecurityHeadersMiddleware } from "./common/http/security-headers.js";
+import { createConversationApi } from "./conversation/conversation-api.js";
+import { createConversationService } from "./conversation/conversation-service.js";
 import { createKnowledgeApi } from "./knowledge/knowledge-api.js";
 import { createKnowledgeService } from "./knowledge/knowledge-service.js";
 import { createSiteApi } from "./site/site-api.js";
 import { createSiteService } from "./site/site-service.js";
-import { adminLoginSchema, chatSchema, leadSchema, leadStatusSchema, restoreConversationSchema } from "./validation.js";
+import { adminLoginSchema, chatSchema, leadSchema, leadStatusSchema } from "./validation.js";
 
 const LEAD_SUBMITTED_USER_MESSAGE = "I just submitted the form.";
 const LEAD_SUBMITTED_ASSISTANT_MESSAGE = "We received your form and will contact you soon.";
@@ -60,6 +62,7 @@ export function createApp(deps: AppDependencies) {
   });
   ensureAdminAccount(store, config.admin);
   registerErrorHandler(app);
+  const conversationService = createConversationService({ store });
   const knowledgeService = createKnowledgeService({ store });
   const siteService = createSiteService({ store, config });
 
@@ -87,22 +90,6 @@ export function createApp(deps: AppDependencies) {
     createRateLimitMiddleware(chatRateLimit, createChatRateLimitKeyResolver(chatRateLimit.trustProxy)),
   );
   app.use("/api/lead", createRateLimitMiddleware(rateLimit));
-
-  app.post("/api/conversation/restore", async (c) => {
-    const body = restoreConversationSchema.parse(await readJsonBody(c));
-
-    store.assertSiteToken(body.siteToken);
-    const conversation = store.ensureConversation({
-      conversationId: body.conversationId,
-      visitorId: body.visitorId,
-    });
-    const messages = store.loadRecentMessages({
-      conversationId: body.conversationId,
-      visitorId: body.visitorId,
-      limit: 50,
-    });
-    return c.json({ conversationId: body.conversationId, messages, expiresAt: conversation.expiresAt });
-  });
 
   app.post("/api/chat", async (c) => {
     const body = chatSchema.parse(await readJsonBody(c));
@@ -487,11 +474,7 @@ export function createApp(deps: AppDependencies) {
     return c.json({ lead });
   });
 
-  app.get("/api/admin/conversations/:id/messages", (c) => {
-    const messages = store.loadConversationMessages(c.req.param("id"));
-    return c.json({ messages });
-  });
-
+  app.route("/", createConversationApi({ conversationService, siteService }));
   app.route("/", createKnowledgeApi({ knowledgeService }));
   app.route("/", createSiteApi({ siteService, config }));
 

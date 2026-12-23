@@ -6,10 +6,10 @@ import { OllamaRuntime } from "./clients/llm/ollama-runtime.js";
 import { OpenAiClient } from "./clients/llm/openai-client.js";
 import { SqliteStore } from "./db/sqlite-store.js";
 import { recommendOllamaModel } from "./clients/llm/hardware-util.js";
-import type { JanuaStore } from "./db/store.js";
 import type { LlmClient } from "./clients/llm/llm-types.js";
 import { ensureAdminAccount } from "./admin-auth.js";
 import { createApp } from "./app.js";
+import { createConversationService } from "./conversation/conversation-service.js";
 import { ConfigError, loadConfig, type AppConfig } from "./common/config/config.js";
 import { runFirstRunSetup } from "./site/first-run-service.js";
 import { createSiteService } from "./site/site-service.js";
@@ -20,6 +20,7 @@ const store = await SqliteStore.create({
   migrationsFolder: config.migrationsDir,
   seedDefaultSiteToken: !config.production,
 });
+const conversationService = createConversationService({ store });
 const llm = createLLMProvider(config.llm);
 const ollamaRuntime = createOllamaRuntime(config.llm);
 const hardwareRecommendation = detectHardwareRecommendation();
@@ -32,7 +33,7 @@ await runFirstRunSetup(createSiteService({ store, config }), {
   ollamaModel: config.llm.ollamaModel,
   adminAccount,
 });
-startConversationCleanup(store, config.conversationCleanup);
+startConversationCleanup(config.conversationCleanup);
 
 serve(
   {
@@ -139,18 +140,18 @@ function detectHardwareRecommendation() {
   };
 }
 
-function startConversationCleanup(store: JanuaStore, cleanup: AppConfig["conversationCleanup"]): void {
+function startConversationCleanup(cleanup: AppConfig["conversationCleanup"]): void {
   if (!cleanup.enabled) return;
-  runConversationCleanup(store);
+  runConversationCleanup();
 
   if (cleanup.intervalMs <= 0) return;
 
-  const timer = setInterval(() => runConversationCleanup(store), cleanup.intervalMs);
+  const timer = setInterval(() => runConversationCleanup(), cleanup.intervalMs);
   timer.unref?.();
 }
 
-function runConversationCleanup(store: JanuaStore): void {
-  const result = store.cleanupExpiredConversations(new Date());
+function runConversationCleanup(): void {
+  const result = conversationService.cleanupExpired(new Date());
   const adminSessionsDeleted = store.cleanupExpiredAdminSessions(new Date());
   console.log(
     JSON.stringify({

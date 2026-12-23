@@ -1,19 +1,13 @@
 import { z } from "zod";
+import { visitorRequestSchema } from "./conversation/conversation-types.js";
 
-const idSchema = z.string().trim().min(1).max(128);
 const shortTextSchema = z.string().trim().max(256);
 
-export const restoreConversationSchema = z.object({
-  conversationId: idSchema,
-  visitorId: idSchema,
-  siteToken: idSchema,
-});
-
-export const chatSchema = restoreConversationSchema.extend({
+export const chatSchema = visitorRequestSchema.extend({
   message: z.string().trim().min(1).max(4_000),
 });
 
-export const leadSchema = restoreConversationSchema.extend({
+export const leadSchema = visitorRequestSchema.extend({
   name: z.string().trim().min(1).max(120),
   email: z.string().trim().email().max(254).or(z.literal("")).optional(),
   phone: shortTextSchema.optional(),
