@@ -1,4 +1,43 @@
-import type { BusinessInfo, KnowledgeContext, KnowledgeSource, QaPair } from "./knowledge-types.js";
+import { NotFoundError } from "../common/error/app-error.js";
+import type { JanuaStore } from "../db/store.js";
+import type { BusinessInfo, KnowledgeContext, KnowledgeSource, QaPair, QaPairInput } from "./knowledge-types.js";
+
+export type KnowledgeService = ReturnType<typeof createKnowledgeService>;
+
+export function createKnowledgeService({ store }: { store: JanuaStore }) {
+  return {
+    getBusinessInfo(): BusinessInfo {
+      return store.getBusinessInfo();
+    },
+
+    setBusinessInfo(info: BusinessInfo): BusinessInfo {
+      store.setBusinessInfo(info);
+      return store.getBusinessInfo();
+    },
+
+    listQaPairs(): QaPair[] {
+      return store.listQAPairs();
+    },
+
+    /** Updates the pair with this id, or creates one when there is none. */
+    upsertQaPair(input: QaPairInput & { id?: string }): QaPair {
+      return store.upsertQAPair(input);
+    },
+
+    deleteQaPair(id: string): void {
+      if (!store.deleteQAPair(id)) throw new NotFoundError("FAQ not found");
+    },
+
+    /** The approved facts to put in the prompt for this message, and where each came from. */
+    buildContext(userMessage: string): KnowledgeContext {
+      return buildKnowledgeContext({
+        businessInfo: store.getBusinessInfo(),
+        qaPairs: store.listQAPairs(),
+        userMessage,
+      });
+    },
+  };
+}
 
 export interface BuildKnowledgeContextInput {
   businessInfo: BusinessInfo;

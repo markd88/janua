@@ -17,6 +17,8 @@ export interface QaPair {
   updatedAt: string;
 }
 
+export type QaPairInput = Pick<QaPair, "question" | "answer" | "tags">;
+
 export interface KnowledgeSource {
   type: "qa" | "business_info";
   id?: string;

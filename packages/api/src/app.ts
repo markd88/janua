@@ -25,20 +25,15 @@ import { BadRequestError, ForbiddenError, NotFoundError, UnauthorizedError } fro
 import { registerErrorHandler } from "./common/error/error-handler.js";
 import { resolveCorsOrigin } from "./common/http/cors.js";
 import { readJsonBody } from "./common/http/json-body.js";
+import { paginate, parsePagination } from "./common/http/pagination.js";
 import { createRateLimitMiddleware } from "./common/http/rate-limit.js";
 import { createRequestLoggingMiddleware } from "./common/http/request-logging.js";
 import { createSecurityHeadersMiddleware } from "./common/http/security-headers.js";
+import { createKnowledgeApi } from "./knowledge/knowledge-api.js";
+import { createKnowledgeService } from "./knowledge/knowledge-service.js";
 import { createSiteApi } from "./site/site-api.js";
 import { createSiteService } from "./site/site-service.js";
-import {
-  adminLoginSchema,
-  businessInfoSchema,
-  chatSchema,
-  knowledgeSchema,
-  leadSchema,
-  leadStatusSchema,
-  restoreConversationSchema,
-} from "./validation.js";
+import { adminLoginSchema, chatSchema, leadSchema, leadStatusSchema, restoreConversationSchema } from "./validation.js";
 
 const LEAD_SUBMITTED_USER_MESSAGE = "I just submitted the form.";
 const LEAD_SUBMITTED_ASSISTANT_MESSAGE = "We received your form and will contact you soon.";
@@ -65,6 +60,7 @@ export function createApp(deps: AppDependencies) {
   });
   ensureAdminAccount(store, config.admin);
   registerErrorHandler(app);
+  const knowledgeService = createKnowledgeService({ store });
   const siteService = createSiteService({ store, config });
 
   if (deps.requestLogging) {
@@ -496,46 +492,7 @@ export function createApp(deps: AppDependencies) {
     return c.json({ messages });
   });
 
-  app.get("/api/admin/business-info", (c) => c.json({ businessInfo: store.getBusinessInfo() }));
-
-  app.put("/api/admin/business-info", async (c) => {
-    const body: BusinessInfo = businessInfoSchema.parse(await readJsonBody(c));
-    store.setBusinessInfo(body);
-    return c.json({ businessInfo: store.getBusinessInfo() });
-  });
-
-  app.get("/api/admin/knowledge", (c) => {
-    const pagination = parsePagination(c);
-    const page = paginate(store.listQAPairs(), pagination);
-    return c.json({ qaPairs: page.items, pagination: page.pagination });
-  });
-
-  app.post("/api/admin/knowledge", async (c) => {
-    const body = knowledgeSchema.parse(await readJsonBody(c));
-    const pair = store.upsertQAPair({
-      question: body.question,
-      answer: body.answer,
-      tags: body.tags ?? [],
-    });
-    return c.json({ qaPair: pair }, 201);
-  });
-
-  app.put("/api/admin/knowledge/:id", async (c) => {
-    const body = knowledgeSchema.parse(await readJsonBody(c));
-    const pair = store.upsertQAPair({
-      id: c.req.param("id"),
-      question: body.question,
-      answer: body.answer,
-      tags: body.tags ?? [],
-    });
-    return c.json({ qaPair: pair });
-  });
-
-  app.delete("/api/admin/knowledge/:id", (c) => {
-    if (!store.deleteQAPair(c.req.param("id"))) throw new NotFoundError("FAQ not found");
-    return c.json({ deleted: true });
-  });
-
+  app.route("/", createKnowledgeApi({ knowledgeService }));
   app.route("/", createSiteApi({ siteService, config }));
 
   return app;
@@ -791,35 +748,6 @@ function findRecentDuplicateUserTurn(
   }
 
   return undefined;
-}
-
-interface PaginationInput {
-  page: number;
-  limit: number;
-}
-
-function parsePagination(c: Context): PaginationInput {
-  return {
-    page: clampInteger(c.req.query("page"), 1, 10_000, 1),
-    limit: clampInteger(c.req.query("limit"), 1, 100, 20),
-  };
-}
-
-function paginate<T>(
-  items: T[],
-  input: PaginationInput,
-): { items: T[]; pagination: PaginationInput & { total: number } } {
-  const start = (input.page - 1) * input.limit;
-  return {
-    items: items.slice(start, start + input.limit),
-    pagination: { ...input, total: items.length },
-  };
-}
-
-function clampInteger(value: string | undefined, min: number, max: number, fallback: number): number {
-  const parsed = Number(value);
-  if (!Number.isInteger(parsed)) return fallback;
-  return Math.min(Math.max(parsed, min), max);
 }
 
 function validateLeadFormInput(
