@@ -10,7 +10,7 @@ const lineEnds = /(?<=\s)|(?=@)|(?<=[._-])(?=\p{L})(?!\p{L}+$)|(?<=[^\s.@]{20})(
 export function ContactText({ text }: { text: string }) {
   return text.split(lineEnds).map((part, index) => (
     <Fragment key={index}>
-      {index > 0 ? <wbr className="whitespace-normal" /> : null}
+      {index > 0 ? <wbr /> : null}
       {part}
     </Fragment>
   ));
