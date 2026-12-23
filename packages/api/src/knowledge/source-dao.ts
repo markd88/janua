@@ -1,16 +1,16 @@
-import { desc, eq, sql } from "drizzle-orm";
+import { desc, eq, exists, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Database } from "../db/database.js";
 import { knowledgePassages, knowledgeSources } from "../db/schema.js";
 import { parseStoredJson } from "../db/stored-json.js";
-import type { ContentSource } from "./knowledge-types.js";
+import type { ContentSource, SourceSummary } from "./knowledge-types.js";
 
 const storedWarningsSchema = z.array(z.string());
 
-export type SourceRow = typeof knowledgeSources.$inferSelect;
+type SourceRow = typeof knowledgeSources.$inferSelect;
 
 /** The number of passages of the source that a query selects. */
-export const passageCount = sql<number>`(SELECT count(*) FROM ${knowledgePassages} WHERE ${knowledgePassages.sourceId} = ${knowledgeSources}.id)`;
+const passageCount = sql<number>`(SELECT count(*) FROM ${knowledgePassages} WHERE ${knowledgePassages.sourceId} = ${knowledgeSources}.id)`;
 
 export type SourceDao = ReturnType<typeof createSourceDao>;
 
@@ -36,6 +36,20 @@ export function createSourceDao(db: Database) {
         .orderBy(desc(knowledgeSources.updatedAt))
         .all()
         .map((found) => toContentSource(found.row, found.passageCount));
+    },
+
+    /** The sources that have passages, most recently updated first. */
+    listWithPassages(): SourceSummary[] {
+      const passages = db
+        .select({ id: knowledgePassages.id })
+        .from(knowledgePassages)
+        .where(eq(knowledgePassages.sourceId, knowledgeSources.id));
+      return db
+        .select({ id: knowledgeSources.id, type: knowledgeSources.type, name: knowledgeSources.name })
+        .from(knowledgeSources)
+        .where(exists(passages))
+        .orderBy(desc(knowledgeSources.updatedAt))
+        .all();
     },
 
     create(input: Pick<ContentSource, "type" | "name" | "url" | "text" | "status">): ContentSource {
@@ -64,6 +78,14 @@ export function createSourceDao(db: Database) {
       return get(id);
     },
 
+    /** Not a change by the merchant, so the time of the last update stays. */
+    setWarnings(id: string, warnings: string[]): void {
+      db.update(knowledgeSources)
+        .set({ warnings: JSON.stringify(warnings) })
+        .where(eq(knowledgeSources.id, id))
+        .run();
+    },
+
     /** Deletes the source and, by the foreign key, its passages. */
     delete(id: string): boolean {
       return db.delete(knowledgeSources).where(eq(knowledgeSources.id, id)).run().changes > 0;
@@ -71,7 +93,7 @@ export function createSourceDao(db: Database) {
   };
 }
 
-export function toContentSource(row: SourceRow, passages: number): ContentSource {
+function toContentSource(row: SourceRow, passages: number): ContentSource {
   const { url, text, error, warnings, ...source } = row;
   return {
     ...source,

@@ -3,6 +3,7 @@ import type { Hono } from "hono";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createPassageDao } from "../src/knowledge/passage-dao.js";
 import { createSourceDao } from "../src/knowledge/source-dao.js";
+import { FakeEmbedder } from "./fake-embedder.js";
 import { adminHeaders, createTestApp } from "./test-app.js";
 
 const PATH = "/api/admin/knowledge-sources";
@@ -45,6 +46,29 @@ describe("Knowledge sources API", () => {
     expect(source).not.toHaveProperty("url");
     expect(source).not.toHaveProperty("error");
     expect(await list(app)).toEqual({ sources: [source], searchByMeaning: false, demoLeftOut: true });
+  });
+
+  it("says that search by meaning is on when the provider has an embedding model", async () => {
+    const { app } = createTestApp({ llm: new FakeEmbedder() });
+
+    expect(await list(app)).toEqual({ sources: [], searchByMeaning: true, demoLeftOut: false });
+  });
+
+  it("adds and edits a source when embedding fails, and says so in a warning", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const llm = new FakeEmbedder();
+    llm.failure = new Error("down");
+    const { app } = createTestApp({ llm });
+    const warnings = [expect.stringMatching(/^Search by meaning is off for this source: /)];
+
+    const added = await send(app, "POST", PATH, PRICES);
+    const { source } = await added.json();
+    expect(added.status).toBe(201);
+    expect(source).toMatchObject({ status: "ready", passageCount: 2, warnings });
+
+    const edited = await send(app, "PUT", `${PATH}/${source.id}`, { name: "New", text: "A sauna costs $20." });
+    expect(edited.status).toBe(200);
+    expect((await edited.json()).source).toMatchObject({ name: "New", status: "ready", warnings });
   });
 
   it("says whether the demo business info is being left out for the sources", async () => {

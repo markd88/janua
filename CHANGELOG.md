@@ -72,11 +72,14 @@ Janua has no compatibility guarantees yet. Check these before upgrading.
 ### Added
 
 - Text sources: the Admin API can add, change and delete pieces of text that the assistant answers from, at `/api/admin/knowledge-sources`. A text holds up to 30,000 characters, and all sources together up to 10,000 passages. Website sources are refused for now.
+- With the `ollama` and `openai` providers, FAQs and passages are now also found by meaning, not only by shared words. OpenAI uses `text-embedding-3-small`. Ollama uses `nomic-embed-text`, which Janua downloads at the next start (about 270 MB). The new setting `JANUA_EMBEDDING_MODEL` changes the model. FAQs and passages are sent to the provider once to be processed, also at the first start after upgrading, and each visitor's message once more than before.
+- A source whose passages could not be processed for the search by meaning is still ready, and says why in `warnings`. `searchByMeaning` in `GET /api/admin/knowledge-sources` says whether the provider has a model for it.
+- An FAQ now matches a message by whole words and their short endings, such as "price" and "prices", and no longer by any part of a word, such as "art" in "party".
 - A message that the search finds an FAQ or passage for is no longer turned away as unrelated to the business. The check also gets the names of the sources, page titles and the passages found.
 - While the business info is still the demo and a source has passages, answers leave out the demo business info and the unchanged demo FAQ. `GET /api/admin/knowledge-sources` says so in `demoLeftOut`.
 - The database has two new tables, `knowledge_sources` and `knowledge_passages`, with a full-text index, and two new columns on `knowledge`, `embedding` and `embedding_model`. They are added at startup.
 - The `sources` of an answer can be of two new types: `text`, with the `name` of the source, and `page`, with the `url` and `title` of a page.
-- The knowledge part of the prompt holds up to 8,000 characters instead of 4,000. First come the FAQs and passages that share a word with the message, common words aside, then the FAQs that do not, most recently changed first, up to 4,000 characters of them.
+- The knowledge part of the prompt holds up to 8,000 characters instead of 4,000. First come the FAQs and passages that match the message, then the FAQs that do not, most recently changed first, up to 4,000 characters of them.
 - Failures of the model (`chat.error`) and the lead webhook (`lead.webhook_failed`) are now written to the server log, with the error's type, status and code. For a model failure, the provider's own message is only in the agent trace (`JANUA_AGENT_TRACE`).
 - An OpenAPI 3.1 contract of the JSON API in `packages/api/openapi.json`, generated from the route schemas with `pnpm gen:openapi`.
 - A startup warning (`admin.default_credentials`, and a plain-text line in the startup banner) while the password in effect is the default one or the configured API key is `admin-key`.

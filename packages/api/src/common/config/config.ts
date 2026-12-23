@@ -102,6 +102,7 @@ const envSchema = z.object({
   OPENAI_BASE_URL: text,
   OPENAI_MODEL: text,
   OPENAI_API_KEY: text,
+  JANUA_EMBEDDING_MODEL: text,
   JANUA_LEAD_WEBHOOK_URL: text.superRefine(checkWebhookUrl),
   JANUA_INTENT_TRIGGER_WORDS: text,
   JANUA_AGENT_TRACE: flag,
@@ -213,6 +214,7 @@ export function loadConfig(env: NodeJS.ProcessEnv, options: { cwd?: string } = {
       openaiBaseUrl: file.llm?.openaiBaseUrl ?? vars.OPENAI_BASE_URL ?? "https://api.openai.com/v1",
       openaiModel: file.llm?.openaiModel ?? vars.OPENAI_MODEL ?? "gpt-4o-mini",
       openaiApiKey: vars.OPENAI_API_KEY,
+      embeddingModel: vars.JANUA_EMBEDDING_MODEL,
     },
     leadCapture: {
       triggerWords:

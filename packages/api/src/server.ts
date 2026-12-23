@@ -92,6 +92,8 @@ serve(
         );
       });
     }
+    // Not waited for: until it is done, what has no vector of the current model is found by words only.
+    void services.retrievalService.reembedOutdated();
     console.log(
       JSON.stringify({
         ts: new Date().toISOString(),
@@ -128,6 +130,7 @@ function createLlmClient(llm: AppConfig["llm"]): LlmClient {
     return new OllamaClient({
       baseUrl: llm.ollamaBaseUrl,
       model: llm.ollamaModel,
+      embeddingModel: llm.embeddingModel,
     });
   }
   if (llm.provider === "openai") {
@@ -136,6 +139,7 @@ function createLlmClient(llm: AppConfig["llm"]): LlmClient {
       apiKey: llm.openaiApiKey ?? "",
       model: llm.openaiModel,
       baseUrl: llm.openaiBaseUrl,
+      embeddingModel: llm.embeddingModel,
     });
   }
   return new FakeLlmClient();

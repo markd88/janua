@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { openDatabase } from "../src/db/database.js";
 import { createBusinessInfoDao } from "../src/knowledge/business-info-dao.js";
 import { createKnowledgeDao } from "../src/knowledge/knowledge-dao.js";
+import { FakeEmbedder } from "./fake-embedder.js";
 import { adminHeaders, createDemoKnowledgeService, createTestApp } from "./test-app.js";
 
 describe("KnowledgeContextBuilder", () => {
@@ -95,6 +96,15 @@ describe("Knowledge API", () => {
 
     const list = await app.request("/api/admin/knowledge", { headers: adminHeaders() });
     expect((await list.json()).items.map((pair: { id: string }) => pair.id)).toEqual(["qa_demo_1"]);
+  });
+
+  it("does not send the vector of an FAQ", async () => {
+    const { app, services } = createTestApp({ llm: new FakeEmbedder() });
+    await services.retrievalService.reembedOutdated();
+
+    const { items } = await (await app.request("/api/admin/knowledge", { headers: adminHeaders() })).json();
+
+    expect(Object.keys(items[0]).sort()).toEqual(["answer", "createdAt", "id", "question", "tags", "updatedAt"]);
   });
 
   it("returns NOT_FOUND when updating a missing FAQ, without creating it", async () => {

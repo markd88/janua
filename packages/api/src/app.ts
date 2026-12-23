@@ -62,14 +62,15 @@ export function createServices({ config, db, llm, notify = deliverLeadWebhook }:
   const knowledgeDao = createKnowledgeDao(db);
   const passageDao = createPassageDao(db);
   const sourceDao = createSourceDao(db);
+  const retrievalService = createRetrievalService({ knowledgeDao, passageDao, sourceDao, llm });
   const knowledgeService = createKnowledgeService({
     businessInfoDao: createBusinessInfoDao(db),
     knowledgeDao,
     sourceDao,
     passageDao,
-    retrievalService: createRetrievalService({ knowledgeDao, passageDao }),
+    retrievalService,
   });
-  const sourceService = createSourceService({ sourceDao, passageDao });
+  const sourceService = createSourceService({ sourceDao, passageDao, retrievalService });
   const siteService = createSiteService({ settingsDao: createSettingsDao(db), knowledgeService, config });
   const conversationService = createConversationService({ conversationDao: createConversationDao(db), siteService });
   const leadService = createLeadService({
@@ -83,6 +84,7 @@ export function createServices({ config, db, llm, notify = deliverLeadWebhook }:
   return {
     adminAuthService,
     knowledgeService,
+    retrievalService,
     sourceService,
     siteService,
     conversationService,

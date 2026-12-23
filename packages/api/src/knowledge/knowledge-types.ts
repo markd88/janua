@@ -49,6 +49,9 @@ export const contentSourceSchema = z
 
 export type ContentSource = z.infer<typeof contentSourceSchema>;
 
+/** What a search result and an answer need of a source. Leaves out its text, which can be long. */
+export type SourceSummary = Pick<ContentSource, "id" | "type" | "name">;
+
 export interface TextSourceInput {
   name: string;
   text: string;

@@ -79,6 +79,8 @@ describe("loadConfig", () => {
     });
     expect(config.leadCapture.triggerWords).toContain("pricing");
     expect(config.sourcePath).toBeUndefined();
+    // Each provider has its own default.
+    expect(config.llm.embeddingModel).toBeUndefined();
   });
 
   test("reads environment variables", () => {
@@ -96,6 +98,7 @@ describe("loadConfig", () => {
         JANUA_ADMIN_API_KEY: "api-secret",
         JANUA_LEAD_WEBHOOK_URL: "https://hooks.example/env",
         JANUA_INTENT_TRIGGER_WORDS: "demo, quote",
+        JANUA_EMBEDDING_MODEL: "all-minilm",
         JANUA_AGENT_TRACE: "1",
         JANUA_ADMIN_DIST_DIR: "/srv/admin",
         JANUA_MIGRATIONS_DIR: "/srv/migrations",
@@ -116,6 +119,7 @@ describe("loadConfig", () => {
       adminLoginRateLimit: { max: 3, trustProxy: true },
       admin: { apiKey: "api-secret" },
       leadCapture: { webhookUrl: "https://hooks.example/env", triggerWords: ["demo", "quote"] },
+      llm: { embeddingModel: "all-minilm" },
       trace: { enabled: true, raw: false },
       staticDirs: { admin: "/srv/admin" },
       migrationsDir: "/srv/migrations",
@@ -142,6 +146,7 @@ describe("loadConfig", () => {
         "JANUA_ADMIN_RATE_LIMIT_MAX",
         "JANUA_ADMIN_LOGIN_RATE_LIMIT_MAX",
         "JANUA_SECURITY_HEADERS_ENABLED",
+        "JANUA_EMBEDDING_MODEL",
       ]),
     );
 

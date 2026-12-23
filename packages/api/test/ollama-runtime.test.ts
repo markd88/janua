@@ -30,6 +30,16 @@ describe("OllamaRuntime", () => {
     );
   });
 
+  it("takes a model without a tag for its latest version, as Ollama does", async () => {
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockImplementation(async () => Response.json({ models: [{ name: "nomic-embed-text:latest" }] }));
+    const runtime = (model: string) => new OllamaRuntime({ baseUrl: "http://ollama.local", model, fetchImpl });
+
+    expect((await runtime("nomic-embed-text").health()).modelInstalled).toBe(true);
+    expect((await runtime("nomic-embed-text:v1").health()).modelInstalled).toBe(false);
+  });
+
   it("reports benchmark throughput and slow warnings", async () => {
     const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(
       new Response(JSON.stringify({ response: "hello world", eval_count: 4, eval_duration: 1_000_000_000 }), {

@@ -339,7 +339,7 @@ describe("Chat API", () => {
 
   it("names a text source among the sources of an answer taken from it", async () => {
     const { app, services } = createTestApp();
-    services.sourceService.add({ type: "text", name: "Price list", text: "A massage costs $80." });
+    await services.sourceService.add({ type: "text", name: "Price list", text: "A massage costs $80." });
 
     const events = await postChatAndCollect(app, {
       conversationId: "conv_text_source",
@@ -476,7 +476,7 @@ describe("The check 'is this about the business?'", () => {
   it("never turns away a message the search found something for", async () => {
     const llm = new QueuedLLMProvider([unrelated, "A massage costs $80."]);
     const { app, services } = createTestApp({ llm });
-    services.sourceService.add({ type: "text", name: "Price list", text: "A massage costs $80." });
+    await services.sourceService.add({ type: "text", name: "Price list", text: "A massage costs $80." });
 
     const events = await postChatAndCollect(app, { ...visitor, message: "How much is a massage?" });
 
@@ -486,7 +486,7 @@ describe("The check 'is this about the business?'", () => {
   it("turns away an unrelated message the search found nothing for", async () => {
     const llm = new QueuedLLMProvider([unrelated, "Paris."]);
     const { app, services } = createTestApp({ llm });
-    services.sourceService.add({ type: "text", name: "Price list", text: "A massage costs $80." });
+    await services.sourceService.add({ type: "text", name: "Price list", text: "A massage costs $80." });
 
     const events = await postChatAndCollect(app, { ...visitor, message: "What is the capital of France?" });
 
@@ -497,7 +497,7 @@ describe("The check 'is this about the business?'", () => {
   it("is given the source names, page titles and the passages found", async () => {
     const llm = new CapturingLLMProvider();
     const { app, db, services } = createTestApp({ llm });
-    services.sourceService.add({ type: "text", name: "Price list", text: "# Massage\nA massage costs $80." });
+    await services.sourceService.add({ type: "text", name: "Price list", text: "# Massage\nA massage costs $80." });
     const website = createSourceDao(db).create({ type: "website", name: "spa.example", status: "ready" });
     createPassageDao(db).replaceForSource(website.id, [
       { pageUrl: "https://spa.example/team", pageTitle: "Our team", heading: "", content: "Ana and Bo." },
@@ -515,7 +515,7 @@ describe("The check 'is this about the business?'", () => {
   it("does not name the demo business anywhere once a source is ready", async () => {
     const llm = new CapturingLLMProvider();
     const { app, services } = createTestApp({ llm });
-    services.sourceService.add({ type: "text", name: "Price list", text: "A massage costs $80." });
+    await services.sourceService.add({ type: "text", name: "Price list", text: "A massage costs $80." });
 
     await postChatAndCollect(app, { ...visitor, message: "What services do you offer?" });
 
@@ -527,7 +527,7 @@ describe("The check 'is this about the business?'", () => {
   it("does not name the demo business in the redirect either", async () => {
     const llm = new QueuedLLMProvider([JSON.stringify({ related: false, confidence: 0.95, reason: "Unrelated." })]);
     const { app, services } = createTestApp({ llm });
-    services.sourceService.add({ type: "text", name: "Price list", text: "A massage costs $80." });
+    await services.sourceService.add({ type: "text", name: "Price list", text: "A massage costs $80." });
 
     const events = await postChatAndCollect(app, { ...visitor, message: "What is the capital of France?" });
 

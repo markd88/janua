@@ -1,39 +1,28 @@
+import { embedInBatches } from "./embedding-util.js";
 import { LlmRequestError, type ChatChunk, type LlmClient, type Message } from "./llm-types.js";
+
+const DEFAULT_EMBEDDING_MODEL = "text-embedding-3-small";
 
 export interface OpenAiClientOptions {
   apiKey: string;
   model: string;
   baseUrl?: string;
+  /** Defaults to text-embedding-3-small. */
+  embeddingModel?: string;
 }
 
 export class OpenAiClient implements LlmClient {
   constructor(private readonly options: OpenAiClientOptions) {}
 
   async *chat(messages: Message[]): AsyncIterable<ChatChunk> {
-    const response = await fetch(
-      `${(this.options.baseUrl ?? "https://api.openai.com/v1").replace(/\/$/, "")}/chat/completions`,
-      {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${this.options.apiKey}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          model: this.options.model,
-          stream: true,
-          messages: messages.map((message) => ({
-            role: message.role,
-            content: message.content,
-          })),
-        }),
-      },
-    );
-
-    if (!response.ok) {
-      const { status } = response;
-      const { suffix, code } = await readErrorResponse(response);
-      throw new LlmRequestError(`OpenAI request failed: ${status}${suffix}`, { status, code });
-    }
+    const response = await this.post("/chat/completions", {
+      model: this.options.model,
+      stream: true,
+      messages: messages.map((message) => ({
+        role: message.role,
+        content: message.content,
+      })),
+    });
     if (!response.body) {
       throw new Error(`OpenAI request failed: ${response.status} missing response body`);
     }
@@ -68,6 +57,33 @@ export class OpenAiClient implements LlmClient {
     }
 
     yield { content: "", done: true };
+  }
+
+  async embed(texts: string[]): Promise<{ model: string; vectors: Float32Array[] }> {
+    const model = this.options.embeddingModel ?? DEFAULT_EMBEDDING_MODEL;
+    const vectors = await embedInBatches(texts, async (input) => {
+      const response = await this.post("/embeddings", { model, input });
+      const { data } = (await response.json()) as { data: Array<{ index: number; embedding: number[] }> };
+      return data.sort((a, b) => a.index - b.index).map((item) => item.embedding);
+    });
+    return { model, vectors };
+  }
+
+  /** Throws LlmRequestError unless the answer is a success. */
+  private async post(path: string, body: unknown): Promise<Response> {
+    const baseUrl = (this.options.baseUrl ?? "https://api.openai.com/v1").replace(/\/$/, "");
+    const response = await fetch(`${baseUrl}${path}`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${this.options.apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(body),
+    });
+    if (response.ok) return response;
+    const { status } = response;
+    const { suffix, code } = await readErrorResponse(response);
+    throw new LlmRequestError(`OpenAI request failed: ${status}${suffix}`, { status, code });
   }
 }
 

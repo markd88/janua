@@ -1,9 +1,26 @@
-import { and, count, eq, isNotNull, lt, max, ne, sql } from "drizzle-orm";
+import { and, count, eq, inArray, isNotNull, lt, max, ne, sql } from "drizzle-orm";
 import type { Database } from "../db/database.js";
 import { knowledgePassages, knowledgeSources } from "../db/schema.js";
-import type { ContentSource, Passage, PassageDraft } from "./knowledge-types.js";
+import type { Passage, PassageDraft, SourceSummary } from "./knowledge-types.js";
 import { questionWords } from "./question-words-util.js";
-import { passageCount, toContentSource } from "./source-dao.js";
+import { blobToVector, needsVector, vectorToBlob } from "./vector-column-util.js";
+
+/** Everything but the vector, which is only for the search. */
+const passageColumns = {
+  id: knowledgePassages.id,
+  sourceId: knowledgePassages.sourceId,
+  pageUrl: knowledgePassages.pageUrl,
+  pageTitle: knowledgePassages.pageTitle,
+  heading: knowledgePassages.heading,
+  content: knowledgePassages.content,
+};
+
+const sourceColumns = { id: knowledgeSources.id, type: knowledgeSources.type, name: knowledgeSources.name };
+
+export interface FoundPassage {
+  passage: Passage;
+  source: SourceSummary;
+}
 
 export type PassageDao = ReturnType<typeof createPassageDao>;
 
@@ -47,14 +64,14 @@ export function createPassageDao(db: Database) {
     },
 
     /** The passages that share a word with the question, best first. */
-    searchByWords(question: string, limit: number): Array<{ passage: Passage; source: ContentSource }> {
+    searchByWords(question: string, limit: number): FoundPassage[] {
       // Quoted, so that no word is read as part of the query language.
       const query = questionWords(question)
         .map((word) => `"${word}"`)
         .join(" OR ");
       if (!query) return [];
       return db
-        .select({ passage: knowledgePassages, source: knowledgeSources, passageCount })
+        .select({ passage: passageColumns, source: sourceColumns })
         .from(knowledgePassages)
         .innerJoin(sql`knowledge_passages_fts`, sql`knowledge_passages_fts.rowid = ${knowledgePassages}.rowid`)
         .innerJoin(knowledgeSources, eq(knowledgeSources.id, knowledgePassages.sourceId))
@@ -62,15 +79,73 @@ export function createPassageDao(db: Database) {
         .orderBy(sql`bm25(knowledge_passages_fts)`)
         .limit(limit)
         .all()
-        .map((found) => ({
-          passage: toPassage(found.passage),
-          source: toContentSource(found.source, found.passageCount),
-        }));
+        .map(({ passage, source }) => ({ passage: toPassage(passage), source }));
+    },
+
+    /** The passages with these IDs that still exist, in any order. */
+    listByIds(ids: string[]): FoundPassage[] {
+      return db
+        .select({ passage: passageColumns, source: sourceColumns })
+        .from(knowledgePassages)
+        .innerJoin(knowledgeSources, eq(knowledgeSources.id, knowledgePassages.sourceId))
+        .where(inArray(knowledgePassages.id, ids))
+        .all()
+        .map(({ passage, source }) => ({ passage: toPassage(passage), source }));
+    },
+
+    /** The sources with a passage that `listToEmbed` returns. */
+    listSourcesToEmbed(model?: string): string[] {
+      return db
+        .selectDistinct({ sourceId: knowledgePassages.sourceId })
+        .from(knowledgePassages)
+        .where(needsVector(knowledgePassages.embeddingModel, model))
+        .all()
+        .map((row) => row.sourceId);
+    },
+
+    /** The passages of the source without a vector and, with `model`, also those with a vector of another model. */
+    listToEmbed(sourceId: string, model?: string): Passage[] {
+      return db
+        .select(passageColumns)
+        .from(knowledgePassages)
+        .where(and(eq(knowledgePassages.sourceId, sourceId), needsVector(knowledgePassages.embeddingModel, model)))
+        .all()
+        .map(toPassage);
+    },
+
+    /** Stores the vectors of the passages that still exist, in one transaction. */
+    setVectors(model: string, entries: Array<{ id: string; vector: Float32Array }>): void {
+      db.transaction((tx) => {
+        for (const { id, vector } of entries) {
+          tx.update(knowledgePassages)
+            .set({ embedding: vectorToBlob(vector), embeddingModel: model })
+            .where(eq(knowledgePassages.id, id))
+            .run();
+        }
+      });
+    },
+
+    hasVectors(): boolean {
+      const found = db
+        .select({ id: knowledgePassages.id })
+        .from(knowledgePassages)
+        .where(isNotNull(knowledgePassages.embeddingModel))
+        .limit(1)
+        .get();
+      return found !== undefined;
+    },
+
+    listVectors(model: string): Array<{ id: string; vector: Float32Array }> {
+      return db
+        .select({ id: knowledgePassages.id, embedding: knowledgePassages.embedding })
+        .from(knowledgePassages)
+        .where(eq(knowledgePassages.embeddingModel, model))
+        .all()
+        .flatMap(({ id, embedding }) => (embedding ? [{ id, vector: blobToVector(embedding) }] : []));
     },
   };
 }
 
-function toPassage(row: typeof knowledgePassages.$inferSelect): Passage {
-  const { id, sourceId, pageUrl, pageTitle, heading, content } = row;
-  return { id, sourceId, pageUrl: pageUrl ?? undefined, pageTitle, heading, content };
+function toPassage(row: Omit<Passage, "pageUrl"> & { pageUrl: string | null }): Passage {
+  return { ...row, pageUrl: row.pageUrl ?? undefined };
 }

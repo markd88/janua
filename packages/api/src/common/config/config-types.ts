@@ -35,6 +35,8 @@ export interface AppConfig {
     openaiBaseUrl: string;
     openaiModel: string;
     openaiApiKey?: string;
+    /** Undefined for the default of the provider's client. */
+    embeddingModel?: string;
   };
   leadCapture: { triggerWords: string[]; webhookUrl: string };
   prompts: PromptTemplates;

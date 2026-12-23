@@ -1,4 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { FakeLlmClient } from "../src/clients/llm/fake-client.js";
+import { LlmRequestError, ModelUnavailableError, type LlmClient } from "../src/clients/llm/llm-types.js";
 import { openDatabase } from "../src/db/database.js";
 import { createBusinessInfoDao } from "../src/knowledge/business-info-dao.js";
 import { createKnowledgeDao } from "../src/knowledge/knowledge-dao.js";
@@ -8,19 +10,27 @@ import { createPassageDao } from "../src/knowledge/passage-dao.js";
 import { createRetrievalService } from "../src/knowledge/retrieval-service.js";
 import { createSourceDao } from "../src/knowledge/source-dao.js";
 import { createSourceService } from "../src/knowledge/source-service.js";
+import { FakeEmbedder } from "./fake-embedder.js";
+import { BUSINESS_TEXTS, RETRIEVAL_QUESTIONS } from "./retrieval-questions.js";
 
-/** The knowledge services on an empty database. */
-function setUp() {
-  const db = openDatabase(":memory:");
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+/** The knowledge services on an empty database, or on the given one. */
+function setUp(llm: LlmClient = new FakeLlmClient(), db = openDatabase(":memory:")) {
   const knowledgeDao = createKnowledgeDao(db);
   const sourceDao = createSourceDao(db);
   const passageDao = createPassageDao(db);
-  const retrievalService = createRetrievalService({ knowledgeDao, passageDao });
+  const retrievalService = createRetrievalService({ knowledgeDao, passageDao, sourceDao, llm });
   return {
+    db,
+    knowledgeDao,
     sourceDao,
     passageDao,
     retrievalService,
-    sourceService: createSourceService({ sourceDao, passageDao }),
+    sourceService: createSourceService({ sourceDao, passageDao, retrievalService }),
     knowledgeService: createKnowledgeService({
       businessInfoDao: createBusinessInfoDao(db),
       knowledgeDao,
@@ -32,9 +42,9 @@ function setUp() {
 }
 
 /** A text source about prices and two FAQs. */
-function setUpSpa() {
+async function setUpSpa() {
   const spa = setUp();
-  spa.sourceService.add({
+  await spa.sourceService.add({
     type: "text",
     name: "Price list",
     text: "# Massage\nA massage costs $80.\n\n# Facial\nA facial costs $60.",
@@ -58,7 +68,7 @@ function faqQuestions(context: { sources: Array<{ type: string; question?: strin
 
 describe("search", () => {
   it("finds the passage that shares a word with the question", async () => {
-    const { retrievalService } = setUpSpa();
+    const { retrievalService } = await setUpSpa();
 
     const { items, matched } = await retrievalService.search("how much is a massage");
 
@@ -70,15 +80,39 @@ describe("search", () => {
 
   it("finds a passage that has the word in another form", async () => {
     const { retrievalService, sourceService } = setUp();
-    sourceService.add({ type: "text", name: "Notes", text: "Our prices are on the wall." });
+    await sourceService.add({ type: "text", name: "Notes", text: "Our prices are on the wall." });
 
     const { items } = await retrievalService.search("price");
 
     expect(items).toMatchObject([{ kind: "passage", passage: { content: "Our prices are on the wall." } }]);
   });
 
+  it.each([
+    ["price", "Our prices are low."],
+    ["prices", "One price for all."],
+    ["book", "Booking is easy."],
+    ["BOOKING", "You can book online."],
+  ])("matches %j with an FAQ that says %j", async (question, answer) => {
+    const { retrievalService, knowledgeService } = setUp();
+    knowledgeService.createQaPair({ question: "?", answer, tags: [] });
+
+    expect((await retrievalService.search(question)).matched).toBe(true);
+  });
+
+  it.each([
+    ["war", "We use warm software."],
+    ["art", "We start with a party."],
+    ["ware", "Software only."],
+    ["book", "Bookkeeping for shops."],
+  ])("does not match %j with an FAQ that says %j", async (question, answer) => {
+    const { retrievalService, knowledgeService } = setUp();
+    knowledgeService.createQaPair({ question: "?", answer, tags: [] });
+
+    expect((await retrievalService.search(question)).matched).toBe(false);
+  });
+
   it.each(["hello there", "what is the capital of France", "??"])("finds nothing for %j", async (question) => {
-    const { retrievalService } = setUpSpa();
+    const { retrievalService } = await setUpSpa();
 
     expect(await retrievalService.search(question)).toEqual({ items: [], matched: false });
   });
@@ -87,7 +121,7 @@ describe("search", () => {
     "takes %j for a greeting or filler, which finds nothing",
     async (question) => {
       const { retrievalService, sourceService } = setUp();
-      sourceService.add({
+      await sourceService.add({
         type: "text",
         name: "Notes",
         text: "We are open every morning and evening. Good to know: tell us what you want or need, please.",
@@ -98,7 +132,7 @@ describe("search", () => {
   );
 
   it("reads quotes and search operators in a question as words", async () => {
-    const { retrievalService } = setUpSpa();
+    const { retrievalService } = await setUpSpa();
 
     const { items } = await retrievalService.search('massage" OR NEAR( * heading:');
 
@@ -106,7 +140,7 @@ describe("search", () => {
   });
 
   it("puts an FAQ before a passage that matches equally well", async () => {
-    const { retrievalService, knowledgeService } = setUpSpa();
+    const { retrievalService, knowledgeService } = await setUpSpa();
     knowledgeService.createQaPair({ question: "Is a massage relaxing?", answer: "Very.", tags: [] });
 
     const { items } = await retrievalService.search("massage");
@@ -127,7 +161,7 @@ describe("search", () => {
       ...[1, 2, 3, 4].map((index) => draft("a", index)),
       ...[1, 2].map((index) => draft("b", index)),
     ]);
-    sourceService.add({ type: "text", name: "Notes", text: "# 1\nSauna\n# 2\nSauna\n# 3\nSauna\n# 4\nSauna" });
+    await sourceService.add({ type: "text", name: "Notes", text: "# 1\nSauna\n# 2\nSauna\n# 3\nSauna\n# 4\nSauna" });
 
     const { items } = await retrievalService.search("sauna");
 
@@ -138,7 +172,7 @@ describe("search", () => {
 
 describe("buildContext", () => {
   it("puts the found passages after the FAQs, headed by their page title, and lists their sources", async () => {
-    const { knowledgeService } = setUpSpa();
+    const { knowledgeService } = await setUpSpa();
     knowledgeService.createQaPair({ question: "Is a massage relaxing?", answer: "Very.", tags: [] });
 
     const { context, matched } = await knowledgeService.buildContext("massage and facial");
@@ -228,7 +262,7 @@ describe("buildContext", () => {
 
   it("puts the FAQs that did not match after the matching FAQs and passages", async () => {
     const { knowledgeService, sourceService } = setUp();
-    sourceService.add({ type: "text", name: "Notes", text: "The sauna is hot." });
+    await sourceService.add({ type: "text", name: "Notes", text: "The sauna is hot." });
     await addFaqs(knowledgeService, [
       ["Do you have parking?", "Yes."],
       ["Is there a sauna?", "Yes."],
@@ -246,7 +280,7 @@ describe("buildContext", () => {
 
   it("holds the most recently changed FAQs, and no passage, when nothing matches", async () => {
     const { knowledgeService, sourceService } = setUp();
-    sourceService.add({ type: "text", name: "Price list", text: "A massage costs $80." });
+    await sourceService.add({ type: "text", name: "Price list", text: "A massage costs $80." });
     knowledgeService.setBusinessInfo({ ...DEMO_BUSINESS_INFO, businessName: "Northern Harbor" });
     await addFaqs(knowledgeService, [
       ["Do you have parking?", "Yes."],
@@ -271,7 +305,7 @@ describe("buildContext", () => {
     knowledgeService.setBusinessInfo({ ...DEMO_BUSINESS_INFO, services: "s".repeat(4_000) });
     knowledgeService.createQaPair({ question: "sauna", answer: "x".repeat(3_000), tags: [] });
     const paragraphs = Array.from({ length: 3 }, (_, index) => `sauna ${index} ${"y".repeat(1_100)}`);
-    sourceService.add({ type: "text", name: "Long", text: paragraphs.join("\n\n") });
+    await sourceService.add({ type: "text", name: "Long", text: paragraphs.join("\n\n") });
 
     const { context } = await knowledgeService.buildContext("sauna");
 
@@ -368,7 +402,7 @@ describe("buildContext with the demo business", () => {
   ])("leaves the demo out once a source has passages, when %s", async (_, saved) => {
     const demo = setUpDemo();
     if (saved) demo.knowledgeService.setBusinessInfo(DEMO_BUSINESS_INFO);
-    addNotes(demo);
+    await addNotes(demo);
 
     const result = await demo.knowledgeService.buildContext("What services do you offer?");
 
@@ -413,7 +447,7 @@ describe("buildContext with the demo business", () => {
 
   it("keeps the FAQs the merchant wrote or changed", async () => {
     const demo = setUpDemo();
-    addNotes(demo);
+    await addNotes(demo);
     demo.knowledgeService.createQaPair({ question: "Do you have parking?", answer: "Yes.", tags: [] });
     demo.knowledgeService.updateQaPair(DEMO_QA_PAIR.id, { ...DEMO_QA_PAIR, answer: "Only massages." });
 
@@ -426,7 +460,7 @@ describe("buildContext with the demo business", () => {
 
   it("has the business info in the prompt once the merchant saves their own", async () => {
     const demo = setUpDemo();
-    addNotes(demo);
+    await addNotes(demo);
     demo.knowledgeService.setBusinessInfo({ ...DEMO_BUSINESS_INFO, businessName: "Northern Harbor" });
 
     const result = await demo.knowledgeService.buildContext("sauna");
@@ -440,7 +474,7 @@ describe("buildContext with the demo business", () => {
 describe("buildContext for the intent check", () => {
   it("names the sources and at most 30 different page titles of websites", async () => {
     const spa = setUp();
-    spa.sourceService.add({ type: "text", name: "Notes", text: "A sauna costs $20." });
+    await spa.sourceService.add({ type: "text", name: "Notes", text: "A sauna costs $20." });
     const titles = Array.from({ length: 31 }, (_, index) => `Title ${index}`);
     addWebsite(spa, ["Title 0", ...titles]);
 
@@ -453,7 +487,7 @@ describe("buildContext for the intent check", () => {
   it("gives the best three passages found, each cut to 200 characters", async () => {
     const { knowledgeService, sourceService } = setUp();
     const paragraph = (index: number) => `# Sauna ${index}\nSauna ${index} ${"y".repeat(300)}`;
-    sourceService.add({ type: "text", name: "Notes", text: [1, 2, 3, 4].map(paragraph).join("\n\n") });
+    await sourceService.add({ type: "text", name: "Notes", text: [1, 2, 3, 4].map(paragraph).join("\n\n") });
 
     const { foundPassages } = await knowledgeService.buildContext("sauna");
 
@@ -462,5 +496,355 @@ describe("buildContext for the intent check", () => {
       expect(heading).toMatch(/^Sauna \d$/);
       expect(excerpt).toHaveLength(200);
     }
+  });
+
+  it("sends names, titles, headings and excerpts on one line each, and cuts names and titles to 80 characters", async () => {
+    const spa = setUp();
+    const long = `Sauna\n\n- rules ${"x".repeat(100)}`;
+    const cut = `Sauna - rules ${"x".repeat(66)}`;
+    const { id } = spa.sourceDao.create({ type: "website", name: long, status: "ready" });
+    spa.passageDao.replaceForSource(id, [
+      {
+        pageUrl: "https://spa.example/",
+        pageTitle: long,
+        heading: "Hot\r\n room",
+        content: "The sauna\n\n\tis   hot.",
+      },
+    ]);
+
+    const { sourceNames, pageTitles, foundPassages } = await spa.knowledgeService.buildContext("sauna");
+
+    expect(sourceNames).toEqual([cut]);
+    expect(pageTitles).toEqual([cut]);
+    expect(foundPassages).toEqual([{ heading: "Hot room", excerpt: "The sauna is hot." }]);
+  });
+
+  it("names at most 30 sources", async () => {
+    const spa = setUp();
+    for (let index = 0; index < 31; index += 1) {
+      await spa.sourceService.add({ type: "text", name: `Text ${index}`, text: `Item ${index}` });
+    }
+
+    expect((await spa.knowledgeService.buildContext("hello")).sourceNames).toHaveLength(30);
+  });
+
+  // It runs on every message, and the texts of all sources together can be large.
+  it("does not read the whole text of the sources", async () => {
+    const { db, knowledgeService } = await setUpSpa();
+    const prepare = vi.spyOn(db.$client, "prepare");
+
+    await knowledgeService.buildContext("massage");
+
+    const statements = prepare.mock.calls.map(([statement]) => statement);
+    expect(statements.some((statement) => statement.includes('"knowledge_sources"'))).toBe(true);
+    expect(statements.filter((statement) => /"knowledge_sources"\."text"|select "id".*"text"/.test(statement))).toEqual(
+      [],
+    );
+  });
+});
+
+describe("search by meaning", () => {
+  const PRICING = { type: "text", name: "Pricing", text: "Swedish massage 80 dollars." } as const;
+
+  /** Names of the texts and questions of the FAQs that were found, in their order. */
+  async function find({ retrievalService }: ReturnType<typeof setUp>, question: string) {
+    const { items } = await retrievalService.search(question);
+    return items.map((item) => (item.kind === "faq" ? item.pair.question : item.source.name));
+  }
+
+  function silenceLog() {
+    return vi.spyOn(console, "error").mockImplementation(() => undefined);
+  }
+
+  it("finds a passage that shares no word with the question", async () => {
+    const spa = setUp(new FakeEmbedder());
+    await spa.sourceService.add(PRICING);
+
+    expect(await spa.retrievalService.search("how much")).toMatchObject({
+      matched: true,
+      items: [{ kind: "passage", passage: { content: PRICING.text }, source: { type: "text", name: "Pricing" } }],
+    });
+  });
+
+  it.each(["hello", "what is the capital of France"])("finds nothing for %j", async (question) => {
+    const spa = setUp(new FakeEmbedder());
+    await spa.sourceService.add(PRICING);
+    spa.knowledgeService.createQaPair({ question: "Are pets welcome?", answer: "Only guide dogs.", tags: [] });
+    await vi.waitFor(() => expect(spa.knowledgeDao.listVectors("fake-embedding-1")).toHaveLength(1));
+
+    const { matched, context } = await spa.knowledgeService.buildContext(question);
+
+    expect(matched).toBe(false);
+    expect(context.promptPart).not.toContain("Page: ");
+    expect(context.sources.some((source) => source.type === "text")).toBe(false);
+  });
+
+  it.each(RETRIEVAL_QUESTIONS)("finds $finds for $question", async ({ question, finds }) => {
+    const spa = setUp(new FakeEmbedder());
+    for (const [name, text] of Object.entries(BUSINESS_TEXTS))
+      await spa.sourceService.add({ type: "text", name, text });
+
+    expect((await find(spa, question)).sort()).toEqual([...finds].sort());
+  });
+
+  it("puts what both searches find before what one finds", async () => {
+    const spa = setUp(new FakeEmbedder());
+    await spa.sourceService.add({ type: "text", name: "By meaning", text: "Pricing." });
+    await spa.sourceService.add({
+      type: "text",
+      name: "By both",
+      text: "What a facial costs depends on oils and time.",
+    });
+
+    expect(await find(spa, "facial fees")).toEqual(["By both", "By meaning"]);
+  });
+
+  it("goes on with words only when the question takes over 3 seconds to embed", async () => {
+    silenceLog();
+    const llm = new FakeEmbedder();
+    const spa = setUp(llm);
+    await spa.sourceService.add(PRICING);
+    llm.delayMs = 5_000;
+    vi.useFakeTimers();
+    let done = false;
+
+    const building = spa.knowledgeService.buildContext("How much is a massage?").finally(() => (done = true));
+    await vi.advanceTimersByTimeAsync(2_999);
+    expect(done).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(done).toBe(true);
+    expect((await building).context.promptPart).toContain(PRICING.text);
+    await vi.advanceTimersByTimeAsync(5_000);
+  });
+
+  it("goes on with words only when the question cannot be embedded, and logs no text", async () => {
+    const log = silenceLog();
+    const llm = new FakeEmbedder();
+    const spa = setUp(llm);
+    await spa.sourceService.add(PRICING);
+    llm.failure = new LlmRequestError("OpenAI request failed: 429 - massage", { status: 429 });
+
+    expect(await find(spa, "massage")).toEqual(["Pricing"]);
+    expect(await find(spa, "how much")).toEqual([]);
+    expect(log.mock.calls.join()).toContain('"status":429');
+    expect(log.mock.calls.join()).not.toContain("massage");
+  });
+
+  it("does not embed a question while there is no vector to compare it with", async () => {
+    const llm = new FakeEmbedder();
+    const spa = setUp(llm);
+    spa.knowledgeDao.create({ question: "Parking?", answer: "Yes.", tags: [] });
+
+    await spa.retrievalService.search("how much");
+
+    expect(llm.embedded).toEqual([]);
+  });
+
+  it("finds an FAQ by its meaning once it is created, and by its new meaning once it is changed", async () => {
+    const spa = setUp(new FakeEmbedder());
+    const { id } = spa.knowledgeService.createQaPair({ question: "Pets?", answer: "Welcome.", tags: [] });
+    await vi.waitFor(async () => expect(await find(spa, "my puppy")).toEqual(["Pets?"]));
+
+    spa.knowledgeService.updateQaPair(id, { question: "Parking?", answer: "Behind.", tags: [] });
+
+    await vi.waitFor(async () => expect(await find(spa, "garage")).toEqual(["Parking?"]));
+    expect(await find(spa, "my puppy")).toEqual([]);
+  });
+
+  it("does not give a changed FAQ the vector of its old text", async () => {
+    vi.useFakeTimers();
+    const llm = new FakeEmbedder();
+    llm.delayMs = 100;
+    const spa = setUp(llm);
+    const { id } = spa.knowledgeService.createQaPair({ question: "Pets?", answer: "Welcome.", tags: [] });
+    await vi.advanceTimersByTimeAsync(50);
+    spa.knowledgeService.updateQaPair(id, { question: "Parking?", answer: "Behind.", tags: [] });
+
+    await vi.advanceTimersByTimeAsync(60);
+    expect(spa.knowledgeDao.hasVectors()).toBe(false);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(spa.knowledgeDao.hasVectors()).toBe(true);
+  });
+
+  it("answers a merchant with only FAQs from one that matches by meaning, and keeps the others after it", async () => {
+    const spa = setUp(new FakeEmbedder());
+    spa.knowledgeService.createQaPair({ question: "Pets?", answer: "Welcome.", tags: [] });
+    await addFaqs(spa.knowledgeService, [["Do you have parking?", "Yes."]]);
+    await vi.waitFor(() => expect(spa.knowledgeDao.listVectors("fake-embedding-1")).toHaveLength(2));
+
+    const { context, matched } = await spa.knowledgeService.buildContext("my puppy");
+
+    expect(matched).toBe(true);
+    expect(faqQuestions(context)).toEqual(["Pets?", "Do you have parking?"]);
+  });
+
+  it("does not count the demo FAQ as a match while it is left out", async () => {
+    const spa = setUp(new FakeEmbedder());
+    spa.knowledgeService.ensureDemoContent();
+    await spa.sourceService.add(PRICING);
+    await spa.retrievalService.reembedOutdated();
+    expect(await find(spa, "facials cards")).toEqual([DEMO_QA_PAIR.question]);
+
+    const { matched, demoLeftOut } = await spa.knowledgeService.buildContext("facials cards");
+
+    expect({ matched, demoLeftOut }).toEqual({ matched: false, demoLeftOut: true });
+  });
+
+  it("no longer finds the passages of a source that was changed or deleted", async () => {
+    const spa = setUp(new FakeEmbedder());
+    const source = await spa.sourceService.add(PRICING);
+    expect(await find(spa, "how much")).toEqual(["Pricing"]);
+
+    await spa.sourceService.updateText(source.id, { name: "Arrival", text: "The garage is behind." });
+    expect(await find(spa, "how much")).toEqual([]);
+    expect(await find(spa, "my car")).toEqual(["Arrival"]);
+
+    spa.sourceService.delete(source.id);
+    expect(await find(spa, "my car")).toEqual([]);
+  });
+
+  it("finds a source that was added while the question was being embedded", async () => {
+    vi.useFakeTimers();
+    const llm = new FakeEmbedder();
+    const spa = setUp(llm);
+    await spa.sourceService.add({ type: "text", name: "Arrival", text: "The garage is behind." });
+    await find(spa, "how much");
+    llm.delayMs = 1_000;
+    const finding = find(spa, "how much");
+    llm.delayMs = 0;
+
+    await spa.sourceService.add(PRICING);
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(await finding).toEqual(["Pricing"]);
+  });
+});
+
+describe("embedding the sources", () => {
+  const PRICING = { type: "text", name: "Pricing", text: "Swedish massage 80 dollars." } as const;
+  const OFF = "Search by meaning is off for this source: ";
+  const networkError = Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNREFUSED" } });
+
+  function warningsOf(spa: ReturnType<typeof setUp>) {
+    return spa.sourceDao.list().map(({ status, warnings }) => ({ status, warnings }));
+  }
+
+  it.each([
+    [
+      new LlmRequestError("OpenAI request failed: 401 - bad key sk-1", { status: 401, code: "invalid_api_key" }),
+      "the model provider answered with HTTP 401 (invalid_api_key)",
+    ],
+    [networkError, "the model provider could not be reached (ECONNREFUSED)"],
+    [new ModelUnavailableError("Ollama pull failed: 500"), "Ollama pull failed: 500"],
+    [new Error("secret"), "the embedding request failed (Error)"],
+  ])("adds the source ready, with a warning, when embedding fails with %s", async (failure, reason) => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const llm = new FakeEmbedder();
+    llm.failure = failure;
+    const spa = setUp(llm);
+
+    const source = await spa.sourceService.add(PRICING);
+
+    expect(source).toMatchObject({ status: "ready", passageCount: 1, warnings: [`${OFF}${reason}`] });
+    expect((await spa.retrievalService.search("massage")).matched).toBe(true);
+  });
+
+  it("takes the warning back once the source is embedded, and keeps other warnings and the time of the change", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const llm = new FakeEmbedder();
+    llm.failure = networkError;
+    const spa = setUp(llm);
+    const { id, updatedAt, warnings } = await spa.sourceService.add(PRICING);
+    spa.sourceDao.setWarnings(id, ["The page limit was reached", ...warnings]);
+    llm.failure = undefined;
+
+    await spa.retrievalService.reembedOutdated();
+
+    expect(spa.sourceDao.get(id)).toMatchObject({ updatedAt, warnings: ["The page limit was reached"] });
+    expect((await spa.retrievalService.search("how much")).matched).toBe(true);
+  });
+
+  it("does not keep the merchant waiting for a slow model: the source is ready, and is embedded later", async () => {
+    vi.useFakeTimers();
+    const llm = new FakeEmbedder();
+    llm.delayMs = 60_000;
+    const spa = setUp(llm);
+
+    const adding = spa.sourceService.add(PRICING);
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(await adding).toMatchObject({ status: "ready", warnings: [] });
+    expect(spa.passageDao.hasVectors()).toBe(false);
+    await vi.advanceTimersByTimeAsync(50_000);
+    expect(spa.passageDao.hasVectors()).toBe(true);
+  });
+
+  it("judges a source by its latest text when an earlier one is still being embedded", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.useFakeTimers();
+    const llm = new FakeEmbedder();
+    llm.delayMs = 1_000;
+    llm.failure = networkError;
+    const spa = setUp(llm);
+    const adding = spa.sourceService.add(PRICING);
+    await vi.advanceTimersByTimeAsync(1);
+    llm.failure = undefined;
+    const [{ id }] = spa.sourceDao.list();
+
+    const editing = spa.sourceService.updateText(id, { name: "Prices", text: "Facial 60 dollars." });
+    await vi.advanceTimersByTimeAsync(3_000);
+    await Promise.all([adding, editing]);
+
+    expect(warningsOf(spa)).toEqual([{ status: "ready", warnings: [] }]);
+    expect(spa.passageDao.listVectors("fake-embedding-1")).toHaveLength(1);
+  });
+
+  it("ignores the vectors of another model until they are made again, and then makes only those", async () => {
+    const before = setUp(new FakeEmbedder());
+    await before.sourceService.add(PRICING);
+    before.knowledgeDao.create({ question: "Pets?", answer: "Welcome.", tags: [] });
+    await before.retrievalService.reembedOutdated();
+    const llm = new FakeEmbedder();
+    llm.model = "fake-embedding-2";
+    const spa = setUp(llm, before.db);
+
+    expect((await spa.retrievalService.search("how much")).matched).toBe(false);
+    expect((await spa.retrievalService.search("massage")).matched).toBe(true);
+    expect(spa.passageDao.listVectors("fake-embedding-1")).toHaveLength(1);
+
+    await spa.retrievalService.reembedOutdated();
+
+    expect((await spa.retrievalService.search("how much")).matched).toBe(true);
+    expect((await spa.retrievalService.search("my puppy")).matched).toBe(true);
+    expect(spa.passageDao.listVectors("fake-embedding-1")).toEqual([]);
+
+    const embeddedBefore = llm.embedded.length;
+    await spa.retrievalService.reembedOutdated();
+    expect(llm.embedded.slice(embeddedBefore).join()).not.toMatch(/massage|Pets/);
+  });
+
+  it("says that search by meaning is off for the sources without vectors when the model fails at startup", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const inDemoMode = setUp();
+    await inDemoMode.sourceService.add(PRICING);
+    const llm = new FakeEmbedder();
+    llm.failure = networkError;
+    const spa = setUp(llm, inDemoMode.db);
+
+    await spa.retrievalService.reembedOutdated();
+
+    expect(warningsOf(spa)).toEqual([
+      { status: "ready", warnings: [`${OFF}the model provider could not be reached (ECONNREFUSED)`] },
+    ]);
+  });
+
+  it("leaves everything as it is when the provider has no embedding model", async () => {
+    const spa = await setUpSpa();
+
+    await spa.retrievalService.reembedOutdated();
+
+    expect(warningsOf(spa)).toEqual([{ status: "ready", warnings: [] }]);
+    expect(spa.passageDao.hasVectors()).toBe(false);
   });
 });

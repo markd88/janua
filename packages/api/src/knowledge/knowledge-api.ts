@@ -214,10 +214,12 @@ export function createKnowledgeApi({
     c.json({ ...sourceService.list(), demoLeftOut: knowledgeService.demoLeftOut() }, 200),
   );
 
-  api.openapi(createContentSourceRoute, (c) => c.json({ source: sourceService.add(c.req.valid("json")) }, 201));
+  api.openapi(createContentSourceRoute, async (c) =>
+    c.json({ source: await sourceService.add(c.req.valid("json")) }, 201),
+  );
 
-  api.openapi(updateContentSourceRoute, (c) =>
-    c.json({ source: sourceService.updateText(c.req.valid("param").id, c.req.valid("json")) }, 200),
+  api.openapi(updateContentSourceRoute, async (c) =>
+    c.json({ source: await sourceService.updateText(c.req.valid("param").id, c.req.valid("json")) }, 200),
   );
 
   api.openapi(deleteContentSourceRoute, (c) => {

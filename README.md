@@ -182,6 +182,8 @@ JANUA_LLM_PROVIDER=openai OPENAI_API_KEY=sk-... OPENAI_MODEL=gpt-4o-mini docker 
 
 Without a provider setting, Janua uses `fake`, which returns a canned reply and is only meant for development.
 
+Janua finds FAQs and passages of your sources by the words of a question and, with Ollama or OpenAI, also by its meaning, so that "how much" finds a page about pricing. This takes a second, small model: `nomic-embed-text` for Ollama, which Janua downloads by itself (about 270 MB), and `text-embedding-3-small` for OpenAI. Set `JANUA_EMBEDDING_MODEL` to use another model of the same provider. After a change of model or provider, Janua processes the FAQs and passages again at startup, and finds them by words only until that is done. If the model does not work, answers go on with the search by words.
+
 Docker Compose reads environment variables from your shell and from `.env`. [`.env.example`](./.env.example) lists the common ones, including `JANUA_ADMIN_API_KEY` for the optional Admin API key and `JANUA_LEAD_WEBHOOK_URL` for lead notifications. Keep `OPENAI_API_KEY` there: it is not read from `config/agent-config.json`.
 
 Copy the example config only when you need server-side customization for prompts, trigger words, provider settings, Admin password, or lead webhooks:

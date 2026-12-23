@@ -1,3 +1,5 @@
+import { ModelUnavailableError } from "./llm-types.js";
+
 export interface OllamaRuntimeOptions {
   baseUrl: string;
   model: string;
@@ -33,7 +35,7 @@ export class OllamaRuntime {
         return { ok: false, modelInstalled: false, message: `Ollama tags failed: ${response.status}` };
       }
       const body = (await response.json()) as { models?: Array<{ name?: string }> };
-      const modelInstalled = (body.models ?? []).some((item) => item.name === this.options.model);
+      const modelInstalled = (body.models ?? []).some(({ name }) => this.isModel(name));
       return {
         ok: true,
         modelInstalled,
@@ -57,6 +59,13 @@ export class OllamaRuntime {
       return { ok: false, modelInstalled: false, message: `Ollama pull failed: ${response.status}` };
     }
     return this.health();
+  }
+
+  /** Pulls the model if it is missing. Throws if it is still not there afterwards. */
+  async requireModel(): Promise<void> {
+    const { modelInstalled, message } = await this.ensureModel();
+    if (!modelInstalled)
+      throw new ModelUnavailableError(`${this.options.model} is not available in Ollama: ${message}`);
   }
 
   async prewarm(): Promise<OllamaHealth> {
@@ -107,6 +116,11 @@ export class OllamaRuntime {
           ? "This model may feel slow on your hardware. Consider OpenAI or a smaller Ollama model."
           : undefined,
     };
+  }
+
+  /** Ollama lists a model that was pulled without a tag as its latest version. */
+  private isModel(name: string | undefined): boolean {
+    return name === this.options.model || name === `${this.options.model}:latest`;
   }
 
   private get baseUrl(): string {

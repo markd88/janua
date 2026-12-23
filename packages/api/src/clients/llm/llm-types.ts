@@ -19,6 +19,16 @@ export interface ChatChunk {
 
 export interface LlmClient {
   chat(messages: Message[], options?: ChatOptions): AsyncIterable<ChatChunk>;
+  /** Absent when the provider has no embedding model. Vectors are normalised to length 1, in the order of the texts. */
+  embed?(texts: string[]): Promise<{ model: string; vectors: Float32Array[] }>;
+}
+
+/** The provider does not have the model, and could not get it. The message is safe to show in the Admin. */
+export class ModelUnavailableError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ModelUnavailableError";
+  }
 }
 
 /** The model provider refused a request. The message may hold the provider's own text; status and code never do. */

@@ -63,12 +63,13 @@ export function createDemoKnowledgeService(): KnowledgeService {
   const db = openDatabase(":memory:");
   const knowledgeDao = createKnowledgeDao(db);
   const passageDao = createPassageDao(db);
+  const sourceDao = createSourceDao(db);
   const knowledgeService = createKnowledgeService({
     businessInfoDao: createBusinessInfoDao(db),
     knowledgeDao,
-    sourceDao: createSourceDao(db),
+    sourceDao,
     passageDao,
-    retrievalService: createRetrievalService({ knowledgeDao, passageDao }),
+    retrievalService: createRetrievalService({ knowledgeDao, passageDao, sourceDao, llm: new FakeLlmClient() }),
   });
   knowledgeService.ensureDemoContent();
   return knowledgeService;

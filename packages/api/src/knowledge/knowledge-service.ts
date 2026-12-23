@@ -6,12 +6,12 @@ import {
   DEMO_BUSINESS_INFO,
   DEMO_QA_PAIR,
   type BusinessInfo,
-  type ContentSource,
   type KnowledgeContext,
   type KnowledgeSource,
   type Passage,
   type QaPair,
   type QaPairInput,
+  type SourceSummary,
 } from "./knowledge-types.js";
 import type { PassageDao } from "./passage-dao.js";
 import type { RetrievalService, RetrievedItem } from "./retrieval-service.js";
@@ -19,8 +19,10 @@ import type { SourceDao } from "./source-dao.js";
 
 const MAX_KNOWLEDGE_CHARACTERS = 8_000;
 const MAX_FILL_FAQ_CHARACTERS = 4_000;
+const MAX_SOURCE_NAMES = 30;
 const MAX_PAGE_TITLES = 30;
 const MAX_FOUND_PASSAGES = 3;
+const MAX_NAME_CHARACTERS = 80;
 const EXCERPT_CHARACTERS = 200;
 
 const NO_BUSINESS_INFO: BusinessInfo = {
@@ -43,7 +45,7 @@ export interface BuiltContext {
   matched: boolean;
   /** Whether the demo business info and FAQ are left out. */
   demoLeftOut: boolean;
-  /** The sources that have passages. */
+  /** Some of the sources that have passages. Like the texts below, each is on one line and cut to a length. */
   sourceNames: string[];
   pageTitles: string[];
   /** The best passages the search found. */
@@ -75,15 +77,15 @@ export function createKnowledgeService({
    * The sources the assistant can answer from: those with passages, whatever their status. A website that is being
    * read again, or whose new reading failed, is still answered from its old passages.
    */
-  function sourcesInUse(): ContentSource[] {
-    return sourceDao.list().filter((source) => source.passageCount > 0);
+  function sourcesInUse(): SourceSummary[] {
+    return sourceDao.listWithPassages();
   }
 
   /**
    * Whether the business info is still the untouched demo while a source is in use. The demo's invented facts would
    * then stand next to real ones, so they are left out of the answers. Nothing is deleted.
    */
-  function leavesDemoOut(businessInfo: BusinessInfo, sources: ContentSource[]): boolean {
+  function leavesDemoOut(businessInfo: BusinessInfo, sources: SourceSummary[]): boolean {
     return sources.length > 0 && isDeepStrictEqual(businessInfo, DEMO_BUSINESS_INFO);
   }
 
@@ -113,17 +115,21 @@ export function createKnowledgeService({
     },
 
     createQaPair(input: QaPairInput): QaPair {
-      return knowledgeDao.create(input);
+      const pair = knowledgeDao.create(input);
+      void retrievalService.embedFaqs();
+      return pair;
     },
 
     updateQaPair(id: string, input: QaPairInput): QaPair {
       const pair = knowledgeDao.update(id, input);
       if (!pair) throw new NotFoundError("FAQ not found");
+      void retrievalService.embedFaqs();
       return pair;
     },
 
     deleteQaPair(id: string): void {
       if (!knowledgeDao.delete(id)) throw new NotFoundError("FAQ not found");
+      retrievalService.resetIndex();
     },
 
     /** The approved facts to put in the prompt for this message, with all the FAQs. */
@@ -147,15 +153,23 @@ export function createKnowledgeService({
         context: buildKnowledgeContext({ businessInfo, items, otherFaqs }),
         matched: items.length > 0,
         demoLeftOut,
-        sourceNames: sources.map((source) => source.name),
-        pageTitles: passageDao.listPageTitles(MAX_PAGE_TITLES),
+        sourceNames: sources.slice(0, MAX_SOURCE_NAMES).map(({ name }) => oneLine(name, MAX_NAME_CHARACTERS)),
+        pageTitles: passageDao.listPageTitles(MAX_PAGE_TITLES).map((title) => oneLine(title, MAX_NAME_CHARACTERS)),
         foundPassages: items
           .flatMap((item) => (item.kind === "passage" ? [item.passage] : []))
           .slice(0, MAX_FOUND_PASSAGES)
-          .map(({ heading, content }) => ({ heading, excerpt: content.slice(0, EXCERPT_CHARACTERS) })),
+          .map(({ heading, content }) => ({
+            heading: oneLine(heading, MAX_NAME_CHARACTERS),
+            excerpt: oneLine(content, EXCERPT_CHARACTERS),
+          })),
       };
     },
   };
+}
+
+/** Keeps a text from looking like another part of the prompt it is listed in. */
+function oneLine(text: string, maxCharacters: number): string {
+  return text.replace(/\s+/g, " ").trim().slice(0, maxCharacters);
 }
 
 /** Whether this is the demo FAQ as it was added: one the merchant has changed is theirs. */
@@ -249,7 +263,7 @@ function formatPassage({ pageTitle, heading, content }: Passage): string {
   return `Page: ${title}\n${content}`;
 }
 
-function passageSource(passage: Passage, source: ContentSource): KnowledgeSource {
+function passageSource(passage: Passage, source: SourceSummary): KnowledgeSource {
   return passage.pageUrl
     ? { type: "page", url: passage.pageUrl, title: passage.pageTitle }
     : { type: "text", name: source.name };
