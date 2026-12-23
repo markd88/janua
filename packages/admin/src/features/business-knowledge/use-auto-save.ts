@@ -17,7 +17,8 @@ export function useAutoSave<T>(save: (value: T) => Promise<void>): AutoSave<T> {
   const [autoSave] = useState(() => createAutoSave(save));
 
   useEffect(() => {
-    // Closing or reloading the page in the browser does not unmount anything.
+    // Closing or reloading the page in the browser does not unmount anything. If a save is running at that moment, the
+    // edit after it is only queued, and lost when the page closes: sent side by side, the older one could arrive last.
     window.addEventListener("pagehide", autoSave.flush);
     return () => {
       window.removeEventListener("pagehide", autoSave.flush);

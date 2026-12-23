@@ -1,7 +1,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
-import { ErrorBar } from "../../components/app-shell/error-bar.js";
+import { ErrorMessage } from "../../components/error-message.js";
 import { Button } from "../../components/ui/button.js";
 import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from "../../components/ui/dialog.js";
 import { Input } from "../../components/ui/input.js";
@@ -17,7 +17,7 @@ export function AddFaqDialog({ showFirstPage }: { showFirstPage: () => Promise<v
     resolver: zodResolver(faqSchema),
     defaultValues: { question: "", answer: "" },
   });
-  const addition = useAddFaq({
+  const { addFaq, isPending, error } = useAddFaq({
     showFirstPage,
     onAdded: () => {
       setIsOpen(false);
@@ -37,9 +37,9 @@ export function AddFaqDialog({ showFirstPage }: { showFirstPage: () => Promise<v
             <Button variant="outline">Close</Button>
           </DialogClose>
         </div>
-        {/* The one of the page is behind the dialog. */}
-        <ErrorBar />
-        <form className="grid gap-4" onSubmit={handleSubmit((values) => addition.mutate(values))}>
+        {/* Also in the error bar of the page, but the dialog covers that. */}
+        {error ? <ErrorMessage message={error.message} /> : null}
+        <form className="grid gap-4" onSubmit={handleSubmit((values) => addFaq(values))}>
           <div className="grid gap-2">
             <Label htmlFor="new-faq-question">Question</Label>
             <Input
@@ -60,7 +60,7 @@ export function AddFaqDialog({ showFirstPage }: { showFirstPage: () => Promise<v
             />
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button type="submit" disabled={addition.isPending}>
+            <Button type="submit" disabled={isPending}>
               Add FAQ
             </Button>
             <DialogClose asChild>

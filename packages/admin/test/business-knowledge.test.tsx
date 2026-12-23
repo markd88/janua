@@ -1,4 +1,5 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import type { UserEvent } from "@testing-library/user-event";
 import { http, HttpResponse } from "msw/http";
 import type { SetupServer } from "msw/node";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -9,6 +10,12 @@ import { renderAdmin } from "./render-admin.js";
 
 const saves = (requests: RecordedRequest[]) =>
   requests.filter((request) => request.method === "PUT" && request.path === "/api/admin/business-info");
+
+/** Clicks Edit in the row of a question. */
+async function openEditor(user: UserEvent, question: string): Promise<void> {
+  const cell = await screen.findByRole("rowheader", { name: question });
+  await user.click(within(cell.closest("tr")!).getByRole("button", { name: "Edit" }));
+}
 
 /** Resolves once the fake server has answered the next request with this method. */
 function waitForAnswer(server: SetupServer, method: string): Promise<void> {
@@ -264,10 +271,13 @@ describe("business info", () => {
   });
 
   it.each([
-    ["nothing", {}],
+    ["is null", null],
+    ["is a text", "Welcome"],
+    ["is a list", []],
+    ["has nothing", {}],
     // Saving without them would delete those that are stored.
-    ["no custom fields", { businessInfo: { ...businessInfo, customFields: undefined } }],
-  ])("offers no form when a successful answer has %s", async (_name, body) => {
+    ["has no custom fields", { businessInfo: { ...businessInfo, customFields: undefined } }],
+  ])("offers no form when a successful answer %s", async (_name, body) => {
     const { server } = createFakeServer({ businessInfo });
     server.use(http.get("/api/admin/business-info", () => HttpResponse.json(body)));
     renderAdmin({ route: "/knowledge" });
@@ -424,7 +434,7 @@ describe("the FAQ", () => {
 
     // In the dialog, which covers the error bar of the page.
     expect(await dialog.findByText("The database is read-only")).toBeVisible();
-    expect(screen.getAllByText("The database is read-only")).toHaveLength(2);
+    await waitFor(() => expect(screen.getAllByText("The database is read-only")).toHaveLength(2));
     expect(screen.queryByText("Q&A added")).not.toBeInTheDocument();
   });
 
@@ -499,9 +509,14 @@ describe("the FAQ", () => {
     expect(await screen.findByText("Add your first customer question")).toBeVisible();
   });
 
-  it("shows an error, not an empty list, when a successful answer has no list", async () => {
+  it.each([
+    ["is null", null],
+    ["is a text", "Welcome"],
+    ["is a list", []],
+    ["has no list", {}],
+  ])("shows an error, not an empty list, when a successful answer %s", async (_name, body) => {
     const { server } = createFakeServer({ knowledge: [walkIns] });
-    server.use(http.get("/api/admin/knowledge", () => HttpResponse.json({})));
+    server.use(http.get("/api/admin/knowledge", () => HttpResponse.json(body)));
     renderAdmin({ route: "/knowledge" });
 
     expect(await screen.findByText("The server sent a response the Admin could not read.")).toBeVisible();
@@ -659,5 +674,181 @@ describe("the FAQ", () => {
 
     expect(screen.getByRole("textbox", { name: "Question" })).toHaveValue("Do you take walk-ins?");
     expect(screen.getByRole("textbox", { name: "Answer" })).toHaveValue("Yes, on weekdays.");
+  });
+
+  it("keeps the text of an edited question while another page is shown", async () => {
+    createFakeServer({ knowledge: twentyOneQuestions });
+    const { user } = renderAdmin({ route: "/knowledge" });
+    await openEditor(user, "Question 2");
+    await user.type(screen.getByRole("textbox", { name: "Answer" }), " By card too.");
+
+    await user.click(screen.getByRole("button", { name: "Go to next page" }));
+    await screen.findByText("Question 21");
+    expect(screen.queryByRole("textbox", { name: "Answer" })).not.toBeInTheDocument();
+    const previousPage = screen.getByRole("button", { name: "Go to previous page" });
+    await user.click(previousPage);
+
+    expect(await screen.findByRole("textbox", { name: "Answer" })).toHaveValue(
+      `${twentyOneQuestions[1]?.answer} By card too.`,
+    );
+    // Coming back into view is no reason to take the focus.
+    expect(screen.getByRole("textbox", { name: "Question" })).not.toHaveFocus();
+  });
+
+  it("keeps the text of an edited question that moves to the next page when another one is added", async () => {
+    createFakeServer({ knowledge: twentyOneQuestions });
+    const { user } = renderAdmin({ route: "/knowledge" });
+    await openEditor(user, "Question 20");
+    await user.type(screen.getByRole("textbox", { name: "Question" }), " revised");
+
+    await user.click(screen.getByRole("button", { name: "Add FAQ" }));
+    const dialog = within(screen.getByRole("dialog"));
+    await user.type(dialog.getByRole("textbox", { name: "Question" }), "Do you offer refunds?");
+    await user.type(dialog.getByRole("textbox", { name: "Answer" }), "Within 30 days.");
+    await user.click(dialog.getByRole("button", { name: "Add FAQ" }));
+    await screen.findByText("1–20 of 22");
+    await user.click(screen.getByRole("button", { name: "Go to next page" }));
+
+    expect(await screen.findByRole("textbox", { name: "Question" })).toHaveValue("Question 20 revised");
+  });
+
+  it("keeps the text of an edited question when another one is edited too", async () => {
+    createFakeServer({ knowledge: [walkIns, parking] });
+    const { user } = renderAdmin({ route: "/knowledge" });
+    await openEditor(user, "Do you take walk-ins?");
+    await user.type(screen.getByRole("textbox", { name: "Answer" }), " Mornings only.");
+
+    await openEditor(user, "Is there parking?");
+
+    expect(screen.getByDisplayValue("Yes, on weekdays. Mornings only.")).toBeVisible();
+    expect(screen.getByDisplayValue("Behind the building.")).toBeVisible();
+  });
+
+  it("keeps the text of an edited question when saving fails after another page was opened", async () => {
+    const { server, failNext } = createFakeServer({ knowledge: twentyOneQuestions });
+    const { user } = renderAdmin({ route: "/knowledge" });
+    await openEditor(user, "Question 2");
+    await user.type(screen.getByRole("textbox", { name: "Question" }), " revised");
+    failNext("PUT", "/api/admin/knowledge/qa_2", 500, "SERVER_ERROR", "The database is read-only");
+    const { release } = holdAnswer(server, "put", "/api/admin/knowledge/qa_2");
+
+    try {
+      await user.click(screen.getByRole("button", { name: "Save" }));
+      await user.click(screen.getByRole("button", { name: "Go to next page" }));
+      await screen.findByText("Question 21");
+    } finally {
+      release();
+    }
+    expect(await screen.findByText("The database is read-only")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Go to previous page" }));
+
+    expect(await screen.findByRole("textbox", { name: "Question" })).toHaveValue("Question 2 revised");
+  });
+
+  it("keeps what is typed in the editor while its save is in progress", async () => {
+    const { server, state } = createFakeServer({ knowledge: [walkIns] });
+    const { user } = renderAdmin({ route: "/knowledge" });
+    await openEditor(user, "Do you take walk-ins?");
+    const { release } = holdAnswer(server, "put", "/api/admin/knowledge/qa_1");
+
+    try {
+      await user.type(screen.getByRole("textbox", { name: "Answer" }), " Mornings");
+      await user.click(screen.getByRole("button", { name: "Save" }));
+      await user.type(screen.getByRole("textbox", { name: "Answer" }), " only.");
+    } finally {
+      release();
+    }
+
+    expect(await screen.findByText("Q&A updated")).toBeVisible();
+    expect(state.knowledge[0]?.answer).toBe("Yes, on weekdays. Mornings");
+    expect(screen.getByRole("textbox", { name: "Answer" })).toHaveValue("Yes, on weekdays. Mornings only.");
+  });
+
+  it.each(["Cancel", "Save"])("moves the focus into the editor, and back to Edit after %s", async (button) => {
+    createFakeServer({ knowledge: [walkIns, parking] });
+    const { user } = renderAdmin({ route: "/knowledge" });
+
+    await openEditor(user, "Is there parking?");
+    expect(screen.getByRole("textbox", { name: "Question" })).toHaveFocus();
+    await user.click(screen.getByRole("button", { name: button }));
+
+    await waitFor(() => {
+      const row = within(screen.getByRole("rowheader", { name: "Is there parking?" }).closest("tr")!);
+      expect(row.getByRole("button", { name: "Edit" })).toHaveFocus();
+    });
+  });
+
+  it("does not take the focus when a question that was saved on another page comes into view", async () => {
+    createFakeServer({ knowledge: twentyOneQuestions });
+    const { user } = renderAdmin({ route: "/knowledge" });
+    await user.click(await screen.findByRole("button", { name: "Go to next page" }));
+    await openEditor(user, "Question 21");
+    // The list starts with the question updated last, so this one is on the first page from now on.
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByText("Q&A updated");
+    await screen.findByText("Question 20");
+    expect(document.body).toHaveFocus();
+
+    // Unlike a real click, this leaves the focus where it is. A browser also drops it when the button gets disabled.
+    fireEvent.click(screen.getByRole("button", { name: "Go to previous page" }));
+
+    expect(await screen.findByRole("rowheader", { name: "Question 21" })).toBeVisible();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(document.body).toHaveFocus();
+  });
+
+  it("leaves the focus where the merchant has moved it while an edited question is saved", async () => {
+    const { server } = createFakeServer({ knowledge: [walkIns] });
+    const { user } = renderAdmin({ route: "/knowledge" });
+    const phone = await screen.findByRole("textbox", { name: "Phone" });
+    await openEditor(user, "Do you take walk-ins?");
+    const { release } = holdAnswer(server, "put", "/api/admin/knowledge/qa_1");
+
+    try {
+      await user.click(screen.getByRole("button", { name: "Save" }));
+      await user.click(phone);
+    } finally {
+      release();
+    }
+
+    expect(await screen.findByRole("button", { name: "Edit" })).toBeVisible();
+    expect(phone).toHaveFocus();
+  });
+
+  it("shows no earlier error of the page in the Add FAQ dialog", async () => {
+    const { failNext } = createFakeServer({ knowledge: [walkIns] });
+    const { user } = renderAdmin({ route: "/knowledge" });
+    failNext("DELETE", "/api/admin/knowledge/qa_1", 500, "SERVER_ERROR", "The database is read-only");
+    await user.click(await screen.findByRole("button", { name: "Delete" }));
+    await screen.findByText("The database is read-only");
+
+    await user.click(screen.getByRole("button", { name: "Add FAQ" }));
+
+    expect(within(screen.getByRole("dialog")).queryByText("The database is read-only")).not.toBeInTheDocument();
+  });
+
+  it("deletes a question once when Delete is clicked twice", async () => {
+    const { requests } = createFakeServer({ knowledge: [walkIns, parking] });
+    const { user } = renderAdmin({ route: "/knowledge" });
+    const row = within(await screen.findByRole("row", { name: /Is there parking\?/ }));
+
+    await user.dblClick(row.getByRole("button", { name: "Delete" }));
+
+    expect(await screen.findByText("Q&A deleted")).toBeVisible();
+    expect(requests.filter((request) => request.method === "DELETE")).toHaveLength(1);
+  });
+
+  it("adds a question once when Add FAQ is clicked twice", async () => {
+    const { requests } = createFakeServer({ knowledge: [walkIns] });
+    const { user } = renderAdmin({ route: "/knowledge" });
+    await user.click(await screen.findByRole("button", { name: "Add FAQ" }));
+    const dialog = within(screen.getByRole("dialog"));
+    await user.type(dialog.getByRole("textbox", { name: "Question" }), "Do you offer refunds?");
+    await user.type(dialog.getByRole("textbox", { name: "Answer" }), "Within 30 days.");
+
+    await user.dblClick(dialog.getByRole("button", { name: "Add FAQ" }));
+
+    expect(await screen.findByText("Q&A added")).toBeVisible();
+    expect(requests.filter((request) => request.method === "POST")).toHaveLength(1);
   });
 });

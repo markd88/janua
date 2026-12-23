@@ -8,7 +8,9 @@ import { faqsQueryKey } from "./use-faqs.js";
 export function useAddFaq({ showFirstPage, onAdded }: { showFirstPage: () => Promise<void>; onAdded: () => void }) {
   const queryClient = useQueryClient();
   const showToast = useToast();
-  return useMutation({
+  const mutationKey = ["add-faq"];
+  const { mutate, isPending, error } = useMutation({
+    mutationKey,
     mutationFn: (values: FaqValues) => createQaPair({ body: { ...values, tags: [] } }),
     onSuccess: async () => {
       // Only marks the list as out of date, because the first page is all that has to load.
@@ -18,4 +20,11 @@ export function useAddFaq({ showFirstPage, onAdded }: { showFirstPage: () => Pro
       showToast("Q&A added");
     },
   });
+
+  function addFaq(values: FaqValues): void {
+    // The button is disabled a moment after a click, which can be too late for a second one.
+    if (!queryClient.isMutating({ mutationKey })) mutate(values);
+  }
+
+  return { addFaq, isPending, error };
 }
