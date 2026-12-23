@@ -1,20 +1,13 @@
-import type { LeadRecord } from "../../lead/lead-types.js";
-
-export interface LeadCapturedEvent {
-  event: "lead.captured";
-  occurredAt: string;
-  lead: LeadRecord;
-}
-
-export interface DeliverLeadWebhookOptions {
+export interface DeliverWebhookOptions {
   timeoutMs?: number;
   allowPrivateNetwork?: boolean;
 }
 
-export async function deliverLeadWebhook(
+/** Posts `payload` as JSON. Throws when the URL is unsafe or the receiver does not answer with a 2xx. */
+export async function deliverWebhook(
   url: string,
-  lead: LeadRecord,
-  options: DeliverLeadWebhookOptions = {},
+  payload: unknown,
+  options: DeliverWebhookOptions = {},
 ): Promise<void> {
   const target = url.trim();
   if (!target) {
@@ -27,7 +20,7 @@ export async function deliverLeadWebhook(
     headers: {
       "Content-Type": "application/json",
     },
-    body: JSON.stringify(buildLeadCapturedEvent(lead)),
+    body: JSON.stringify(payload),
     signal: AbortSignal.timeout(options.timeoutMs ?? 5_000),
   });
 
@@ -38,7 +31,7 @@ export async function deliverLeadWebhook(
 
 export function assertSafeWebhookUrl(
   url: string,
-  options: Pick<DeliverLeadWebhookOptions, "allowPrivateNetwork"> = {},
+  options: Pick<DeliverWebhookOptions, "allowPrivateNetwork"> = {},
 ): void {
   const parsed = new URL(url);
   if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
@@ -54,14 +47,6 @@ export function assertSafeWebhookUrl(
   if (!options.allowPrivateNetwork && ipAddress && isPrivateIpAddress(ipAddress)) {
     throw new Error("Lead webhook URL must not target private or link-local IP ranges");
   }
-}
-
-export function buildLeadCapturedEvent(lead: LeadRecord): LeadCapturedEvent {
-  return {
-    event: "lead.captured",
-    occurredAt: new Date().toISOString(),
-    lead,
-  };
 }
 
 function isLocalHostname(hostname: string): boolean {

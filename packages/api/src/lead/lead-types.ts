@@ -7,11 +7,17 @@ export interface LeadFormInput {
   conversationId: string;
 }
 
+export const LEAD_STATUSES = ["new", "contacted", "not_interested"] as const;
+
+export type LeadStatus = (typeof LEAD_STATUSES)[number];
+
+export type NotificationStatus = "not_configured" | "sent" | "failed";
+
 export interface LeadRecord extends LeadFormInput {
   id: string;
   source: "janua-widget";
-  status: "new" | "contacted" | "not_interested";
-  notificationStatus: "not_configured" | "sent" | "failed";
+  status: LeadStatus;
+  notificationStatus: NotificationStatus;
   lastNotifyError?: string;
   createdAt: string;
 }
@@ -19,7 +25,17 @@ export interface LeadRecord extends LeadFormInput {
 export interface LeadCaptureResult {
   id: string;
   isUpdate: boolean;
-  notificationStatus: LeadRecord["notificationStatus"];
+  notificationStatus: NotificationStatus;
+}
+
+/** Tells the business about a new lead. A rejection is recorded on the lead. */
+export type LeadNotifier = (url: string, lead: LeadRecord) => Promise<void>;
+
+/** The body posted to the lead webhook. */
+export interface LeadCapturedEvent {
+  event: "lead.captured";
+  occurredAt: string;
+  lead: LeadRecord;
 }
 
 export type LeadFormFieldKey = "name" | "email" | "phone" | "company";

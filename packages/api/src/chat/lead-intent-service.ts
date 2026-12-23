@@ -1,12 +1,9 @@
 import type { BusinessInfo } from "../knowledge/knowledge-types.js";
 import type { ConversationMessage } from "../conversation/conversation-types.js";
-import type { LeadCaptureResult, LeadFormInput, LeadRecord } from "../lead/lead-types.js";
 import type { LlmClient, Message } from "../clients/llm/llm-types.js";
-import type { JanuaStore } from "../db/store.js";
 
 export interface LeadCaptureFlowOptions {
   triggerWords: string[];
-  notify?: (lead: LeadRecord) => Promise<void>;
 }
 
 export interface LeadCaptureDecisionInput {
@@ -23,10 +20,7 @@ export interface LeadCaptureDecision {
 }
 
 export class LeadCaptureFlow {
-  constructor(
-    private readonly store: JanuaStore,
-    private readonly options: LeadCaptureFlowOptions,
-  ) {}
+  constructor(private readonly options: LeadCaptureFlowOptions) {}
 
   shouldCapture(message: string): boolean {
     const normalized = message.toLowerCase();
@@ -44,32 +38,6 @@ export class LeadCaptureFlow {
     }
 
     return { shouldCapture: false, reason: "none", detail: aiDecision.reason };
-  }
-
-  async capture(input: LeadFormInput): Promise<LeadCaptureResult> {
-    const lead: LeadRecord = {
-      id: crypto.randomUUID(),
-      ...input,
-      source: "janua-widget",
-      status: "new",
-      notificationStatus: "not_configured",
-      createdAt: new Date().toISOString(),
-    };
-
-    const result = this.store.upsertLead(lead);
-    if (!this.options.notify) {
-      return { ...result, notificationStatus: "not_configured" };
-    }
-
-    try {
-      await this.options.notify(lead);
-      this.store.updateLeadNotification(result.id, "sent");
-      return { ...result, notificationStatus: "sent" };
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "Unknown notification error";
-      this.store.updateLeadNotification(result.id, "failed", message);
-      return { ...result, notificationStatus: "failed" };
-    }
   }
 }
 

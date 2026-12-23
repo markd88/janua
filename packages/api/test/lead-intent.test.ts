@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { normalizeLeadFormConfig } from "../src/lead/lead-types.js";
 import { LeadCaptureFlow, parseTriggerWords } from "../src/chat/lead-intent-service.js";
+import { createConversationService } from "../src/conversation/conversation-service.js";
 import { InMemoryStore } from "../src/db/store.js";
+import { createLeadService } from "../src/lead/lead-service.js";
+import { createSiteService } from "../src/site/site-service.js";
+import { testConfig } from "./test-app.js";
 
 describe("LeadCaptureFlow", () => {
   it("normalizes fixed lead form fields", () => {
@@ -20,18 +24,26 @@ describe("LeadCaptureFlow", () => {
 
   it("detects trigger words and deduplicates same email within 24h", async () => {
     const store = new InMemoryStore();
-    const flow = new LeadCaptureFlow(store, { triggerWords: parseTriggerWords('["get a quote"]') });
+    const flow = new LeadCaptureFlow({ triggerWords: parseTriggerWords('["get a quote"]') });
+    const leadService = createLeadService({
+      store,
+      siteService: createSiteService({ store, config: testConfig() }),
+      conversationService: createConversationService({ store }),
+      notify: async () => undefined,
+      webhookUrl: "",
+    });
+    const visitor = { conversationId: "conv_1", visitorId: "visitor_1", siteToken: "dev-site-token" };
 
     expect(flow.shouldCapture("I want to get a quote")).toBe(true);
 
-    const first = await flow.capture({
-      conversationId: "conv_1",
+    const first = await leadService.submit({
+      ...visitor,
       name: "Ada",
       email: "ada@example.com",
       message: "Need pricing",
     });
-    const second = await flow.capture({
-      conversationId: "conv_1",
+    const second = await leadService.submit({
+      ...visitor,
       name: "Ada Lovelace",
       email: "ada@example.com",
       message: "Following up",

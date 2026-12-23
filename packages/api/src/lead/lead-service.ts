@@ -1,0 +1,106 @@
+import { deliverWebhook } from "../clients/webhook/webhook-client.js";
+import { BadRequestError, NotFoundError } from "../common/error/app-error.js";
+import type { ConversationService } from "../conversation/conversation-service.js";
+import type { JanuaStore } from "../db/store.js";
+import type { SiteService } from "../site/site-service.js";
+import {
+  DEFAULT_LEAD_FORM_CONFIG,
+  type LeadCapturedEvent,
+  type LeadCaptureResult,
+  type LeadFormConfig,
+  type LeadFormInput,
+  type LeadNotifier,
+  type LeadRecord,
+  type LeadStatus,
+} from "./lead-types.js";
+
+const SUBMITTED_USER_MESSAGE = "I just submitted the form.";
+const SUBMITTED_ASSISTANT_MESSAGE = "We received your form and will contact you soon.";
+
+export interface LeadServiceDependencies {
+  store: JanuaStore;
+  siteService: SiteService;
+  conversationService: ConversationService;
+  notify: LeadNotifier;
+  /** Leads are not sent anywhere when this is empty. */
+  webhookUrl: string;
+}
+
+export type LeadService = ReturnType<typeof createLeadService>;
+
+export function createLeadService({
+  store,
+  siteService,
+  conversationService,
+  notify,
+  webhookUrl,
+}: LeadServiceDependencies) {
+  async function capture(input: LeadFormInput): Promise<LeadCaptureResult> {
+    const lead: LeadRecord = {
+      id: crypto.randomUUID(),
+      ...input,
+      source: "janua-widget",
+      status: "new",
+      notificationStatus: "not_configured",
+      createdAt: new Date().toISOString(),
+    };
+
+    const result = store.upsertLead(lead);
+    if (!webhookUrl) return { ...result, notificationStatus: "not_configured" };
+
+    try {
+      await notify(webhookUrl, lead);
+      store.updateLeadNotification(result.id, "sent");
+      return { ...result, notificationStatus: "sent" };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Unknown notification error";
+      store.updateLeadNotification(result.id, "failed", message);
+      return { ...result, notificationStatus: "failed" };
+    }
+  }
+
+  return {
+    /** Saves the visitor's form, notifies the webhook and notes the submission in the conversation. */
+    async submit(input: LeadFormInput & { siteToken: string; visitorId: string }): Promise<LeadCaptureResult> {
+      const { siteToken, conversationId, visitorId } = input;
+      siteService.assertSiteToken(siteToken);
+      conversationService.ensure({ conversationId, visitorId });
+      assertRequiredFields(input, DEFAULT_LEAD_FORM_CONFIG);
+
+      const result = await capture(input);
+      conversationService.appendMessage({
+        conversationId,
+        visitorId,
+        message: { role: "user", content: SUBMITTED_USER_MESSAGE, createdAt: new Date().toISOString() },
+      });
+      conversationService.appendMessage({
+        conversationId,
+        visitorId,
+        message: { role: "assistant", content: SUBMITTED_ASSISTANT_MESSAGE, createdAt: new Date().toISOString() },
+      });
+      return result;
+    },
+
+    list(): LeadRecord[] {
+      return store.listLeads();
+    },
+
+    updateStatus(id: string, status: LeadStatus): LeadRecord {
+      const lead = store.updateLeadStatus(id, status);
+      if (!lead) throw new NotFoundError("Lead not found");
+      return lead;
+    },
+  };
+}
+
+/** The default `notify`: posts the lead to the webhook. */
+export async function deliverLeadWebhook(url: string, lead: LeadRecord): Promise<void> {
+  const event: LeadCapturedEvent = { event: "lead.captured", occurredAt: new Date().toISOString(), lead };
+  await deliverWebhook(url, event);
+}
+
+function assertRequiredFields(input: LeadFormInput, form: LeadFormConfig): void {
+  for (const key of ["name", "email", "phone", "company"] as const) {
+    if (form[key].required && !input[key]?.trim()) throw new BadRequestError(`${form[key].label} is required`);
+  }
+}

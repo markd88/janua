@@ -1,7 +1,5 @@
 import { buildPromptMessages, DEFAULT_PROMPT_TEMPLATES, PROMPT_TEMPLATE_KEYS } from "./chat/prompt-config.js";
-import { DEFAULT_LEAD_FORM_CONFIG, type LeadFormConfig, type LeadRecord } from "./lead/lead-types.js";
 import { classifyBusinessIntent } from "./chat/intent-service.js";
-import { deliverLeadWebhook } from "./clients/webhook/webhook-client.js";
 import type { JanuaStore } from "./db/store.js";
 import { LeadCaptureFlow } from "./chat/lead-intent-service.js";
 import { AgentTraceLogger } from "./common/trace/agent-trace.js";
@@ -14,11 +12,9 @@ import { Hono, type Context } from "hono";
 import { cors } from "hono/cors";
 import { streamSSE } from "hono/streaming";
 import type { AppConfig } from "./common/config/config-types.js";
-import { BadRequestError, NotFoundError } from "./common/error/app-error.js";
 import { registerErrorHandler } from "./common/error/error-handler.js";
 import { resolveCorsOrigin } from "./common/http/cors.js";
 import { readJsonBody } from "./common/http/json-body.js";
-import { paginate, parsePagination } from "./common/http/pagination.js";
 import { createRateLimitMiddleware } from "./common/http/rate-limit.js";
 import { createRequestLoggingMiddleware } from "./common/http/request-logging.js";
 import { createSecurityHeadersMiddleware } from "./common/http/security-headers.js";
@@ -26,19 +22,21 @@ import { createConversationApi } from "./conversation/conversation-api.js";
 import { createConversationService } from "./conversation/conversation-service.js";
 import { createKnowledgeApi } from "./knowledge/knowledge-api.js";
 import { createKnowledgeService } from "./knowledge/knowledge-service.js";
+import { createLeadApi } from "./lead/lead-api.js";
+import { createLeadService, deliverLeadWebhook } from "./lead/lead-service.js";
+import type { LeadNotifier } from "./lead/lead-types.js";
 import { createSiteApi } from "./site/site-api.js";
 import { createSiteService } from "./site/site-service.js";
-import { chatSchema, leadSchema, leadStatusSchema } from "./validation.js";
+import { chatSchema } from "./validation.js";
 
-const LEAD_SUBMITTED_USER_MESSAGE = "I just submitted the form.";
-const LEAD_SUBMITTED_ASSISTANT_MESSAGE = "We received your form and will contact you soon.";
 const CHAT_USER_DEDUPE_WINDOW_MS = 30_000;
 
 export interface AppDependencies {
   config: AppConfig;
   store: JanuaStore;
   llm: LlmClient;
-  notify?: (url: string, lead: LeadRecord) => Promise<void>;
+  /** Sends new leads to the configured webhook. Tests replace it. */
+  notify?: LeadNotifier;
   requestLogging?: boolean;
 }
 
@@ -46,8 +44,6 @@ export function createApp(deps: AppDependencies) {
   const app = new Hono();
   const { config, store, llm } = deps;
   const { allowedOrigins, rateLimit, chatRateLimit, adminRateLimit } = config;
-  const leadWebhookUrl = config.leadCapture.webhookUrl;
-  const leadNotifier = deps.notify ?? deliverLeadWebhook;
   const traceLogger = new AgentTraceLogger({
     enabled: config.trace.enabled,
     includeRaw: config.trace.raw,
@@ -59,6 +55,13 @@ export function createApp(deps: AppDependencies) {
   const conversationService = createConversationService({ store });
   const knowledgeService = createKnowledgeService({ store });
   const siteService = createSiteService({ store, config });
+  const leadService = createLeadService({
+    store,
+    siteService,
+    conversationService,
+    notify: deps.notify ?? deliverLeadWebhook,
+    webhookUrl: config.leadCapture.webhookUrl,
+  });
 
   if (deps.requestLogging) {
     app.use("*", createRequestLoggingMiddleware());
@@ -288,7 +291,7 @@ export function createApp(deps: AppDependencies) {
         messages: prompt.messages,
       },
     );
-    const leadFlow = new LeadCaptureFlow(store, {
+    const leadFlow = new LeadCaptureFlow({
       triggerWords: config.leadCapture.triggerWords,
     });
 
@@ -390,48 +393,12 @@ export function createApp(deps: AppDependencies) {
     });
   });
 
-  app.post("/api/lead", async (c) => {
-    const body = leadSchema.parse(await readJsonBody(c));
-
-    store.assertSiteToken(body.siteToken);
-    store.ensureConversation({ conversationId: body.conversationId, visitorId: body.visitorId });
-
-    const leadFormError = validateLeadFormInput(body, DEFAULT_LEAD_FORM_CONFIG);
-    if (leadFormError) {
-      throw new BadRequestError(leadFormError);
-    }
-
-    const webhookUrl = leadWebhookUrl || undefined;
-    const leadFlow = new LeadCaptureFlow(store, {
-      triggerWords: config.leadCapture.triggerWords,
-      notify: webhookUrl ? (lead) => leadNotifier(webhookUrl, lead) : undefined,
-    });
-    const result = await leadFlow.capture(body);
-    appendLeadSubmissionMessages(store, {
-      conversationId: body.conversationId,
-      visitorId: body.visitorId,
-    });
-    return c.json({ success: true, leadId: result.id, notificationStatus: result.notificationStatus });
-  });
-
   app.use("/api/admin/*", createRateLimitMiddleware(adminRateLimit, adminRateLimitKey));
 
   app.route("/", createAdminAuthApi({ adminAuthService, config }));
 
-  app.get("/api/admin/leads", (c) => {
-    const pagination = parsePagination(c);
-    const page = paginate(store.listLeads(), pagination);
-    return c.json({ leads: page.items, pagination: page.pagination });
-  });
-
-  app.patch("/api/admin/leads/:id/status", async (c) => {
-    const { status } = leadStatusSchema.parse(await readJsonBody(c));
-    const lead = store.updateLeadStatus(c.req.param("id"), status);
-    if (!lead) throw new NotFoundError("Lead not found");
-    return c.json({ lead });
-  });
-
   app.route("/", createConversationApi({ conversationService, siteService }));
+  app.route("/", createLeadApi({ leadService }));
   app.route("/", createKnowledgeApi({ knowledgeService }));
   app.route("/", createSiteApi({ siteService, config }));
 
@@ -622,38 +589,4 @@ function findRecentDuplicateUserTurn(
   }
 
   return undefined;
-}
-
-function validateLeadFormInput(
-  input: { name: string; email?: string; phone?: string; company?: string },
-  config: LeadFormConfig,
-): string | undefined {
-  for (const key of ["name", "email", "phone", "company"] as const) {
-    if (config[key].required && !input[key]?.trim()) {
-      return `${config[key].label} is required`;
-    }
-  }
-  return undefined;
-}
-
-function appendLeadSubmissionMessages(store: JanuaStore, input: { conversationId: string; visitorId: string }): void {
-  const submittedAt = new Date().toISOString();
-  store.appendMessage({
-    conversationId: input.conversationId,
-    visitorId: input.visitorId,
-    message: {
-      role: "user",
-      content: LEAD_SUBMITTED_USER_MESSAGE,
-      createdAt: submittedAt,
-    },
-  });
-  store.appendMessage({
-    conversationId: input.conversationId,
-    visitorId: input.visitorId,
-    message: {
-      role: "assistant",
-      content: LEAD_SUBMITTED_ASSISTANT_MESSAGE,
-      createdAt: new Date().toISOString(),
-    },
-  });
 }
