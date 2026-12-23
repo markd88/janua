@@ -1,5 +1,6 @@
+import { sql } from "drizzle-orm";
 import type { Hono } from "hono";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createPassageDao } from "../src/knowledge/passage-dao.js";
 import { createSourceDao } from "../src/knowledge/source-dao.js";
 import { adminHeaders, createTestApp } from "./test-app.js";
@@ -18,6 +19,10 @@ function send(app: Hono, method: string, path: string, body?: unknown) {
 async function list(app: Hono) {
   return (await send(app, "GET", PATH)).json();
 }
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe("Knowledge sources API", () => {
   it("adds a text source, ready with its passage count, and lists it", async () => {
@@ -139,6 +144,37 @@ describe("Knowledge sources API", () => {
     expect(added.status).toBe(400);
     expect((await added.json()).error.message).toContain("10,000");
     expect(edited.status).toBe(200);
+  });
+
+  it.each([
+    [
+      "the passages",
+      sql`CREATE TRIGGER fail BEFORE INSERT ON knowledge_passages BEGIN SELECT RAISE(ABORT, 'full'); END`,
+    ],
+    ["the source", sql`CREATE TRIGGER fail BEFORE UPDATE ON knowledge_sources BEGIN SELECT RAISE(ABORT, 'full'); END`],
+  ])("keeps the old text and passages when writing %s fails during an edit", async (_case, trigger) => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { app, db } = createTestApp();
+    const { source } = await (await send(app, "POST", PATH, PRICES)).json();
+    db.run(trigger);
+
+    const response = await send(app, "PUT", `${PATH}/${source.id}`, { name: "New", text: "A sauna costs $20." });
+
+    expect(response.status).toBe(500);
+    expect((await list(app)).sources).toEqual([source]);
+    expect(createPassageDao(db).searchByWords("sauna", 20)).toEqual([]);
+    expect(createPassageDao(db).searchByWords("massage", 20)).toHaveLength(1);
+  });
+
+  it("leaves no source behind when writing its passages fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { app, db } = createTestApp();
+    db.run(sql`CREATE TRIGGER fail BEFORE INSERT ON knowledge_passages BEGIN SELECT RAISE(ABORT, 'full'); END`);
+
+    const response = await send(app, "POST", PATH, PRICES);
+
+    expect(response.status).toBe(500);
+    expect((await list(app)).sources).toEqual([]);
   });
 
   it.each([

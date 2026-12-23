@@ -14,7 +14,13 @@ import {
 import type { RetrievalService, RetrievedItem } from "./retrieval-service.js";
 
 const MAX_KNOWLEDGE_CHARACTERS = 8_000;
-const MAX_FILL_FAQ_CHARACTERS = 2_000;
+const MAX_FILL_FAQ_CHARACTERS = 4_000;
+
+/** A piece of the knowledge part of the prompt, and what an answer that had it cites. */
+interface ContextEntry {
+  text: string;
+  source: KnowledgeSource;
+}
 
 export type KnowledgeService = ReturnType<typeof createKnowledgeService>;
 
@@ -73,58 +79,72 @@ export function createKnowledgeService({
       const businessInfo = businessInfoDao.get();
       const qaPairs = knowledgeDao.list();
       // The other FAQs follow what matched: the model can answer from one that shares no word with the question.
-      const context = buildKnowledgeContext({ businessInfo, items: [...items, ...fillFaqs(qaPairs, items)] });
+      const matchedIds = new Set(items.map((item) => item.kind === "faq" && item.pair.id));
+      const otherFaqs = qaPairs.filter((pair) => !matchedIds.has(pair.id));
+      const context = buildKnowledgeContext({ businessInfo, items, otherFaqs });
       return { businessInfo, qaPairs, context, matched };
     },
   };
 }
 
-/** The FAQs that did not match: whole ones, in the order of the list, up to the first that does not fit. */
-function fillFaqs(qaPairs: QaPair[], matches: RetrievedItem[]): RetrievedItem[] {
-  const matchedIds = new Set(matches.map((item) => item.kind === "faq" && item.pair.id));
-  const items: RetrievedItem[] = [];
-  let characters = 0;
-  for (const pair of qaPairs) {
-    if (matchedIds.has(pair.id)) continue;
-    characters += formatPair(pair).length;
-    if (characters > MAX_FILL_FAQ_CHARACTERS) break;
-    items.push({ kind: "faq", pair });
-  }
-  return items;
-}
-
 /**
- * The business info, whole, then as many of the items as fit, taken in their order. An item that does not fit is
- * left out. FAQs are put before passages.
+ * The business info, whole, then as many of the items as fit, taken in their order, then as many of the FAQs that did
+ * not match, within a limit of their own as well. One that does not fit is left out, and the next is tried. Matched
+ * FAQs are put first, then passages, then the other FAQs.
  */
 export function buildKnowledgeContext({
   businessInfo,
   items,
+  otherFaqs,
 }: {
   businessInfo: BusinessInfo;
   items: RetrievedItem[];
+  otherFaqs: QaPair[];
 }): KnowledgeContext {
   const business = formatBusinessInfo(businessInfo);
-  const faqs: Array<{ text: string; source: KnowledgeSource }> = [];
-  const passages: typeof faqs = [];
+  const faqs: ContextEntry[] = [];
+  const passages: ContextEntry[] = [];
+  const fill: ContextEntry[] = [];
   const render = () =>
-    [business.text, faqs.length > 0 ? "Q&A:" : "", ...[...faqs, ...passages].map((entry) => entry.text)]
+    [
+      business.text,
+      ...withHeading("Q&A:", faqs),
+      ...passages.map((entry) => entry.text),
+      // Headed again after passages, so that the FAQs do not read as part of the last page.
+      ...(faqs.length > 0 && passages.length === 0 ? fill.map((entry) => entry.text) : withHeading("Q&A:", fill)),
+    ]
       .filter(Boolean)
       .join("\n\n");
+  /** Adds the entry, unless the text would be too long with it. */
+  const add = (list: ContextEntry[], entry: ContextEntry) => {
+    list.push(entry);
+    if (render().length <= MAX_KNOWLEDGE_CHARACTERS) return true;
+    list.pop();
+    return false;
+  };
 
   for (const item of items) {
-    const list = item.kind === "faq" ? faqs : passages;
-    list.push(
-      item.kind === "faq"
-        ? { text: formatPair(item.pair), source: { type: "qa", id: item.pair.id, question: item.pair.question } }
-        : { text: formatPassage(item.passage), source: passageSource(item.passage, item.source) },
-    );
-    if (render().length > MAX_KNOWLEDGE_CHARACTERS) list.pop();
+    if (item.kind === "faq") add(faqs, faqEntry(item.pair));
+    else add(passages, { text: formatPassage(item.passage), source: passageSource(item.passage, item.source) });
+  }
+  let fillCharacters = 0;
+  for (const pair of otherFaqs) {
+    const entry = faqEntry(pair);
+    const characters = fillCharacters + entry.text.length;
+    if (characters <= MAX_FILL_FAQ_CHARACTERS && add(fill, entry)) fillCharacters = characters;
   }
 
-  const sources = [...business.sources, ...[...faqs, ...passages].map((entry) => entry.source)];
+  const sources = [...business.sources, ...[...faqs, ...passages, ...fill].map((entry) => entry.source)];
   // Several passages of one page or text are one source of the answer.
   return { promptPart: render(), sources: [...new Map(sources.map((s) => [JSON.stringify(s), s])).values()] };
+}
+
+function withHeading(heading: string, entries: ContextEntry[]): string[] {
+  return entries.length > 0 ? [heading, ...entries.map((entry) => entry.text)] : [];
+}
+
+function faqEntry(pair: QaPair): ContextEntry {
+  return { text: formatPair(pair), source: { type: "qa", id: pair.id, question: pair.question } };
 }
 
 function formatBusinessInfo(businessInfo: BusinessInfo): { text: string; sources: KnowledgeSource[] } {

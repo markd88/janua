@@ -1,9 +1,11 @@
 /** Common words that say nothing about what a question is about. */
 const STOP_WORDS = new Set(
   (
-    "about all and any are been but can could did does for from get had has have hello here hey how its much many " +
-    "not our please some thank thanks that the their them there these they this those was were what when where " +
-    "which who why will with would you your"
+    "about all and any are been but can could did does for from get had has have here how its much many not our " +
+    "some that the their them there these they this those was were what when where which who why will with would " +
+    "you your " +
+    // Greetings and filler.
+    "afternoon evening good hello hey know morning need please tell thank thanks want"
   ).split(" "),
 );
 

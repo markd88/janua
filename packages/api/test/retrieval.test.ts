@@ -42,6 +42,18 @@ function setUpSpa() {
   return spa;
 }
 
+/** Adds FAQs one by one, apart in time, so that the last is the most recently changed. */
+async function addFaqs(knowledgeService: ReturnType<typeof setUp>["knowledgeService"], faqs: Array<[string, string]>) {
+  for (const [question, answer] of faqs) {
+    await new Promise((resolve) => setTimeout(resolve, 2));
+    knowledgeService.createQaPair({ question, answer, tags: [] });
+  }
+}
+
+function faqQuestions(context: { sources: Array<{ type: string; question?: string }> }) {
+  return context.sources.flatMap((source) => (source.type === "qa" ? [source.question] : []));
+}
+
 describe("search", () => {
   it("finds the passage that shares a word with the question", async () => {
     const { retrievalService } = setUpSpa();
@@ -68,6 +80,20 @@ describe("search", () => {
 
     expect(await retrievalService.search(question)).toEqual({ items: [], matched: false });
   });
+
+  it.each(["good morning", "Good evening, I want to know", "please tell me, I need to know"])(
+    "takes %j for a greeting or filler, which finds nothing",
+    async (question) => {
+      const { retrievalService, sourceService } = setUp();
+      sourceService.add({
+        type: "text",
+        name: "Notes",
+        text: "We are open every morning and evening. Good to know: tell us what you want or need, please.",
+      });
+
+      expect(await retrievalService.search(question)).toEqual({ items: [], matched: false });
+    },
+  );
 
   it("reads quotes and search operators in a question as words", async () => {
     const { retrievalService } = setUpSpa();
@@ -120,7 +146,6 @@ describe("buildContext", () => {
     expect(context.promptPart).toContain("Page: Price list — Massage\nA massage costs $80.");
     expect(context.promptPart.indexOf("Page: ")).toBeGreaterThan(context.promptPart.indexOf("Q: "));
     expect(context.sources.filter((source) => source.type === "text")).toEqual([{ type: "text", name: "Price list" }]);
-    expect(context.sources.at(-1)).toEqual({ type: "text", name: "Price list" });
   });
 
   it("lists each page of a website once", async () => {
@@ -156,38 +181,83 @@ describe("buildContext", () => {
     expect(context.promptPart.indexOf("parking")).toBeGreaterThan(context.promptPart.indexOf("pets welcome"));
   });
 
-  it("fills with at most 2,000 characters of FAQs that did not match", async () => {
+  it("fills with at most 4,000 characters of FAQs that did not match", async () => {
     const { knowledgeService } = setUp();
-    for (const name of ["sauna", "oldest", "middle", "newest"]) {
-      await new Promise((resolve) => setTimeout(resolve, 2));
-      knowledgeService.createQaPair({ question: name, answer: "x".repeat(900), tags: [] });
-    }
+    const long = "x".repeat(900);
+    await addFaqs(knowledgeService, [
+      ["sauna", long],
+      ["one", long],
+      ["two", long],
+      ["three", long],
+      ["four", long],
+      ["five", long],
+    ]);
 
     const { context } = await knowledgeService.buildContext("sauna");
 
-    expect(context.sources.flatMap((source) => (source.type === "qa" ? [source.question] : []))).toEqual([
-      "sauna",
-      "newest",
-      "middle",
-    ]);
+    expect(faqQuestions(context)).toEqual(["sauna", "five", "four", "three", "two"]);
   });
 
-  it("holds only the most recently changed FAQs, up to 2,000 characters of them, when nothing matches", async () => {
-    const { knowledgeService } = setUpSpa();
-    for (const name of ["oldest", "middle", "newest"]) {
-      // Apart from the FAQ before it, so that the order by time of change is certain.
-      await new Promise((resolve) => setTimeout(resolve, 2));
-      knowledgeService.createQaPair({ question: name, answer: "x".repeat(900), tags: [] });
-    }
+  it("tries the shorter FAQs after one that does not fit in the fill", async () => {
+    const { knowledgeService } = setUp();
+    await addFaqs(knowledgeService, [
+      ["older", "Short."],
+      ["long", "x".repeat(4_500)],
+      ["newer", "Short."],
+    ]);
+
+    const { context } = await knowledgeService.buildContext("hello there");
+
+    expect(faqQuestions(context)).toEqual(["newer", "older"]);
+  });
+
+  it("has the right FAQ of eight for a question that shares no word with it", async () => {
+    const { knowledgeService } = setUp();
+    await addFaqs(knowledgeService, [
+      ["Are pets welcome?", `Yes, in the garden. ${"a".repeat(360)}`],
+      ...Array.from({ length: 7 }, (_, index): [string, string] => [`Topic ${index}`, "b".repeat(380)]),
+    ]);
+
+    const { context, matched } = await knowledgeService.buildContext("can I bring my dog?");
+
+    expect(matched).toBe(false);
+    expect(context.promptPart).toContain("Q: Are pets welcome?");
+  });
+
+  it("puts the FAQs that did not match after the matching FAQs and passages", async () => {
+    const { knowledgeService, sourceService } = setUp();
+    sourceService.add({ type: "text", name: "Notes", text: "The sauna is hot." });
+    await addFaqs(knowledgeService, [
+      ["Do you have parking?", "Yes."],
+      ["Is there a sauna?", "Yes."],
+    ]);
+
+    const { context } = await knowledgeService.buildContext("sauna");
+
+    expect(context.sources.filter((source) => source.type !== "business_info")).toMatchObject([
+      { type: "qa", question: "Is there a sauna?" },
+      { type: "text", name: "Notes" },
+      { type: "qa", question: "Do you have parking?" },
+    ]);
+    expect(context.promptPart).toMatch(/Q: Is there a sauna\?[^]*Page: Notes[^]*Q&A:\n\nQ: Do you have parking\?/);
+  });
+
+  it("holds the most recently changed FAQs, and no passage, when nothing matches", async () => {
+    const { knowledgeService, sourceService } = setUp();
+    sourceService.add({ type: "text", name: "Price list", text: "A massage costs $80." });
+    await addFaqs(knowledgeService, [
+      ["Do you have parking?", "Yes."],
+      ["Are pets welcome?", "Only guide dogs."],
+      ["oldest", "x".repeat(1_900)],
+      ["middle", "x".repeat(1_900)],
+      ["newest", "x".repeat(1_900)],
+    ]);
 
     const { context, matched, qaPairs } = await knowledgeService.buildContext("hello there");
 
     expect(matched).toBe(false);
     expect(qaPairs).toHaveLength(5);
-    expect(context.sources.flatMap((source) => (source.type === "qa" ? [source.question] : []))).toEqual([
-      "newest",
-      "middle",
-    ]);
+    expect(faqQuestions(context)).toEqual(["newest", "middle", "Are pets welcome?", "Do you have parking?"]);
     expect(context.promptPart).toContain("Business Info:");
     expect(context.promptPart).not.toContain("Page: ");
     expect(context.sources.some((source) => source.type === "text" || source.type === "page")).toBe(false);
@@ -207,18 +277,30 @@ describe("buildContext", () => {
     expect(context.sources.some((source) => source.type === "text")).toBe(false);
   });
 
-  // The merchant with only FAQs: the questions that the tests of the old word matching asked.
-  it.each(["What services do you offer?", "hello", "long policy"])(
-    "gives a merchant without sources the demo FAQ as before for %j",
-    async (question) => {
-      const { knowledgeService } = setUp();
-      knowledgeService.ensureDemoContent();
+  // The merchant with only FAQs: every FAQ is still given, those that match first.
+  it.each([
+    ["hello", ["Do you sell gift cards?", "Are pets welcome?", "Do you have parking?", "What services do you offer?"]],
+    [
+      "Is there parking?",
+      ["Do you have parking?", "Do you sell gift cards?", "Are pets welcome?", "What services do you offer?"],
+    ],
+    [
+      "What services do you offer?",
+      ["What services do you offer?", "Do you sell gift cards?", "Are pets welcome?", "Do you have parking?"],
+    ],
+  ])("gives a merchant without sources every FAQ for %j", async (question, expected) => {
+    const { knowledgeService } = setUp();
+    knowledgeService.ensureDemoContent();
+    await addFaqs(knowledgeService, [
+      ["Do you have parking?", "Yes."],
+      ["Are pets welcome?", "Only guide dogs."],
+      ["Do you sell gift cards?", "Yes."],
+    ]);
 
-      const { context } = await knowledgeService.buildContext(question);
+    const { context } = await knowledgeService.buildContext(question);
 
-      expect(context.sources.flatMap((source) => (source.type === "qa" ? [source.id] : []))).toEqual(["qa_demo_1"]);
-    },
-  );
+    expect(faqQuestions(context)).toEqual(expected);
+  });
 
   it("ranks FAQs by the words they share with the question, then by recency", async () => {
     const { knowledgeService } = setUp();

@@ -25,6 +25,11 @@ export function createSourceDao(db: Database) {
   return {
     get,
 
+    /** Runs the work in one transaction, so that writes to sources and passages happen together or not at all. */
+    inTransaction<T>(work: () => T): T {
+      return db.transaction(work);
+    },
+
     /** Most recently updated first. */
     list(): ContentSource[] {
       return select()

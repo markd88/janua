@@ -41,17 +41,22 @@ export function createSourceService({ sourceDao, passageDao }: { sourceDao: Sour
     add(input: ContentSourceInput): ContentSource {
       if (input.type === "website") throw new BadRequestError("Website sources are not available yet");
       const passages = passagesOfText(input, 0);
-      const { id } = sourceDao.create({ type: "text", name: input.name, text: input.text, status: "ready" });
-      passageDao.replaceForSource(id, passages);
-      return get(id);
+      return sourceDao.inTransaction(() => {
+        const { id } = sourceDao.create({ type: "text", name: input.name, text: input.text, status: "ready" });
+        passageDao.replaceForSource(id, passages);
+        return get(id);
+      });
     },
 
     updateText(id: string, input: TextSourceInput): ContentSource {
       const source = get(id);
       if (source.type !== "text") throw new BadRequestError("Only a text source can be edited");
-      passageDao.replaceForSource(id, passagesOfText(input, source.passageCount));
-      sourceDao.update(id, { name: input.name, text: input.text });
-      return get(id);
+      const passages = passagesOfText(input, source.passageCount);
+      return sourceDao.inTransaction(() => {
+        passageDao.replaceForSource(id, passages);
+        sourceDao.update(id, { name: input.name, text: input.text });
+        return get(id);
+      });
     },
 
     delete(id: string): void {
