@@ -13,15 +13,39 @@ export interface OpenDatabaseOptions {
   migrationsDir?: string;
 }
 
-/** Opens the database, creating the file and its directory if needed, and applies pending migrations. */
+/** The file holds the tables of a version that the migrations do not start from. */
+export class OutdatedDatabaseError extends Error {
+  constructor(filename: string) {
+    super(
+      `The database ${filename} was created by an earlier version of Janua and cannot be upgraded. Move the file away to start with a new database; see CHANGELOG.md.`,
+    );
+    this.name = "OutdatedDatabaseError";
+  }
+}
+
+/**
+ * Opens the database, creating the file and its directory if needed, and applies pending migrations.
+ * Throws OutdatedDatabaseError for a database from before the first migration.
+ */
 export function openDatabase(filename: string, options: OpenDatabaseOptions = {}): Database {
   if (filename !== ":memory:") mkdirSync(dirname(filename), { recursive: true });
   const client = new SqliteDatabase(filename);
   client.pragma("journal_mode = WAL");
   client.pragma("foreign_keys = ON");
   const db = drizzle(client, { schema });
-  migrate(db, { migrationsFolder: options.migrationsDir ?? defaultMigrationsDir() });
+  try {
+    migrate(db, { migrationsFolder: options.migrationsDir ?? defaultMigrationsDir() });
+  } catch (error) {
+    client.close();
+    throw isTableConflict(error) ? new OutdatedDatabaseError(filename) : error;
+  }
   return db;
+}
+
+/** A migration that creates a table which is already there. Drizzle wraps the SQLite error. */
+function isTableConflict(error: unknown): boolean {
+  const cause = error instanceof Error ? error.cause : undefined;
+  return cause instanceof Error && /^table .+ already exists$/.test(cause.message);
 }
 
 export function closeDatabase(db: Database): void {

@@ -1,10 +1,11 @@
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import SqliteDatabase from "better-sqlite3";
 import { sql } from "drizzle-orm";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { createConversationDao } from "../src/conversation/conversation-dao.js";
-import { closeDatabase, openDatabase, type Database } from "../src/db/database.js";
+import { closeDatabase, openDatabase, OutdatedDatabaseError, type Database } from "../src/db/database.js";
 import { createBusinessInfoDao } from "../src/knowledge/business-info-dao.js";
 import { createKnowledgeDao } from "../src/knowledge/knowledge-dao.js";
 import { createSettingsDao } from "../src/site/settings-dao.js";
@@ -62,6 +63,30 @@ describe("openDatabase", () => {
     expect(
       db.get(sql`SELECT name FROM sqlite_master WHERE type = 'table' AND name = '__drizzle_migrations'`),
     ).toBeTruthy();
+  });
+
+  it("explains what to do with a database from an earlier version, and closes it", () => {
+    const file = join(temporaryDirectory(), "janua.db");
+    const old = new SqliteDatabase(file);
+    old.exec("CREATE TABLE conversations (id text PRIMARY KEY NOT NULL)");
+    old.close();
+
+    expect(() => openDatabase(file)).toThrow(OutdatedDatabaseError);
+    expect(() => openDatabase(file)).toThrow(/^[^\n]*janua\.db[^\n]*earlier version[^\n]*CHANGELOG\.md[^\n]*$/);
+    // SQLite removes this file when the last connection closes.
+    expect(existsSync(`${file}-wal`)).toBe(false);
+  });
+
+  it("reports any other migration failure as it is, and closes the database", () => {
+    const directory = temporaryDirectory();
+    const file = join(directory, "janua.db");
+    const migrationsDir = join(directory, "migrations");
+    mkdirSync(join(migrationsDir, "meta"), { recursive: true });
+    writeFileSync(join(migrationsDir, "meta/_journal.json"), '{"entries":[{"tag":"0000_bad","when":1}]}');
+    writeFileSync(join(migrationsDir, "0000_bad.sql"), "CREATE TABLE broken");
+
+    expect(() => openDatabase(file, { migrationsDir })).toThrow(/CREATE TABLE broken/);
+    expect(existsSync(`${file}-wal`)).toBe(false);
   });
 
   it("enforces foreign keys", () => {

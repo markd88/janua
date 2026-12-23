@@ -4,7 +4,7 @@ import { FakeLlmClient } from "./clients/llm/fake-client.js";
 import { OllamaClient } from "./clients/llm/ollama-client.js";
 import { OllamaRuntime } from "./clients/llm/ollama-runtime.js";
 import { OpenAiClient } from "./clients/llm/openai-client.js";
-import { openDatabase } from "./db/database.js";
+import { openDatabase, OutdatedDatabaseError, type Database } from "./db/database.js";
 import { recommendOllamaModel } from "./clients/llm/hardware-util.js";
 import type { LlmClient } from "./clients/llm/llm-types.js";
 import { createApp, createServices, type AppDependencies } from "./app.js";
@@ -14,8 +14,8 @@ import { runFirstRunSetup } from "./site/first-run-service.js";
 const config = loadConfigOrExit();
 const dependencies: AppDependencies = {
   config,
-  db: openDatabase(config.databasePath, { migrationsDir: config.migrationsDir }),
-  llm: createLLMProvider(config.llm),
+  db: openDatabaseOrExit(config),
+  llm: createLlmClient(config.llm),
   requestLogging: true,
 };
 const services = createServices(dependencies);
@@ -101,7 +101,17 @@ function loadConfigOrExit(): AppConfig {
   }
 }
 
-function createLLMProvider(llm: AppConfig["llm"]): LlmClient {
+function openDatabaseOrExit({ databasePath, migrationsDir }: AppConfig): Database {
+  try {
+    return openDatabase(databasePath, { migrationsDir });
+  } catch (error) {
+    if (!(error instanceof OutdatedDatabaseError)) throw error;
+    console.error(`Database error: ${error.message}`);
+    process.exit(1);
+  }
+}
+
+function createLlmClient(llm: AppConfig["llm"]): LlmClient {
   if (llm.provider === "ollama") {
     return new OllamaClient({
       baseUrl: llm.ollamaBaseUrl,
