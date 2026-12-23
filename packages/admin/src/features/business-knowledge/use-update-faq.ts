@@ -22,5 +22,11 @@ export function useUpdateFaq({ id, tags }: QaPair, { onSaved }: { onSaved: (save
     },
   });
   const isSaving = useIsMutating({ mutationKey }) > 0;
-  return { mutate, isSaving };
+
+  function updateFaq(values: FaqValues): void {
+    // The button is disabled a moment after a click, which can be too late for a second one.
+    if (!queryClient.isMutating({ mutationKey })) mutate(values);
+  }
+
+  return { updateFaq, isSaving };
 }

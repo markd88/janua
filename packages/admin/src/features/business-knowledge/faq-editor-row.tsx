@@ -3,7 +3,7 @@ import { useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { Button } from "../../components/ui/button.js";
 import { Input } from "../../components/ui/input.js";
-import { TableRow, TableRowHead } from "../../components/ui/table.js";
+import { TableCell, TableRow } from "../../components/ui/table.js";
 import { Textarea } from "../../components/ui/textarea.js";
 import type { QaPair } from "../../lib/api.js";
 import { faqSchema, type FaqValues } from "./faq-schema.js";
@@ -27,7 +27,7 @@ export function FaqEditorRow({
   onCancel: () => void;
   onSaved: (saved: FaqValues) => void;
 }) {
-  const { mutate, isSaving } = useUpdateFaq(faq, { onSaved });
+  const { updateFaq, isSaving } = useUpdateFaq(faq, { onSaved });
   const { register, handleSubmit, getValues, setFocus } = useForm<FaqValues>({
     resolver: zodResolver(faqSchema),
     defaultValues: draft,
@@ -39,12 +39,12 @@ export function FaqEditorRow({
 
   return (
     <TableRow>
-      <TableRowHead colSpan={3}>
+      <TableCell colSpan={3}>
         <form
           className="grid gap-3"
           // Reaches the form after the field's own handler, so the values already have the edit.
           onChange={() => onChange({ ...getValues() })}
-          onSubmit={handleSubmit((values) => mutate(values))}
+          onSubmit={handleSubmit((values) => updateFaq(values))}
         >
           <Input aria-label="Question" required {...register("question")} />
           <Textarea aria-label="Answer" required {...register("answer")} />
@@ -52,12 +52,13 @@ export function FaqEditorRow({
             <Button type="submit" size="sm" disabled={isSaving}>
               Save
             </Button>
-            <Button variant="outline" size="sm" onClick={onCancel}>
+            {/* A save that is running cannot be taken back, and the editor would open again with the old text. */}
+            <Button variant="outline" size="sm" disabled={isSaving} onClick={onCancel}>
               Cancel
             </Button>
           </div>
         </form>
-      </TableRowHead>
+      </TableCell>
     </TableRow>
   );
 }

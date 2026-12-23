@@ -1,8 +1,9 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { SortableTableHead } from "../../components/sortable-table-head.js";
 import { TablePagination } from "../../components/table-pagination.js";
 import { Table, TableBody, TableHead, TableHeader, TableRow } from "../../components/ui/table.js";
 import type { Pagination, QaPair } from "../../lib/api.js";
+import { useTableSort } from "../../lib/use-table-sort.js";
 import { FaqEditorRow } from "./faq-editor-row.js";
 import { FaqRow } from "./faq-row.js";
 import { sortFaqs, type FaqSort } from "./sort-faqs.js";
@@ -26,13 +27,9 @@ export function FaqTable({
   pagination: Pagination;
   onPageChange: (page: number) => void;
 }) {
-  const [sort, setSort] = useState<FaqSort>({ column: "question", order: "asc" });
-  const { drafts, change, open, cancel, finish, needsFocus } = useFaqDrafts();
+  const { sort, sortBy } = useTableSort<FaqSort["column"]>({ column: "question", order: "asc" });
+  const { drafts, change, open, cancel, finish, remove, needsFocus } = useFaqDrafts();
   const sortedFaqs = useMemo(() => sortFaqs(faqs, sort), [faqs, sort]);
-
-  function sortBy(column: FaqSort["column"]): void {
-    setSort({ column, order: sort.column === column && sort.order === "asc" ? "desc" : "asc" });
-  }
 
   return (
     <div className="min-w-0 overflow-hidden rounded-2xl border border-border">
@@ -64,7 +61,13 @@ export function FaqTable({
                 onSaved={(saved) => finish(faq.id, saved)}
               />
             ) : (
-              <FaqRow key={faq.id} faq={faq} needsFocus={() => needsFocus(faq.id)} onEdit={() => open(faq)} />
+              <FaqRow
+                key={faq.id}
+                faq={faq}
+                needsFocus={() => needsFocus(faq.id)}
+                onEdit={() => open(faq)}
+                onDeleted={() => remove(faq.id)}
+              />
             );
           })}
         </TableBody>

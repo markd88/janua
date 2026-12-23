@@ -9,7 +9,7 @@ export function useAddFaq({ showFirstPage, onAdded }: { showFirstPage: () => Pro
   const queryClient = useQueryClient();
   const showToast = useToast();
   const mutationKey = ["add-faq"];
-  const { mutate, isPending, error } = useMutation({
+  const { mutate, isPending, error, reset } = useMutation({
     mutationKey,
     mutationFn: (values: FaqValues) => createQaPair({ body: { ...values, tags: [] } }),
     onSuccess: async () => {
@@ -26,5 +26,10 @@ export function useAddFaq({ showFirstPage, onAdded }: { showFirstPage: () => Pro
     if (!queryClient.isMutating({ mutationKey })) mutate(values);
   }
 
-  return { addFaq, isPending, error };
+  /** Forgets the error of the last attempt. One that is running goes on. */
+  function clearError(): void {
+    if (error) reset();
+  }
+
+  return { addFaq, isPending, error, clearError };
 }

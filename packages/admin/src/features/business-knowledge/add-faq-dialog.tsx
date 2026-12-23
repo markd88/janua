@@ -17,7 +17,7 @@ export function AddFaqDialog({ showFirstPage }: { showFirstPage: () => Promise<v
     resolver: zodResolver(faqSchema),
     defaultValues: { question: "", answer: "" },
   });
-  const { addFaq, isPending, error } = useAddFaq({
+  const { addFaq, isPending, error, clearError } = useAddFaq({
     showFirstPage,
     onAdded: () => {
       setIsOpen(false);
@@ -25,8 +25,13 @@ export function AddFaqDialog({ showFirstPage }: { showFirstPage: () => Promise<v
     },
   });
 
+  function changeOpen(open: boolean): void {
+    if (open) clearError();
+    setIsOpen(open);
+  }
+
   return (
-    <Dialog open={isOpen} onOpenChange={setIsOpen}>
+    <Dialog open={isOpen} onOpenChange={changeOpen}>
       <DialogTrigger asChild>
         <Button>Add FAQ</Button>
       </DialogTrigger>

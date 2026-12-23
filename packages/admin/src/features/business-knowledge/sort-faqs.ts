@@ -1,6 +1,7 @@
 import type { QaPair } from "../../lib/api.js";
+import type { TableSort } from "../../lib/use-table-sort.js";
 
-export type FaqSort = { column: "question" | "answer"; order: "asc" | "desc" };
+export type FaqSort = TableSort<"question" | "answer">;
 
 export function sortFaqs(faqs: QaPair[], { column, order }: FaqSort): QaPair[] {
   const direction = order === "asc" ? 1 : -1;

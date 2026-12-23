@@ -7,7 +7,7 @@ import type { SetupServer } from "msw/node";
  */
 export function holdAnswer(
   server: SetupServer,
-  method: "get" | "post" | "put" | "patch",
+  method: "get" | "post" | "put" | "patch" | "delete",
   path: string,
 ): { release: () => void } {
   let release: () => void = () => undefined;

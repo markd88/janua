@@ -5,11 +5,12 @@ import { FaqTable } from "./faq-table.js";
 import { useFaqs } from "./use-faqs.js";
 
 export function FaqCard() {
-  const { data, changePage } = useFaqs();
+  const { data, isPending, changePage } = useFaqs();
 
   return (
     <Card title="FAQ" action={<AddFaqDialog showFirstPage={() => changePage(1)} />}>
-      {/* Neither while loading nor after a failure, when nothing is known about the list. */}
+      {isPending ? <p className="text-muted-foreground">Loading FAQ...</p> : null}
+      {/* Not after a failure, when nothing is known about the list. */}
       {data?.items.length === 0 ? (
         <EmptyState
           title="Add your first customer question"

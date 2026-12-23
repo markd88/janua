@@ -1,6 +1,6 @@
 import { MutationCache, notifyManager, QueryCache, QueryClient } from "@tanstack/react-query";
 import { isAuthInvalid, toApiError, type ApiError } from "./api-error.js";
-import { sessionQueryKey, type Session } from "./session.js";
+import { isSignedOut, sessionQueryKey, type Session } from "./session.js";
 
 type RequestMeta = {
   /** The component shows a failure itself, so the error bar ignores these requests. */
@@ -68,7 +68,7 @@ export function createQueryClient({
     const error = toApiError(cause);
     const isExpired = isAuthInvalid(error) && !meta.isSignIn;
     // Late answers to requests of a page that is gone must not replace the message on the sign-in page.
-    if (!meta.isSignIn && queryClient.getQueryData<Session>(sessionQueryKey) === "signed-out") return;
+    if (!meta.isSignIn && isSignedOut(queryClient)) return;
     // A slow request of the session before says nothing about the current one.
     if (isExpired && (sentAt.get(request) ?? 0) < signedInAt) return;
     if (meta.showsOwnError && !isExpired) return;

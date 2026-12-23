@@ -8,13 +8,15 @@ export function FaqRow({
   faq,
   needsFocus,
   onEdit,
+  onDeleted,
 }: {
   faq: QaPair;
   /** Asked once, when the row appears. */
   needsFocus: () => boolean;
   onEdit: () => void;
+  onDeleted: () => void;
 }) {
-  const { deleteFaq, isPending } = useDeleteFaq(faq.id);
+  const { deleteFaq, isDeleting } = useDeleteFaq(faq.id, { onDeleted });
   const editButton = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -24,13 +26,15 @@ export function FaqRow({
   return (
     <TableRow>
       <TableRowHead className="wrap-anywhere">{faq.question}</TableRowHead>
-      <TableCell className="truncate text-muted-foreground">{faq.answer}</TableCell>
+      <TableCell className="text-muted-foreground">
+        <div className="line-clamp-2 wrap-anywhere">{faq.answer}</div>
+      </TableCell>
       <TableCell>
         <div className="flex justify-end gap-2">
-          <Button ref={editButton} variant="outline" size="sm" onClick={onEdit}>
+          <Button ref={editButton} variant="outline" size="sm" disabled={isDeleting} onClick={onEdit}>
             Edit
           </Button>
-          <Button variant="outline" size="sm" className="text-destructive" disabled={isPending} onClick={deleteFaq}>
+          <Button variant="outline" size="sm" className="text-destructive" disabled={isDeleting} onClick={deleteFaq}>
             Delete
           </Button>
         </div>

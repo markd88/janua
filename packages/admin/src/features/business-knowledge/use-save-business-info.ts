@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { updateBusinessInfo, type BusinessInfo } from "../../lib/api.js";
-import { sessionQueryKey, type Session } from "../../lib/session.js";
+import { isSignedOut } from "../../lib/session.js";
 import { useToast } from "../../lib/toast.js";
 
 /** Marks the saves that are running. */
@@ -23,7 +23,7 @@ export function useSaveBusinessInfo(): (businessInfo: BusinessInfo) => Promise<v
 
   return async (businessInfo) => {
     // The session may have ended while this save was waiting. It would only be refused.
-    if (queryClient.getQueryData<Session>(sessionQueryKey) === "signed-out") return;
+    if (isSignedOut(queryClient)) return;
     await mutateAsync(businessInfo).catch(() => undefined);
   };
 }

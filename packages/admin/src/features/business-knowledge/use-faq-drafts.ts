@@ -36,8 +36,13 @@ export function useFaqDrafts() {
       setDrafts((current) => {
         const draft = current[id];
         const isSaved = draft?.question === saved.question && draft.answer === saved.answer;
-        return isSaved ? { ...current, [id]: undefined } : current;
+        // A new object in either case, so that the effect above runs and no later row takes the focus.
+        return { ...current, [id]: isSaved ? undefined : draft };
       });
+    },
+    /** For a FAQ that no longer exists. */
+    remove(id: string): void {
+      change(id, undefined);
     },
     /**
      * Whether a row that has just appeared should take the focus: it replaced the one that was clicked, and the focus

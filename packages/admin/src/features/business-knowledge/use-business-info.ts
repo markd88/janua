@@ -5,13 +5,13 @@ import { businessInfoSchema } from "./business-info-schema.js";
 import { saveBusinessInfoKey } from "./use-save-business-info.js";
 
 /**
- * The stored business info as it was when the page was opened, or undefined until it has loaded. It never changes
- * after that, because the form takes over from there.
+ * Loads the stored business info. `data` never changes after that, because the form takes over from there.
+ * `isPending` is false after loading has failed.
  */
-export function useBusinessInfo(): BusinessInfo | undefined {
+export function useBusinessInfo() {
   // Leaving the page may have started a save. Coming back before it is done would load the info from before it.
   const isSaving = useIsMutating({ mutationKey: saveBusinessInfoKey }) > 0;
-  const { data } = useQuery({
+  return useQuery({
     queryKey: ["business-info"],
     queryFn: fetchBusinessInfo,
     enabled: !isSaving,
@@ -19,7 +19,6 @@ export function useBusinessInfo(): BusinessInfo | undefined {
     // Forgotten when the page is left, so that opening it again starts with what is stored then.
     gcTime: 0,
   });
-  return data;
 }
 
 async function fetchBusinessInfo(): Promise<BusinessInfo> {

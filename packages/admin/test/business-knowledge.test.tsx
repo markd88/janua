@@ -130,6 +130,42 @@ describe("business info", () => {
     expect(state.businessInfo.businessName).toBe("Harbor Dental");
   });
 
+  it("says what to do and keeps the edit when auto-save cannot reach the server", async () => {
+    const { server, requests, state } = createFakeServer({ businessInfo });
+    const { user } = renderAdmin({ route: "/knowledge" });
+    const name = await screen.findByDisplayValue("Harbor Dental");
+    server.use(http.put("/api/admin/business-info", () => HttpResponse.error(), { once: true }));
+
+    await user.type(name, "s");
+
+    expect(await screen.findByText("Could not reach the server. Check your connection and try again.")).toBeVisible();
+    expect(name).toHaveValue("Harbor Dentals");
+    expect(screen.queryByText("Business info saved")).not.toBeInTheDocument();
+    expect(state.businessInfo.businessName).toBe("Harbor Dental");
+
+    await user.click(screen.getByRole("button", { name: "Save Business Info" }));
+
+    expect(await screen.findByText("Business info saved")).toBeVisible();
+    expect(saves(requests)).toHaveLength(1);
+    expect(state.businessInfo.businessName).toBe("Harbor Dentals");
+  });
+
+  it("says that the info is loading, but not after loading has failed", async () => {
+    const { server, failNext } = createFakeServer({ businessInfo });
+    failNext("GET", "/api/admin/business-info", 500, "SERVER_ERROR", "The database is unavailable");
+    const { release } = holdAnswer(server, "get", "/api/admin/business-info");
+    renderAdmin({ route: "/knowledge" });
+
+    try {
+      expect(await screen.findByText("Loading business info...")).toBeVisible();
+    } finally {
+      release();
+    }
+
+    expect(await screen.findByText("The database is unavailable")).toBeVisible();
+    expect(screen.queryByText("Loading business info...")).not.toBeInTheDocument();
+  });
+
   it("keeps an email address the server refuses, and says why", async () => {
     const { requests, state } = createFakeServer({ businessInfo });
     const { user } = renderAdmin({ route: "/knowledge" });
@@ -509,6 +545,22 @@ describe("the FAQ", () => {
     expect(await screen.findByText("Add your first customer question")).toBeVisible();
   });
 
+  it("says that the questions are loading, but not after loading has failed", async () => {
+    const { server, failNext } = createFakeServer({ knowledge: [walkIns] });
+    failNext("GET", "/api/admin/knowledge", 500, "SERVER_ERROR", "The database is unavailable");
+    const { release } = holdAnswer(server, "get", "/api/admin/knowledge");
+    renderAdmin({ route: "/knowledge" });
+
+    try {
+      expect(await screen.findByText("Loading FAQ...")).toBeVisible();
+    } finally {
+      release();
+    }
+
+    expect(await screen.findByText("The database is unavailable")).toBeVisible();
+    expect(screen.queryByText("Loading FAQ...")).not.toBeInTheDocument();
+  });
+
   it.each([
     ["is null", null],
     ["is a text", "Welcome"],
@@ -850,5 +902,132 @@ describe("the FAQ", () => {
 
     expect(await screen.findByText("Q&A added")).toBeVisible();
     expect(requests.filter((request) => request.method === "POST")).toHaveLength(1);
+  });
+
+  it("saves an edited question once when Save is clicked twice", async () => {
+    const { requests } = createFakeServer({ knowledge: [walkIns] });
+    const { user } = renderAdmin({ route: "/knowledge" });
+    await openEditor(user, "Do you take walk-ins?");
+
+    await user.dblClick(screen.getByRole("button", { name: "Save" }));
+
+    expect(await screen.findByText("Q&A updated")).toBeVisible();
+    expect(requests.filter((request) => request.method === "PUT")).toHaveLength(1);
+  });
+
+  it("cannot cancel the editor while its save is in progress, only before and after", async () => {
+    const { server, failNext } = createFakeServer({ knowledge: [walkIns] });
+    const { user } = renderAdmin({ route: "/knowledge" });
+    await openEditor(user, "Do you take walk-ins?");
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
+    failNext("PUT", "/api/admin/knowledge/qa_1", 500, "SERVER_ERROR", "The database is read-only");
+    const { release } = holdAnswer(server, "put", "/api/admin/knowledge/qa_1");
+
+    try {
+      await user.click(screen.getByRole("button", { name: "Save" }));
+      // Closed now, the editor would open again with the text from before the save.
+      await waitFor(() => expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled());
+    } finally {
+      release();
+    }
+
+    await screen.findByText("The database is read-only");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled());
+  });
+
+  it("cannot edit a question that is being deleted, also after coming back to the page", async () => {
+    const { server } = createFakeServer({ knowledge: [walkIns] });
+    const { user } = renderAdmin({ route: "/knowledge" });
+    const { release } = holdAnswer(server, "delete", "/api/admin/knowledge/qa_1");
+
+    try {
+      await user.click(await screen.findByRole("button", { name: "Delete" }));
+      await waitFor(() => expect(screen.getByRole("button", { name: "Edit" })).toBeDisabled());
+
+      await user.click(screen.getByRole("link", { name: "Website Widget" }));
+      await screen.findByRole("heading", { name: "Install widget" });
+      await user.click(screen.getByRole("link", { name: "Business Knowledge" }));
+      expect(await screen.findByRole("button", { name: "Edit" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Delete" })).toBeDisabled();
+    } finally {
+      release();
+    }
+
+    expect(await screen.findByText("Q&A deleted")).toBeVisible();
+    expect(await screen.findByText("Add your first customer question")).toBeVisible();
+  });
+
+  it("forgets the text of an edited question that is deleted", async () => {
+    const { state } = createFakeServer({ knowledge: twentyOneQuestions });
+    const { user } = renderAdmin({ route: "/knowledge" });
+    const row = within(await screen.findByRole("row", { name: /^Question 2 / }));
+    const edit = row.getByRole("button", { name: "Edit" });
+
+    fireEvent.click(row.getByRole("button", { name: "Delete" }));
+    // Right after it, before the button is disabled.
+    fireEvent.click(edit);
+    expect(screen.getByRole("textbox", { name: "Question" })).toHaveValue("Question 2");
+    await screen.findByText("Q&A deleted");
+    expect(screen.queryByRole("textbox", { name: "Question" })).not.toBeInTheDocument();
+
+    // The same question once more, which shows whether its text is still there.
+    state.knowledge = twentyOneQuestions;
+    await user.click(within(screen.getByRole("row", { name: /^Question 3 / })).getByRole("button", { name: "Delete" }));
+
+    expect(await screen.findByRole("rowheader", { name: "Question 2" })).toBeVisible();
+  });
+
+  it("does not take the focus when a question comes into view that was edited further during its save", async () => {
+    const { server } = createFakeServer({ knowledge: twentyOneQuestions });
+    const { user } = renderAdmin({ route: "/knowledge" });
+    // The first one, which stays on the first page when it is saved.
+    await openEditor(user, "Question 1");
+    const { release } = holdAnswer(server, "put", "/api/admin/knowledge/qa_1");
+    try {
+      await user.click(screen.getByRole("button", { name: "Save" }));
+      await user.type(screen.getByRole("textbox", { name: "Answer" }), " By card too.");
+    } finally {
+      release();
+    }
+    await screen.findByText("Q&A updated");
+
+    // Unlike a real click, this leaves the focus where it is, on a field that then goes away.
+    fireEvent.click(screen.getByRole("button", { name: "Go to next page" }));
+    await screen.findByText("Question 21");
+    expect(document.body).toHaveFocus();
+    fireEvent.click(screen.getByRole("button", { name: "Go to previous page" }));
+
+    expect(await screen.findByRole("textbox", { name: "Question" })).toBeVisible();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(document.body).toHaveFocus();
+  });
+
+  it("does not announce the editor as the heading of its row", async () => {
+    createFakeServer({ knowledge: [walkIns] });
+    const { user } = renderAdmin({ route: "/knowledge" });
+
+    await openEditor(user, "Do you take walk-ins?");
+
+    expect(screen.getByRole("textbox", { name: "Question" })).toBeVisible();
+    expect(screen.queryByRole("rowheader")).not.toBeInTheDocument();
+  });
+
+  it("shows no error of an earlier attempt when the Add FAQ dialog is opened again", async () => {
+    const { failNext } = createFakeServer({ knowledge: [walkIns] });
+    const { user } = renderAdmin({ route: "/knowledge" });
+    await user.click(await screen.findByRole("button", { name: "Add FAQ" }));
+    const dialog = within(screen.getByRole("dialog"));
+    await user.type(dialog.getByRole("textbox", { name: "Question" }), "Do you offer refunds?");
+    await user.type(dialog.getByRole("textbox", { name: "Answer" }), "Within 30 days.");
+    failNext("POST", "/api/admin/knowledge", 500, "SERVER_ERROR", "The database is read-only");
+    await user.click(dialog.getByRole("button", { name: "Add FAQ" }));
+    await dialog.findByText("The database is read-only");
+
+    await user.click(dialog.getByRole("button", { name: "Close" }));
+    await user.click(screen.getByRole("button", { name: "Add FAQ" }));
+
+    const reopened = within(screen.getByRole("dialog"));
+    expect(reopened.queryByText("The database is read-only")).not.toBeInTheDocument();
+    expect(reopened.getByRole("textbox", { name: "Question" })).toHaveValue("Do you offer refunds?");
   });
 });
