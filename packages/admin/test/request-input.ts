@@ -29,12 +29,7 @@ export function parseBusinessInfo(body: unknown): BusinessInfo {
     address: text(fields.address, "address", { max: 500 }, issues),
     storeHours: text(fields.storeHours, "storeHours", { max: 500 }, issues),
     services: text(fields.services, "services", { max: 4_000 }, issues),
-    customFields: Object.fromEntries(
-      Object.entries((fields.customFields ?? {}) as Fields).map(([key, value]) => {
-        if (key.trim().length > 120) issues.push(`customFields.${key}: Invalid key in record`);
-        return [key.trim(), text(value, `customFields.${key}`, { max: 1_000 }, issues)];
-      }),
-    ),
+    customFields: customFields(fields.customFields, issues),
   }));
 }
 
@@ -42,13 +37,7 @@ export function parseQaPair(body: unknown): Pick<QaPair, "question" | "answer" |
   return parse(body, (fields, issues) => {
     const question = text(fields.question, "question", { min: 1, max: 1_000 }, issues);
     const answer = text(fields.answer, "answer", { min: 1, max: 8_000 }, issues);
-    const tags = (fields.tags ?? []) as unknown[];
-    if (tags.length > 20) issues.push("tags: Too big: expected array to have <=20 items");
-    return {
-      question,
-      answer,
-      tags: tags.map((tag, index) => text(tag, `tags.${index}`, { min: 1, max: 64 }, issues)),
-    };
+    return { question, answer, tags: tags(fields.tags, issues) };
   });
 }
 
@@ -77,13 +66,46 @@ function text(
   issues: string[],
 ): string {
   if (typeof value !== "string") {
-    issues.push(`${path}: Invalid input: expected string, received ${typeof value}`);
+    issues.push(`${path}: Invalid input: expected string, received ${typeName(value)}`);
     return "";
   }
   const result = isTrimmed ? value.trim() : value;
-  if (result.length < min) issues.push(`${path}: Too small: expected string to have >=${min} characters`);
-  if (result.length > max) issues.push(`${path}: Too big: expected string to have <=${max} characters`);
+  // Characters as the API counts them: an emoji is one, although its `length` is 2.
+  const { length } = [...result];
+  if (length < min) issues.push(`${path}: Too small: expected string to have >=${min} characters`);
+  if (length > max) issues.push(`${path}: Too big: expected string to have <=${max} characters`);
   return result;
+}
+
+/** Only a missing field gets the default. The API refuses null. */
+function customFields(value: unknown, issues: string[]): BusinessInfo["customFields"] {
+  if (value === undefined) return {};
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    issues.push(`customFields: Invalid input: expected record, received ${typeName(value)}`);
+    return {};
+  }
+  return Object.fromEntries(
+    Object.entries(value).map(([key, item]) => {
+      if ([...key.trim()].length > 120) issues.push(`customFields.${key}: Invalid key in record`);
+      return [key.trim(), text(item, `customFields.${key}`, { max: 1_000 }, issues)];
+    }),
+  );
+}
+
+/** Only a missing field gets the default. The API refuses null. */
+function tags(value: unknown, issues: string[]): string[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) {
+    issues.push(`tags: Invalid input: expected array, received ${typeName(value)}`);
+    return [];
+  }
+  if (value.length > 20) issues.push("tags: Too big: expected array to have <=20 items");
+  return value.map((tag, index) => text(tag, `tags.${index}`, { min: 1, max: 64 }, issues));
+}
+
+function typeName(value: unknown): string {
+  if (value === null) return "null";
+  return Array.isArray(value) ? "array" : typeof value;
 }
 
 /** An address or exactly "": the API refuses an email of only spaces. */
