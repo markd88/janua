@@ -112,8 +112,9 @@ export function createAdminAuthApi({
  * Those share one limit for every path: the guard answers on any path, so a new one must not allow more guesses.
  * Once it is used up, the address cannot use a valid API key either. Otherwise the key that is not refused would be
  * the right one, and guessing could go on. Sessions still work: their tokens are too long to guess.
- * Login attempts are not counted here. They have their own, lower limit, and any website can make a browser send GET
- * requests that use up this one, which would block signing in.
+ * Login attempts are not counted here but have their own, lower limit, so that other traffic from a shared address
+ * cannot block signing in. That includes cross-site requests that `createSameOriginMiddleware` cannot recognize because
+ * the browser sends neither `Origin` nor `Sec-Fetch-Site`, such as a GET to a plain HTTP address.
  */
 export function createAdminRateLimitKeyResolver({
   adminAuthService,

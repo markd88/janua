@@ -79,7 +79,7 @@ JSON endpoints are declared with `createRoute` and registered with `api.openapi`
 - Give every route a unique `operationId`.
 - List endpoints take `paginationQuerySchema`, declare their response with `pageSchema(itemSchema)` and return `paginate(...)`: `{ items, pagination }`. All three are in `common/http/pagination.ts`.
 - Admin endpoints start with `/api/admin/` and set `security: ADMIN_SECURITY`. That field only documents them. The guard itself is middleware in `admin-auth/admin-auth-api.ts` and covers only routes mounted after it, so keep `createAdminAuthApi` first in `app.ts`. The same-origin check and the Admin rate limits are middleware that `app.ts` adds before it, in that order.
-- Public endpoints called by the widget need CORS and a rate limit, which `app.ts` adds per path. The limit on the size of request bodies covers all of `/api/*` and runs between the two, so that browsers can read the 413 and nothing reads the body earlier. They also have to check the site token with `siteService.assertSiteToken`.
+- Public endpoints called by the widget need CORS and a rate limit, which `app.ts` adds per path. The limit on the size of request bodies covers all of `/api/*` and runs between the two, so that browsers can read the 413 and nothing else reads the body earlier. They also have to check the site token with `siteService.assertSiteToken`.
 
 Run `pnpm gen:openapi` after changing a route or a schema and commit the result. Never edit `openapi.json` by hand. `pnpm check:openapi` regenerates it and fails if it differs from the version in git's index, so stage the new file before running it.
 

@@ -1,3 +1,10 @@
+# Docker's default keeps container logs without a limit, and Janua logs every request.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 services:
   app:
     build: .
@@ -42,6 +49,7 @@ services:
       - ./data:/app/data
       - ./config:/app/config:ro
       - ./logs:/app/logs
+    logging: *logging
     restart: unless-stopped
 
   ollama:
@@ -60,6 +68,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: 12
+    logging: *logging
     restart: unless-stopped
 
 volumes:

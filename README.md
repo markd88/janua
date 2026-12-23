@@ -101,7 +101,7 @@ Before exposing Janua publicly:
 - Change the default Admin password with `JANUA_ADMIN_PASSWORD`, `JANUA_ADMIN_PASSWORD_HASH`, or `admin.password` in `config/agent-config.json`. This signs everyone out at the next start.
 - If scripts need the Admin API, set `JANUA_ADMIN_API_KEY` to a long random value, for example from `openssl rand -hex 32`. It gives the same access as the password. Without a key, only signing in with the password works.
 - Set `JANUA_PUBLIC_BASE_URL` to the public URL where Janua is hosted. With an `https` URL, browsers send the Admin session cookie only over HTTPS.
-- Serve Janua over HTTPS through a reverse proxy: see [Running behind a reverse proxy](#running-behind-a-reverse-proxy). Unless `JANUA_PUBLIC_BASE_URL` is an `https` URL, the Admin also works over plain HTTP, but then the password and visitors' messages travel unencrypted. With an `https` URL, signing in at a plain HTTP address does not work, because the browser drops the `Secure` cookie. Browsers make an exception for `localhost` and `127.0.0.1`.
+- Serve Janua over HTTPS through a reverse proxy: see [Running behind a reverse proxy](#running-behind-a-reverse-proxy). Unless `JANUA_PUBLIC_BASE_URL` is an `https` URL, the Admin also works over plain HTTP, but then the password and visitors' messages travel unencrypted. With an `https` URL, signing in at a plain HTTP address does not work, because the browser drops the `Secure` cookie. Most browsers make an exception for `localhost` and `127.0.0.1`.
 - Keep Ollama private: its API has no authentication, so Docker Compose publishes port 11434 only on `127.0.0.1`.
 - Set `JANUA_ALLOWED_ORIGINS` to the website origins that are allowed to use the widget.
 - Keep rate limiting on, especially for public chat requests.
@@ -116,9 +116,21 @@ The widget `data-token` is public and can be copied, so anyone can send chat req
 
 Request bodies over 100 KB are refused.
 
-The address is that of the network connection. IPv6 addresses count per /64 network. Where every connection seems to come from one address, all visitors share these limits, and failed logins by anyone block Admin sign-in for everyone until the window ends. Sessions that are already signed in keep working. This happens behind a reverse proxy without the settings below, and where the container runtime hides client addresses, as Docker Desktop does.
+The address is that of the network connection. IPv6 addresses count per /64 network. If the server sees one address for many visitors, they share these limits, and login attempts by any of them can block Admin sign-in for all of them until the window ends. Sessions that are already signed in keep working. This happens:
 
-Many addresses together can still send many messages, so set a spending limit with your model provider too.
+- behind a reverse proxy without the settings below;
+- where the container runtime hides client addresses. Docker Desktop does this, and Docker on a Linux server may do it for IPv6 connections to a published port.
+
+To check, run `curl -si <your Janua URL>/api/widget-config` from two different networks within a minute, and over IPv6 too if your server has it. The 400 response is expected. If `X-RateLimit-Remaining` continues counting down on the second network instead of starting again, both share one address. In that case, put a reverse proxy in front, directly on the server rather than in a container, and use the settings below.
+
+The limits slow abuse down but do not stop it:
+
+- **One address can keep going all day** at the rates above: by default 60 chat messages and 60 lead forms every minute. One chat message can cause up to three model requests.
+- **Every accepted lead form calls your webhook**, if you have set one, so fake leads reach whatever is behind it.
+- **The database grows with anonymous requests.** They create conversations, messages and leads. By default, conversations are deleted 30 days after their last activity. Leads are never deleted. Watch the free disk space.
+- **Someone with many addresses** is limited only by what your server can handle. Use a strong Admin password, and set a spending limit with your model provider.
+
+Docker Compose keeps at most 50 MB of container logs per service, in five files of 10 MB; older lines are deleted.
 
 ### Running behind a reverse proxy
 
