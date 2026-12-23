@@ -52,16 +52,22 @@ const getAdminSessionRoute = createRoute({
   },
 });
 
-/** Refuses requests that a browser sent from another site. Put it before the limits, so that they do not count these. */
-export const requireSameOrigin: MiddlewareHandler = async (c, next) => {
-  if (!isSameOriginRequest(c)) throw new ForbiddenError("Admin API requires a same-origin request");
-  await next();
-};
+/**
+ * Refuses requests that a browser sent from another site. Put it before the limits, so that they do not count these.
+ * The origin of `publicBaseUrl` is accepted too: behind a proxy that terminates TLS, the server sees another one.
+ */
+export function createSameOriginMiddleware(publicBaseUrl: string): MiddlewareHandler {
+  const publicOrigin = publicBaseUrl ? new URL(publicBaseUrl).origin : undefined;
+  return async (c, next) => {
+    if (!isSameOriginRequest(c, publicOrigin)) throw new ForbiddenError("Admin API requires a same-origin request");
+    await next();
+  };
+}
 
 /**
  * Login and logout, plus the guard for every other `/api/admin/*` route.
  * Mount it before the APIs that define those routes: the guard only covers what is registered after it.
- * It relies on `requireSameOrigin` having run.
+ * It relies on `createSameOriginMiddleware` having run.
  */
 export function createAdminAuthApi({
   adminAuthService,
@@ -75,13 +81,14 @@ export function createAdminAuthApi({
 
   api.openapi(adminLoginRoute, (c) => {
     const { token, expiresAt } = adminAuthService.login(c.req.valid("json").password);
-    c.header("Set-Cookie", buildSessionCookie(token, expiresAt, config.production));
+    const maxAge = Math.max(0, Math.floor((Date.parse(expiresAt) - Date.now()) / 1000));
+    c.header("Set-Cookie", sessionCookie(token, maxAge, isSecureSite(c, config.publicBaseUrl)));
     return c.json({ authenticated: true as const, expiresAt }, 200);
   });
 
   api.openapi(adminLogoutRoute, (c) => {
     adminAuthService.logout(readCookie(c, ADMIN_SESSION_COOKIE));
-    c.header("Set-Cookie", clearSessionCookie(config.production));
+    c.header("Set-Cookie", sessionCookie("", 0, isSecureSite(c, config.publicBaseUrl)));
     return c.json({ success: true as const }, 200);
   });
 
@@ -154,7 +161,7 @@ function registerSecuritySchemes({ openAPIRegistry }: OpenAPIHono): void {
   });
 }
 
-function isSameOriginRequest(c: Context): boolean {
+function isSameOriginRequest(c: Context, publicOrigin: string | undefined): boolean {
   const fetchSite = c.req.header("sec-fetch-site");
   if (fetchSite && fetchSite !== "same-origin" && fetchSite !== "none") return false;
 
@@ -162,7 +169,8 @@ function isSameOriginRequest(c: Context): boolean {
   if (!origin) return true;
 
   try {
-    return new URL(origin).origin === new URL(c.req.url).origin;
+    const requestOrigin = new URL(origin).origin;
+    return requestOrigin === publicOrigin || requestOrigin === new URL(c.req.url).origin;
   } catch {
     return false;
   }
@@ -184,13 +192,12 @@ function readCookie(c: Context, name: string): string | undefined {
   return undefined;
 }
 
-function buildSessionCookie(token: string, expiresAt: string, production: boolean): string {
-  const secure = production ? "; Secure" : "";
-  const maxAge = Math.max(0, Math.floor((Date.parse(expiresAt) - Date.now()) / 1000));
-  return `${ADMIN_SESSION_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure}`;
+/** Whether browsers use HTTPS. The request alone cannot tell behind a proxy, so the public URL decides if it is set. */
+function isSecureSite(c: Context, publicBaseUrl: string): boolean {
+  return new URL(publicBaseUrl || c.req.url).protocol === "https:";
 }
 
-function clearSessionCookie(production: boolean): string {
-  const secure = production ? "; Secure" : "";
-  return `${ADMIN_SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure}`;
+function sessionCookie(token: string, maxAgeSeconds: number, secure: boolean): string {
+  const attributes = `Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSeconds}${secure ? "; Secure" : ""}`;
+  return `${ADMIN_SESSION_COOKIE}=${token}; ${attributes}`;
 }

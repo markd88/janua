@@ -3,7 +3,7 @@ import {
   createAdminAuthApi,
   createAdminLoginRateLimitKeyResolver,
   createAdminRateLimitKeyResolver,
-  requireSameOrigin,
+  createSameOriginMiddleware,
 } from "./admin-auth/admin-auth-api.js";
 import { createAdminAuthDao } from "./admin-auth/admin-auth-dao.js";
 import { createAdminAuthService } from "./admin-auth/admin-auth-service.js";
@@ -97,12 +97,13 @@ export function createApp(dependencies: AppDependencies, services = createServic
     createRateLimitMiddleware(chatRateLimit, chatRateLimitKey),
   );
 
-  app.use("/api/admin/*", requireSameOrigin);
+  app.use("/api/admin/*", createSameOriginMiddleware(config.publicBaseUrl));
   const { trustProxy } = adminRateLimit;
   const adminRateLimitKey = createAdminRateLimitKeyResolver({ adminAuthService, trustProxy });
   app.use("/api/admin/*", createRateLimitMiddleware(adminRateLimit, adminRateLimitKey));
   const adminLoginRateLimitKey = createAdminLoginRateLimitKeyResolver(adminLoginRateLimit.trustProxy);
-  app.use("/api/admin/login", createRateLimitMiddleware(adminLoginRateLimit, adminLoginRateLimitKey));
+  // Only POST: any website can make a browser send GET requests, which would use up its login attempts.
+  app.post("/api/admin/login", createRateLimitMiddleware(adminLoginRateLimit, adminLoginRateLimitKey));
 
   // First, because it guards the admin routes of the APIs mounted after it.
   app.route("/", createAdminAuthApi({ adminAuthService, config }));

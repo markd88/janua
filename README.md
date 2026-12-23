@@ -100,9 +100,10 @@ Before exposing Janua publicly:
 
 - Change the default Admin password with `JANUA_ADMIN_PASSWORD`, `JANUA_ADMIN_PASSWORD_HASH`, or `admin.password` in `config/agent-config.json`.
 - Change the default Admin API key with `JANUA_ADMIN_API_KEY`. It gives the same access as the password, and also defaults to `admin-key`.
-- Set `JANUA_PUBLIC_BASE_URL` to the public URL where Janua is hosted.
+- Set `JANUA_PUBLIC_BASE_URL` to the public URL where Janua is hosted. With an `https` URL, browsers send the Admin session cookie only over HTTPS.
+- Serve Janua over HTTPS through a reverse proxy: see [Running behind a reverse proxy](#running-behind-a-reverse-proxy). The Admin also works over plain HTTP, but then the password and visitors' messages travel unencrypted.
 - Set `JANUA_ALLOWED_ORIGINS` to the website origins that are allowed to use the widget.
-- Keep rate limiting on, especially for public chat requests. If Janua runs behind a reverse proxy, set `JANUA_TRUST_PROXY=true`, or all visitors share one limit: see the conditions below.
+- Keep rate limiting on, especially for public chat requests.
 - Before upgrades, read the [changelog](./CHANGELOG.md), stop Janua, and back up the `data` folder and `config/agent-config.json`.
 - Test the full lead flow from widget question to `Lead Inbox`.
 
@@ -112,13 +113,45 @@ The widget `data-token` is public and can be copied, so anyone can send chat req
 - **Per conversation:** 10 chat messages (`JANUA_CHAT_RATE_LIMIT_MAX`).
 - **Admin:** 10 login attempts per address (`JANUA_ADMIN_LOGIN_RATE_LIMIT_MAX`), and 120 requests per address without a valid session or API key (`JANUA_ADMIN_RATE_LIMIT_MAX`). An address that uses up the second limit cannot use a valid API key either until the window ends, so scripts that share an address with someone guessing keys are blocked too.
 
-The address is that of the network connection. IPv6 addresses count per /64 network. Behind a reverse proxy, every connection comes from the proxy, so Janua can only tell visitors apart with `JANUA_TRUST_PROXY=true`. It then uses the last entry of `X-Forwarded-For`, or `X-Real-IP` if that header is missing.
-
-- **Turn it on only if your proxy appends the visitor's address to `X-Forwarded-For`, overwrites the header, or removes it and sets `X-Real-IP`.** A proxy that sets only `X-Real-IP` and passes the client's `X-Forwarded-For` on lets clients choose their address. So does having no proxy at all.
-- **Only one proxy is supported.** Behind two, the last entry is the address of the outer one.
-- **Without it behind a proxy, all visitors count as one address.** They share the chat limit, and failed logins by anyone block Admin sign-in for everyone until the window ends. Sessions that are already signed in keep working. The same happens where the container runtime hides client addresses, as Docker Desktop does.
+The address is that of the network connection. IPv6 addresses count per /64 network. Where every connection seems to come from one address, all visitors share these limits, and failed logins by anyone block Admin sign-in for everyone until the window ends. Sessions that are already signed in keep working. This happens behind a reverse proxy without the settings below, and where the container runtime hides client addresses, as Docker Desktop does.
 
 Many addresses together can still send many messages, so set a spending limit with your model provider too.
+
+### Running behind a reverse proxy
+
+A reverse proxy handles HTTPS and passes requests on to Janua over plain HTTP. Three settings are needed:
+
+1. **`JANUA_PUBLIC_BASE_URL`**: the address people open, such as `https://chat.example.com`. The Admin accepts requests from this origin. Without it, signing in through an HTTPS proxy fails with a 403.
+2. **`JANUA_TRUST_PROXY=true`**: takes the visitor's address from the proxy instead of the connection.
+3. **In the proxy, `X-Forwarded-For`**: the proxy must overwrite this header with the visitor's address, or append the address to it. Janua uses the last entry.
+
+In `.env`:
+
+```bash
+JANUA_PUBLIC_BASE_URL=https://chat.example.com
+JANUA_TRUST_PROXY=true
+```
+
+In nginx, on the same machine and with Janua on its default port:
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name chat.example.com;
+    ssl_certificate     /path/to/fullchain.pem;
+    ssl_certificate_key /path/to/privkey.pem;
+
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_buffering off;  # Show chat replies as they are written.
+    }
+}
+```
+
+- **Keep Janua's own port closed to the outside**, for example with a firewall. With `JANUA_TRUST_PROXY=true`, anyone who gets around the proxy can choose the address they are counted as. For the same reason, leave the setting off when there is no proxy.
+- **Only one proxy is supported.** Behind two, such as a CDN in front of nginx, the last entry is the address of the outer proxy, not the visitor's.
+- If `X-Forwarded-For` is missing, Janua uses `X-Real-IP`. A proxy that sets only `X-Real-IP` must also remove the `X-Forwarded-For` that clients send.
 
 ## Configuration
 

@@ -8,6 +8,14 @@ import { openDatabase } from "../src/db/database.js";
 import { hashSessionToken } from "../src/admin-auth/password-util.js";
 import { adminHeaders, createTestApp, testConfig } from "./test-app.js";
 
+function login(app: Hono, password: string, headers: Record<string, string> = {}, server = "http://localhost") {
+  return app.request(`${server}/api/admin/login`, {
+    method: "POST",
+    body: JSON.stringify({ password }),
+    headers: { "Content-Type": "application/json", ...headers },
+  });
+}
+
 describe("Admin auth API", () => {
   it("rejects admin requests without the admin key", async () => {
     const { app } = createTestApp();
@@ -183,18 +191,72 @@ describe("Admin auth API", () => {
   });
 });
 
+describe("Admin at a public URL", () => {
+  const PROXIED_SERVER = "http://internal:3000";
+
+  it.each([
+    "https://chat.example.com",
+    "https://chat.example.com/",
+    "https://chat.example.com/janua/",
+    "HTTPS://Chat.Example.com:443",
+  ])("signs in behind a proxy that terminates TLS when the public URL is %s", async (publicUrl) => {
+    const { app } = createTestApp({ env: { JANUA_PUBLIC_BASE_URL: publicUrl } });
+    const response = await login(app, DEFAULT_ADMIN_KEY, { Origin: "https://chat.example.com" }, PROXIED_SERVER);
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("set-cookie")).toMatch(/; Secure$/);
+  });
+
+  it.each([
+    ["another site", { Origin: "https://evil.example" }],
+    ["the public host without TLS", { Origin: "http://chat.example.com" }],
+    ["another port of the public host", { Origin: "https://chat.example.com:8443" }],
+    ["an opaque origin", { Origin: "null" }],
+    ["a request marked as cross-site", { Origin: "https://chat.example.com", "Sec-Fetch-Site": "cross-site" }],
+  ])("refuses %s", async (_name, headers) => {
+    const { app } = createTestApp({ env: { JANUA_PUBLIC_BASE_URL: "https://chat.example.com" } });
+
+    expect((await login(app, DEFAULT_ADMIN_KEY, headers, PROXIED_SERVER)).status).toBe(403);
+  });
+
+  it("refuses an origin that differs from the server's when there is no public URL", async () => {
+    const { app } = createTestApp();
+    const response = await login(app, DEFAULT_ADMIN_KEY, { Origin: "https://chat.example.com" }, PROXIED_SERVER);
+
+    expect(response.status).toBe(403);
+  });
+
+  it.each([
+    { publicUrl: "", server: "http://203.0.113.5:3000", secure: false },
+    { publicUrl: "", server: "https://chat.example.com", secure: true },
+    { publicUrl: "http://chat.example.com", server: "http://203.0.113.5:3000", secure: false },
+    { publicUrl: "http://chat.example.com", server: "https://chat.example.com", secure: false },
+    { publicUrl: "https://chat.example.com", server: "http://203.0.113.5:3000", secure: true },
+  ])(
+    "sets and clears a cookie with Secure $secure for public URL '$publicUrl' and server $server",
+    async ({ publicUrl, server, secure }) => {
+      const { app } = createTestApp({ env: { NODE_ENV: "production", JANUA_PUBLIC_BASE_URL: publicUrl } });
+      const signedIn = await login(app, DEFAULT_ADMIN_KEY, { Origin: server }, server);
+      const signedOut = await app.request(`${server}/api/admin/logout`, { method: "POST" });
+      const attributes = (response: Response) =>
+        response.headers
+          .get("set-cookie")
+          ?.split("; ")
+          .slice(1)
+          .filter((attribute) => !attribute.startsWith("Max-Age="));
+
+      const expected = ["Path=/", "HttpOnly", "SameSite=Lax", ...(secure ? ["Secure"] : [])];
+      expect(signedIn.status).toBe(200);
+      expect(attributes(signedIn)).toEqual(expected);
+      expect(attributes(signedOut)).toEqual(expected);
+    },
+  );
+});
+
 describe("Admin rate limits", () => {
   afterEach(() => {
     vi.useRealTimers();
   });
-
-  function login(app: Hono, password: string, headers: Record<string, string> = {}) {
-    return app.request("/api/admin/login", {
-      method: "POST",
-      body: JSON.stringify({ password }),
-      headers: { "Content-Type": "application/json", ...headers },
-    });
-  }
 
   async function statusOf(app: Hono, headers: Record<string, string>, path = "/api/admin/session"): Promise<number> {
     return (await app.request(path, { headers })).status;
@@ -231,6 +293,13 @@ describe("Admin rate limits", () => {
     expect((await login(app, DEFAULT_ADMIN_KEY, attacker)).status).toBe(429);
 
     expect((await login(app, DEFAULT_ADMIN_KEY, { "x-forwarded-for": "203.0.113.2" })).status).toBe(200);
+  });
+
+  it("does not count GET requests as login attempts, because another site can cause them", async () => {
+    const { app } = createTestApp({ env: { JANUA_ADMIN_LOGIN_RATE_LIMIT_MAX: "2" } });
+
+    for (let attempt = 0; attempt < 4; attempt += 1) expect(await statusOf(app, {}, "/api/admin/login")).toBe(401);
+    expect((await login(app, DEFAULT_ADMIN_KEY)).status).toBe(200);
   });
 
   it("limits a caller that guesses keys with OPTIONS requests", async () => {
