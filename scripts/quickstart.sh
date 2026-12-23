@@ -93,14 +93,35 @@ write_env() {
   printf '  %sOK%s wrote %s to %s\n' "$GREEN" "$RESET" "$key" "$ENV_FILE"
 }
 
+# Writes a default only when the env file has no value yet, so that a rerun keeps what the operator set.
+write_env_default() {
+  if [[ -n "$(_existing "$1" || true)" ]]; then
+    printf '  %sOK%s kept %s from %s\n' "$GREEN" "$RESET" "$1" "$ENV_FILE"
+  else
+    write_env "$1" "$2"
+  fi
+}
+
+# Like write_env_default, but a local URL that still has the previous port follows a change of port.
+write_env_url() {
+  local key="$1" default="$2" previous_local_url="$3" local_url="$4"
+  if [[ "$previous_local_url" != "$local_url" && "$(_existing "$key" || true)" == "$previous_local_url" ]]; then
+    write_env "$key" "$local_url"
+  else
+    write_env_default "$key" "$default"
+  fi
+}
+
 finish() {
   _clear
   printf '\n%s%s  Congratulations, Janua is running%s\n\n' "$BOLD" "$GREEN" "$RESET"
   if (( ${#WRITTEN_ENV[@]} )); then
     note "Updated $ENV_FILE: ${WRITTEN_ENV[*]}"
   fi
-  printf '  Default Admin password:\n'
-  printf '    admin-key\n\n'
+  if [[ -z "$(_existing JANUA_ADMIN_PASSWORD || true)$(_existing JANUA_ADMIN_PASSWORD_HASH || true)" ]]; then
+    printf '  Default Admin password, unless config/agent-config.json sets another:\n'
+    printf '    admin-key\n\n'
+  fi
   printf '  Next steps:\n'
   printf '    1. Open Admin and fill in your business info:\n'
   printf '       %s/admin\n' "${JANUA_PUBLIC_BASE_URL:-http://localhost:3000}"
@@ -365,7 +386,8 @@ verify_ollama_model_runs() {
 }
 
 verify_app_ready() {
-  local url="${JANUA_PUBLIC_BASE_URL:-http://localhost:3000}/health"
+  # Not the public URL, which may only work through a proxy.
+  local url="http://localhost:${JANUA_PORT}/health"
   local attempts=30
   local delay=2
   local i
@@ -416,19 +438,30 @@ else
 fi
 step "Creating local data and config folders."
 mkdir -p data config
+previous_port=$(_existing JANUA_PORT || true)
+previous_local_url="http://localhost:${previous_port:-3000}"
 ask JANUA_PORT "Janua port [default 3000]:"
 JANUA_PORT="${JANUA_PORT:-3000}"
-JANUA_PUBLIC_BASE_URL="http://localhost:${JANUA_PORT}"
-write_env JANUA_ADMIN_API_KEY "admin-key"
+local_url="http://localhost:${JANUA_PORT}"
 write_env JANUA_PORT "$JANUA_PORT"
-write_env JANUA_PUBLIC_BASE_URL "$JANUA_PUBLIC_BASE_URL"
-write_env JANUA_ALLOWED_ORIGINS "$JANUA_PUBLIC_BASE_URL"
-write_env JANUA_DATA_DIR "data"
-write_env JANUA_DB_PATH "data/janua.db"
-write_env JANUA_CONFIG_DIR "config"
-write_env JANUA_AGENT_CONFIG_PATH "config/agent-config.json"
-write_env JANUA_LLM_PROVIDER "ollama"
-write_env JANUA_OLLAMA_PREWARM "true"
+write_env_url JANUA_PUBLIC_BASE_URL "$local_url" "$previous_local_url" "$local_url"
+JANUA_PUBLIC_BASE_URL=$(_existing JANUA_PUBLIC_BASE_URL)
+write_env_url JANUA_ALLOWED_ORIGINS "$JANUA_PUBLIC_BASE_URL" "$previous_local_url" "$local_url"
+write_env_default JANUA_ADMIN_API_KEY "admin-key"
+write_env_default JANUA_DATA_DIR "data"
+write_env_default JANUA_DB_PATH "data/janua.db"
+write_env_default JANUA_CONFIG_DIR "config"
+write_env_default JANUA_AGENT_CONFIG_PATH "config/agent-config.json"
+write_env_default JANUA_OLLAMA_PREWARM "true"
+# fake is the placeholder from .env.example, not a choice.
+if [[ "$(_existing JANUA_LLM_PROVIDER || true)" == "fake" ]]; then
+  write_env JANUA_LLM_PROVIDER "ollama"
+else
+  write_env_default JANUA_LLM_PROVIDER "ollama"
+fi
+if [[ "$(_existing JANUA_LLM_PROVIDER)" != "ollama" ]]; then
+  warn "Janua keeps using the provider set in $ENV_FILE, not the Ollama model you choose next. Set JANUA_LLM_PROVIDER=ollama to switch."
+fi
 
 stage "Choose Ollama model"
 HOST_MEMORY_GB=$(detect_memory_gb)
@@ -452,7 +485,7 @@ suggest_docker_memory_upgrade "$HOST_MEMORY_GB" "$DOCKER_MEMORY_GB" "$TARGET_DOC
 RECOMMENDED_MODEL=$(recommended_model "$MEMORY_GB")
 choose_model "$RECOMMENDED_MODEL"
 write_env OLLAMA_MODEL "$OLLAMA_MODEL"
-write_env OLLAMA_BASE_URL "http://localhost:11434"
+write_env_default OLLAMA_BASE_URL "http://localhost:11434"
 say "Selected model: $OLLAMA_MODEL"
 pause "Continue?"
 
