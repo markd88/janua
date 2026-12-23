@@ -247,7 +247,7 @@ export function createChatService({
       );
 
       // Read once, before the first model call, so the whole turn sees the same knowledge.
-      const { businessInfo, qaPairs, context: knowledge } = knowledgeService.buildContext(message);
+      const { businessInfo, qaPairs, context: knowledge } = await knowledgeService.buildContext(message);
 
       const intent = await classifyBusinessIntent({ businessInfo, qaPairs, history, message, llm });
       const redirectMessage = offTopicRedirect(intent);

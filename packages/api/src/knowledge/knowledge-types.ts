@@ -29,12 +29,54 @@ export type QaPair = z.infer<typeof qaPairSchema>;
 
 export type QaPairInput = Pick<QaPair, "question" | "answer" | "tags">;
 
+export const contentSourceSchema = z
+  .object({
+    id: z.string(),
+    type: z.enum(["website", "text"]),
+    name: z.string(),
+    url: z.string().optional().meta({ description: "The address, when type is website." }),
+    text: z.string().optional().meta({ description: "The pasted text, when type is text." }),
+    status: z.enum(["waiting", "reading", "ready", "failed"]),
+    error: z.string().optional().meta({ description: "Why reading failed, when status is failed." }),
+    warnings: z.array(z.string()),
+    pagesFound: z.number().int(),
+    pagesRead: z.number().int(),
+    passageCount: z.number().int(),
+    createdAt: z.iso.datetime(),
+    updatedAt: z.iso.datetime(),
+  })
+  .meta({ id: "ContentSource", description: "A website or a text the merchant added." });
+
+export type ContentSource = z.infer<typeof contentSourceSchema>;
+
+export interface TextSourceInput {
+  name: string;
+  text: string;
+}
+
+export type ContentSourceInput = ({ type: "text" } & TextSourceInput) | { type: "website"; url: string };
+
+/** A piece of a content source, as it is searched and put in the prompt. */
+export interface Passage {
+  id: string;
+  sourceId: string;
+  pageUrl?: string;
+  pageTitle: string;
+  heading: string;
+  content: string;
+}
+
+export type PassageDraft = Omit<Passage, "id" | "sourceId">;
+
 export const knowledgeSourceSchema = z
   .object({
-    type: z.enum(["qa", "business_info"]),
+    type: z.enum(["qa", "business_info", "page", "text"]),
     id: z.string().optional().meta({ description: "The FAQ, when type is qa." }),
     question: z.string().optional().meta({ description: "The question of the FAQ, when type is qa." }),
     field: z.string().optional().meta({ description: "The label of the fact, when type is business_info." }),
+    url: z.string().optional().meta({ description: "The address of the page, when type is page." }),
+    title: z.string().optional().meta({ description: "The title of the page, when type is page." }),
+    name: z.string().optional().meta({ description: "The name of the text, when type is text." }),
   })
   .meta({ id: "KnowledgeSource", description: "An approved fact that an answer was based on." });
 

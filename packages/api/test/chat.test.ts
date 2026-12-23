@@ -334,6 +334,22 @@ describe("Chat API", () => {
     expect(llm.calls[1]?.[0]?.content).toContain("Custom concierge for Janua Spa.");
   });
 
+  it("names a text source among the sources of an answer taken from it", async () => {
+    const { app, services } = createTestApp();
+    services.sourceService.add({ type: "text", name: "Price list", text: "A massage costs $80." });
+
+    const events = await postChatAndCollect(app, {
+      conversationId: "conv_text_source",
+      visitorId: "visitor_text_source",
+      siteToken: "dev-site-token",
+      message: "How much is a massage?",
+    });
+
+    const sources = events.find((event) => event.event === "sources")?.data.sources;
+    expect(sources).toContainEqual({ type: "text", name: "Price list" });
+    expect(services.conversationService.loadAll("conv_text_source")[1]?.sources).toEqual(sources);
+  });
+
   it("rejects invalid public request bodies with structured validation errors", async () => {
     const { app } = createTestApp();
     const response = await app.request("/api/chat", {

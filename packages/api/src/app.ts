@@ -28,6 +28,10 @@ import { createBusinessInfoDao } from "./knowledge/business-info-dao.js";
 import { createKnowledgeApi } from "./knowledge/knowledge-api.js";
 import { createKnowledgeDao } from "./knowledge/knowledge-dao.js";
 import { createKnowledgeService } from "./knowledge/knowledge-service.js";
+import { createPassageDao } from "./knowledge/passage-dao.js";
+import { createRetrievalService } from "./knowledge/retrieval-service.js";
+import { createSourceDao } from "./knowledge/source-dao.js";
+import { createSourceService } from "./knowledge/source-service.js";
 import { createLeadApi } from "./lead/lead-api.js";
 import { createLeadDao } from "./lead/lead-dao.js";
 import { createLeadService, deliverLeadWebhook } from "./lead/lead-service.js";
@@ -55,10 +59,14 @@ export function createServices({ config, db, llm, notify = deliverLeadWebhook }:
     logPath: config.trace.path,
   });
   const adminAuthService = createAdminAuthService({ adminAuthDao: createAdminAuthDao(db), config });
+  const knowledgeDao = createKnowledgeDao(db);
+  const passageDao = createPassageDao(db);
   const knowledgeService = createKnowledgeService({
     businessInfoDao: createBusinessInfoDao(db),
-    knowledgeDao: createKnowledgeDao(db),
+    knowledgeDao,
+    retrievalService: createRetrievalService({ knowledgeDao, passageDao }),
   });
+  const sourceService = createSourceService({ sourceDao: createSourceDao(db), passageDao });
   const siteService = createSiteService({ settingsDao: createSettingsDao(db), knowledgeService, config });
   const conversationService = createConversationService({ conversationDao: createConversationDao(db), siteService });
   const leadService = createLeadService({
@@ -69,14 +77,23 @@ export function createServices({ config, db, llm, notify = deliverLeadWebhook }:
     webhookUrl: config.leadCapture.webhookUrl,
   });
   const chatService = createChatService({ llm, siteService, knowledgeService, conversationService, config, trace });
-  return { adminAuthService, knowledgeService, siteService, conversationService, leadService, chatService };
+  return {
+    adminAuthService,
+    knowledgeService,
+    sourceService,
+    siteService,
+    conversationService,
+    leadService,
+    chatService,
+  };
 }
 
 /** Pass `services` when the caller also uses them, so that both share one set. */
 export function createApp(dependencies: AppDependencies, services = createServices(dependencies)): OpenAPIHono {
   const { config, requestLogging } = dependencies;
   const { rateLimit, chatRateLimit, adminRateLimit, adminLoginRateLimit } = config;
-  const { adminAuthService, knowledgeService, siteService, conversationService, leadService, chatService } = services;
+  const { adminAuthService, knowledgeService, sourceService, siteService } = services;
+  const { conversationService, leadService, chatService } = services;
   adminAuthService.ensureAccount();
   knowledgeService.ensureDemoContent();
 
@@ -106,7 +123,7 @@ export function createApp(dependencies: AppDependencies, services = createServic
   // First, because it guards the admin routes of the APIs mounted after it.
   app.route("/", createAdminAuthApi({ adminAuthService, config }));
   app.route("/", createSiteApi({ siteService, config }));
-  app.route("/", createKnowledgeApi({ knowledgeService }));
+  app.route("/", createKnowledgeApi({ knowledgeService, sourceService }));
   app.route("/", createConversationApi({ conversationService }));
   app.route("/", createLeadApi({ leadService }));
   app.route("/", createChatApi({ chatService }));

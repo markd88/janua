@@ -8,6 +8,13 @@
       "when": 1798010394013,
       "tag": "0000_init",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1798068872514,
+      "tag": "0001_sparkling_mac_gargan",
+      "breakpoints": true
     }
   ]
 }

@@ -11,6 +11,8 @@ import { openDatabase, type Database } from "../src/db/database.js";
 import { createBusinessInfoDao } from "../src/knowledge/business-info-dao.js";
 import { createKnowledgeDao } from "../src/knowledge/knowledge-dao.js";
 import { createKnowledgeService, type KnowledgeService } from "../src/knowledge/knowledge-service.js";
+import { createPassageDao } from "../src/knowledge/passage-dao.js";
+import { createRetrievalService } from "../src/knowledge/retrieval-service.js";
 import { createSettingsDao } from "../src/site/settings-dao.js";
 
 export const TEST_ADMIN_API_KEY = "test-admin-api-key";
@@ -58,9 +60,11 @@ export function createTestApp(overrides: TestAppOverrides = {}): {
 /** A knowledge service on a new in-memory database that holds the demo content. */
 export function createDemoKnowledgeService(): KnowledgeService {
   const db = openDatabase(":memory:");
+  const knowledgeDao = createKnowledgeDao(db);
   const knowledgeService = createKnowledgeService({
     businessInfoDao: createBusinessInfoDao(db),
-    knowledgeDao: createKnowledgeDao(db),
+    knowledgeDao,
+    retrievalService: createRetrievalService({ knowledgeDao, passageDao: createPassageDao(db) }),
   });
   knowledgeService.ensureDemoContent();
   return knowledgeService;

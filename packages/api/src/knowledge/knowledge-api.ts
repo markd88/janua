@@ -4,7 +4,8 @@ import { ADMIN_SECURITY, errorResponses, idParamsSchema, jsonBody, jsonResponse 
 import { createApiRouter } from "../common/http/api-router.js";
 import { pageSchema, paginate, paginationQuerySchema } from "../common/http/pagination.js";
 import type { KnowledgeService } from "./knowledge-service.js";
-import { businessInfoSchema, qaPairSchema } from "./knowledge-types.js";
+import { businessInfoSchema, contentSourceSchema, qaPairSchema } from "./knowledge-types.js";
+import type { SourceService } from "./source-service.js";
 
 const MAX_CUSTOM_FIELDS = 20;
 
@@ -33,6 +34,27 @@ const qaPairInputSchema = z
     tags: z.array(z.string().trim().min(1).max(64)).max(20).default([]),
   })
   .meta({ id: "QaPairInput" });
+
+const textSourceFields = {
+  name: z.string().trim().min(1).max(160),
+  // At most 30,000 characters fit under the limit on a request's size, whatever the characters are.
+  text: z.string().trim().min(1).max(30_000),
+};
+
+const textSourceInputSchema = z.object(textSourceFields).meta({ id: "TextSourceInput" });
+
+const contentSourceInputSchema = z
+  .discriminatedUnion("type", [
+    z.object({ type: z.literal("text"), ...textSourceFields }),
+    z.object({ type: z.literal("website"), url: z.url({ protocol: /^https?$/ }).max(2_000) }),
+  ])
+  .meta({ id: "ContentSourceInput" });
+
+const contentSourceResponseSchema = z.object({ source: contentSourceSchema });
+const contentSourceListSchema = z.object({
+  sources: z.array(contentSourceSchema),
+  searchByMeaning: z.boolean().meta({ description: "Whether passages are also found by meaning, not only by words." }),
+});
 
 const businessInfoResponseSchema = z.object({ businessInfo: businessInfoSchema });
 const qaPairResponseSchema = z.object({ qaPair: qaPairSchema });
@@ -105,7 +127,63 @@ const deleteQaPairRoute = createRoute({
   responses: { 204: { description: "The FAQ is deleted." }, ...errorResponses(400, 401, 403, 404) },
 });
 
-export function createKnowledgeApi({ knowledgeService }: { knowledgeService: KnowledgeService }): OpenAPIHono {
+const listContentSourcesRoute = createRoute({
+  method: "get",
+  path: "/api/admin/knowledge-sources",
+  operationId: "listContentSources",
+  tags: ["Knowledge"],
+  summary: "List the sources, most recently updated first",
+  security: ADMIN_SECURITY,
+  responses: { 200: jsonResponse("Every source.", contentSourceListSchema), ...errorResponses(401, 403) },
+});
+
+const createContentSourceRoute = createRoute({
+  method: "post",
+  path: "/api/admin/knowledge-sources",
+  operationId: "createContentSource",
+  tags: ["Knowledge"],
+  summary: "Add a source",
+  description: "Website sources are not available yet.",
+  security: ADMIN_SECURITY,
+  request: { body: jsonBody(contentSourceInputSchema) },
+  responses: {
+    201: jsonResponse("The new source.", contentSourceResponseSchema),
+    ...errorResponses(400, 401, 403, 413),
+  },
+});
+
+const updateContentSourceRoute = createRoute({
+  method: "put",
+  path: "/api/admin/knowledge-sources/{id}",
+  operationId: "updateContentSource",
+  tags: ["Knowledge"],
+  summary: "Replace the name and text of a text source",
+  security: ADMIN_SECURITY,
+  request: { params: idParamsSchema, body: jsonBody(textSourceInputSchema) },
+  responses: {
+    200: jsonResponse("The saved source.", contentSourceResponseSchema),
+    ...errorResponses(400, 401, 403, 404, 413),
+  },
+});
+
+const deleteContentSourceRoute = createRoute({
+  method: "delete",
+  path: "/api/admin/knowledge-sources/{id}",
+  operationId: "deleteContentSource",
+  tags: ["Knowledge"],
+  summary: "Delete a source and its passages",
+  security: ADMIN_SECURITY,
+  request: { params: idParamsSchema },
+  responses: { 204: { description: "The source is deleted." }, ...errorResponses(400, 401, 403, 404) },
+});
+
+export function createKnowledgeApi({
+  knowledgeService,
+  sourceService,
+}: {
+  knowledgeService: KnowledgeService;
+  sourceService: SourceService;
+}): OpenAPIHono {
   const api = createApiRouter();
 
   api.openapi(getBusinessInfoRoute, (c) => c.json({ businessInfo: knowledgeService.getBusinessInfo() }, 200));
@@ -124,6 +202,19 @@ export function createKnowledgeApi({ knowledgeService }: { knowledgeService: Kno
 
   api.openapi(deleteQaPairRoute, (c) => {
     knowledgeService.deleteQaPair(c.req.valid("param").id);
+    return c.body(null, 204);
+  });
+
+  api.openapi(listContentSourcesRoute, (c) => c.json(sourceService.list(), 200));
+
+  api.openapi(createContentSourceRoute, (c) => c.json({ source: sourceService.add(c.req.valid("json")) }, 201));
+
+  api.openapi(updateContentSourceRoute, (c) =>
+    c.json({ source: sourceService.updateText(c.req.valid("param").id, c.req.valid("json")) }, 200),
+  );
+
+  api.openapi(deleteContentSourceRoute, (c) => {
+    sourceService.delete(c.req.valid("param").id);
     return c.body(null, 204);
   });
 

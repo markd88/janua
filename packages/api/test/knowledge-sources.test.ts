@@ -1,0 +1,156 @@
+import type { Hono } from "hono";
+import { describe, expect, it } from "vitest";
+import { createPassageDao } from "../src/knowledge/passage-dao.js";
+import { createSourceDao } from "../src/knowledge/source-dao.js";
+import { adminHeaders, createTestApp } from "./test-app.js";
+
+const PATH = "/api/admin/knowledge-sources";
+const PRICES = {
+  type: "text",
+  name: "Prices",
+  text: "# Massage\nA massage costs $80.\n\n# Facial\nA facial costs $60.",
+};
+
+function send(app: Hono, method: string, path: string, body?: unknown) {
+  return app.request(path, { method, body: body && JSON.stringify(body), headers: adminHeaders() });
+}
+
+async function list(app: Hono) {
+  return (await send(app, "GET", PATH)).json();
+}
+
+describe("Knowledge sources API", () => {
+  it("adds a text source, ready with its passage count, and lists it", async () => {
+    const { app } = createTestApp();
+
+    const response = await send(app, "POST", PATH, PRICES);
+    const { source } = await response.json();
+
+    expect(response.status).toBe(201);
+    expect(source).toMatchObject({
+      type: "text",
+      name: "Prices",
+      text: PRICES.text,
+      status: "ready",
+      warnings: [],
+      pagesFound: 0,
+      pagesRead: 0,
+      passageCount: 2,
+    });
+    expect(source).not.toHaveProperty("url");
+    expect(source).not.toHaveProperty("error");
+    expect(await list(app)).toEqual({ sources: [source], searchByMeaning: false });
+  });
+
+  it("replaces the passages when a text source is edited", async () => {
+    const { app, db } = createTestApp();
+    const { source } = await (await send(app, "POST", PATH, PRICES)).json();
+
+    const response = await send(app, "PUT", `${PATH}/${source.id}`, {
+      name: "New prices",
+      text: "A sauna costs $20.",
+    });
+
+    expect(response.status).toBe(200);
+    expect((await response.json()).source).toMatchObject({ name: "New prices", passageCount: 1 });
+    expect(createPassageDao(db).searchByWords("massage", 20)).toEqual([]);
+    expect(createPassageDao(db).searchByWords("sauna", 20)).toMatchObject([
+      { passage: { pageTitle: "New prices", content: "A sauna costs $20." }, source: { id: source.id } },
+    ]);
+  });
+
+  it("removes a source and its passages", async () => {
+    const { app, db } = createTestApp();
+    const { source } = await (await send(app, "POST", PATH, PRICES)).json();
+
+    expect((await send(app, "DELETE", `${PATH}/${source.id}`)).status).toBe(204);
+
+    expect((await list(app)).sources).toEqual([]);
+    expect(createPassageDao(db).countAll()).toBe(0);
+    expect(createPassageDao(db).searchByWords("massage", 20)).toEqual([]);
+  });
+
+  it("answers NOT_FOUND for a source that does not exist", async () => {
+    const { app } = createTestApp();
+
+    const update = await send(app, "PUT", `${PATH}/missing`, { name: "N", text: "T" });
+    const remove = await send(app, "DELETE", `${PATH}/missing`);
+
+    expect(update.status).toBe(404);
+    expect(remove.status).toBe(404);
+    await expect(remove.json()).resolves.toEqual({ error: { code: "NOT_FOUND", message: "Source not found" } });
+  });
+
+  it("refuses to replace a website source with a text", async () => {
+    const { app, db } = createTestApp();
+    const website = createSourceDao(db).create({
+      type: "website",
+      name: "spa",
+      url: "https://spa.example",
+      status: "ready",
+    });
+
+    const response = await send(app, "PUT", `${PATH}/${website.id}`, { name: "N", text: "T" });
+
+    expect(response.status).toBe(400);
+    expect((await list(app)).sources).toEqual([website]);
+  });
+
+  it.each([
+    ["a text over 30,000 characters", { type: "text", name: "Long", text: "a".repeat(30_001) }, /^text: /],
+    ["an empty name", { type: "text", name: " ", text: "Something." }, /^name: /],
+    ["an empty text", { type: "text", name: "Empty", text: " " }, /^text: /],
+    ["headings without text", { type: "text", name: "Headings", text: "# Prices" }, /^text: /],
+    ["a website", { type: "website", url: "https://spa.example" }, /^Website sources are not available yet$/],
+  ])("refuses %s", async (_case, body, message) => {
+    const { app } = createTestApp();
+
+    const response = await send(app, "POST", PATH, body);
+    const { error } = await response.json();
+
+    expect(response.status).toBe(400);
+    expect(error.code).toBe("REQUEST_INVALID");
+    expect(error.message).toMatch(message);
+    expect((await list(app)).sources).toEqual([]);
+  });
+
+  it("refuses a text that would make more than 2,000 passages", async () => {
+    const { app } = createTestApp();
+    const text = Array.from({ length: 2_001 }, (_, index) => `# ${index}\nx`).join("\n");
+
+    const response = await send(app, "POST", PATH, { type: "text", name: "Many", text });
+
+    expect(response.status).toBe(400);
+    expect((await response.json()).error.message).toContain("2,000");
+  });
+
+  it("refuses a text that would pass 10,000 passages in total, but lets one be edited within the limit", async () => {
+    const { app, db } = createTestApp();
+    const { source } = await (await send(app, "POST", PATH, PRICES)).json();
+    const other = createSourceDao(db).create({ type: "text", name: "Big", text: "big", status: "ready" });
+    createPassageDao(db).replaceForSource(
+      other.id,
+      Array.from({ length: 9_998 }, (_, index) => ({ pageTitle: "Big", heading: "", content: `Item ${index}` })),
+    );
+
+    const added = await send(app, "POST", PATH, { type: "text", name: "One more", text: "One more." });
+    const edited = await send(app, "PUT", `${PATH}/${source.id}`, PRICES);
+
+    expect(added.status).toBe(400);
+    expect((await added.json()).error.message).toContain("10,000");
+    expect(edited.status).toBe(200);
+  });
+
+  it.each([
+    ["GET", PATH],
+    ["POST", PATH],
+    ["PUT", `${PATH}/some-id`],
+    ["DELETE", `${PATH}/some-id`],
+  ])("answers 401 to %s %s without a session", async (method, path) => {
+    const { app } = createTestApp();
+
+    const response = await app.request(path, { method, headers: { "Content-Type": "application/json" } });
+
+    expect(response.status).toBe(401);
+  });
+});

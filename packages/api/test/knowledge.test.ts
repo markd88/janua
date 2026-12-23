@@ -5,8 +5,8 @@ import { createKnowledgeDao } from "../src/knowledge/knowledge-dao.js";
 import { adminHeaders, createDemoKnowledgeService, createTestApp } from "./test-app.js";
 
 describe("KnowledgeContextBuilder", () => {
-  it("returns prompt text and provenance before generation", () => {
-    const { context } = createDemoKnowledgeService().buildContext("What services do you offer?");
+  it("returns prompt text and provenance before generation", async () => {
+    const { context } = await createDemoKnowledgeService().buildContext("What services do you offer?");
 
     expect(context.promptPart).toContain("Business Info:");
     expect(context.promptPart).toContain("Q&A:");

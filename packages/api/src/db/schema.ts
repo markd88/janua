@@ -1,4 +1,4 @@
-import { index, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { blob, index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
 export const settings = sqliteTable("settings", {
   key: text("key").primaryKey(),
@@ -12,7 +12,47 @@ export const knowledge = sqliteTable("knowledge", {
   tags: text("tags").notNull(),
   createdAt: text("created_at").notNull(),
   updatedAt: text("updated_at").notNull(),
+  embedding: blob("embedding", { mode: "buffer" }),
+  embeddingModel: text("embedding_model"),
 });
+
+export const knowledgeSources = sqliteTable("knowledge_sources", {
+  id: text("id").primaryKey(),
+  type: text("type", { enum: ["website", "text"] }).notNull(),
+  name: text("name").notNull(),
+  url: text("url"),
+  text: text("text"),
+  status: text("status", { enum: ["waiting", "reading", "ready", "failed"] }).notNull(),
+  error: text("error"),
+  warnings: text("warnings").notNull(),
+  pagesFound: integer("pages_found").notNull(),
+  pagesRead: integer("pages_read").notNull(),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+});
+
+/**
+ * The full-text index `knowledge_passages_fts` and the triggers that keep it in step are written by hand in the
+ * migrations, because drizzle-kit does not know virtual tables. A migration that rebuilds this table drops the
+ * triggers and renumbers the rows: it has to create them again and rebuild the index.
+ */
+export const knowledgePassages = sqliteTable(
+  "knowledge_passages",
+  {
+    id: text("id").primaryKey(),
+    sourceId: text("source_id")
+      .notNull()
+      .references(() => knowledgeSources.id, { onDelete: "cascade" }),
+    generation: integer("generation").notNull(),
+    pageUrl: text("page_url"),
+    pageTitle: text("page_title").notNull(),
+    heading: text("heading").notNull(),
+    content: text("content").notNull(),
+    embedding: blob("embedding", { mode: "buffer" }),
+    embeddingModel: text("embedding_model"),
+  },
+  (table) => [index("knowledge_passages_source_id_idx").on(table.sourceId)],
+);
 
 export const conversations = sqliteTable(
   "conversations",

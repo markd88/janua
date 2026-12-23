@@ -65,6 +65,28 @@ describe("openDatabase", () => {
     ).toBeTruthy();
   });
 
+  it("keeps the full-text index of the passages in step with them", () => {
+    const db = open(join(temporaryDirectory(), "janua.db"));
+    const search = (word: string) =>
+      db.all<{ heading: string }>(
+        sql`SELECT heading FROM knowledge_passages_fts WHERE knowledge_passages_fts MATCH ${word}`,
+      );
+    db.run(sql`INSERT INTO knowledge_sources (id, type, name, status, warnings, pages_found, pages_read, created_at, updated_at)
+      VALUES ('src_1', 'text', 'Prices', 'ready', '[]', 0, 0, '', '')`);
+    db.run(sql`INSERT INTO knowledge_passages (id, source_id, generation, page_title, heading, content)
+      VALUES ('p_1', 'src_1', 1, 'Prices', 'Massage', 'A séance costs $80.')`);
+
+    expect(search("seance")).toEqual([{ heading: "Massage" }]);
+
+    db.run(sql`UPDATE knowledge_passages SET content = 'A facial costs $60.' WHERE id = 'p_1'`);
+    expect(search("seance")).toEqual([]);
+    expect(search("facial")).toHaveLength(1);
+
+    // Deleting a source deletes its passages, and they leave the index too.
+    db.run(sql`DELETE FROM knowledge_sources WHERE id = 'src_1'`);
+    expect(search("facial")).toEqual([]);
+  });
+
   it("explains what to do with a database from an earlier version, and closes it", () => {
     const file = join(temporaryDirectory(), "janua.db");
     const old = new SqliteDatabase(file);

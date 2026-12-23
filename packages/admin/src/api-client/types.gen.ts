@@ -57,6 +57,43 @@ export type BusinessInfoInput = {
     storeHours: string;
 };
 
+/**
+ * A website or a text the merchant added.
+ */
+export type ContentSource = {
+    createdAt: string;
+    /**
+     * Why reading failed, when status is failed.
+     */
+    error?: string;
+    id: string;
+    name: string;
+    pagesFound: number;
+    pagesRead: number;
+    passageCount: number;
+    status: 'waiting' | 'reading' | 'ready' | 'failed';
+    /**
+     * The pasted text, when type is text.
+     */
+    text?: string;
+    type: 'website' | 'text';
+    updatedAt: string;
+    /**
+     * The address, when type is website.
+     */
+    url?: string;
+    warnings: Array<string>;
+};
+
+export type ContentSourceInput = {
+    name: string;
+    text: string;
+    type: 'text';
+} | {
+    type: 'website';
+    url: string;
+};
+
 export type ConversationMessage = {
     content: string;
     createdAt: string;
@@ -90,10 +127,22 @@ export type KnowledgeSource = {
      */
     id?: string;
     /**
+     * The name of the text, when type is text.
+     */
+    name?: string;
+    /**
      * The question of the FAQ, when type is qa.
      */
     question?: string;
-    type: 'qa' | 'business_info';
+    /**
+     * The title of the page, when type is page.
+     */
+    title?: string;
+    type: 'qa' | 'business_info' | 'page' | 'text';
+    /**
+     * The address of the page, when type is page.
+     */
+    url?: string;
 };
 
 export type Lead = {
@@ -152,6 +201,11 @@ export type SiteSettings = {
      */
     embedCode: string;
     widgetScriptUrl: string;
+};
+
+export type TextSourceInput = {
+    name: string;
+    text: string;
 };
 
 export type GetBusinessInfoData = {
@@ -394,6 +448,196 @@ export type CreateQaPairResponses = {
 };
 
 export type CreateQaPairResponse = CreateQaPairResponses[keyof CreateQaPairResponses];
+
+export type ListContentSourcesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/admin/knowledge-sources';
+};
+
+export type ListContentSourcesErrors = {
+    /**
+     * The site token, session, API key or password is missing or wrong.
+     */
+    401: Error;
+    /**
+     * The request comes from another origin.
+     */
+    403: Error;
+    /**
+     * Too many requests. The X-RateLimit-Reset header says when to try again.
+     */
+    429: Error;
+    /**
+     * Unexpected server error.
+     */
+    500: Error;
+};
+
+export type ListContentSourcesError = ListContentSourcesErrors[keyof ListContentSourcesErrors];
+
+export type ListContentSourcesResponses = {
+    /**
+     * Every source.
+     */
+    200: {
+        /**
+         * Whether passages are also found by meaning, not only by words.
+         */
+        searchByMeaning: boolean;
+        sources: Array<ContentSource>;
+    };
+};
+
+export type ListContentSourcesResponse = ListContentSourcesResponses[keyof ListContentSourcesResponses];
+
+export type CreateContentSourceData = {
+    body: ContentSourceInput;
+    path?: never;
+    query?: never;
+    url: '/api/admin/knowledge-sources';
+};
+
+export type CreateContentSourceErrors = {
+    /**
+     * The request is invalid.
+     */
+    400: Error;
+    /**
+     * The site token, session, API key or password is missing or wrong.
+     */
+    401: Error;
+    /**
+     * The request comes from another origin.
+     */
+    403: Error;
+    /**
+     * The request body is larger than 100 KB.
+     */
+    413: Error;
+    /**
+     * Too many requests. The X-RateLimit-Reset header says when to try again.
+     */
+    429: Error;
+    /**
+     * Unexpected server error.
+     */
+    500: Error;
+};
+
+export type CreateContentSourceError = CreateContentSourceErrors[keyof CreateContentSourceErrors];
+
+export type CreateContentSourceResponses = {
+    /**
+     * The new source.
+     */
+    201: {
+        source: ContentSource;
+    };
+};
+
+export type CreateContentSourceResponse = CreateContentSourceResponses[keyof CreateContentSourceResponses];
+
+export type DeleteContentSourceData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/admin/knowledge-sources/{id}';
+};
+
+export type DeleteContentSourceErrors = {
+    /**
+     * The request is invalid.
+     */
+    400: Error;
+    /**
+     * The site token, session, API key or password is missing or wrong.
+     */
+    401: Error;
+    /**
+     * The request comes from another origin.
+     */
+    403: Error;
+    /**
+     * There is no such resource.
+     */
+    404: Error;
+    /**
+     * Too many requests. The X-RateLimit-Reset header says when to try again.
+     */
+    429: Error;
+    /**
+     * Unexpected server error.
+     */
+    500: Error;
+};
+
+export type DeleteContentSourceError = DeleteContentSourceErrors[keyof DeleteContentSourceErrors];
+
+export type DeleteContentSourceResponses = {
+    /**
+     * The source is deleted.
+     */
+    204: void;
+};
+
+export type DeleteContentSourceResponse = DeleteContentSourceResponses[keyof DeleteContentSourceResponses];
+
+export type UpdateContentSourceData = {
+    body: TextSourceInput;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/admin/knowledge-sources/{id}';
+};
+
+export type UpdateContentSourceErrors = {
+    /**
+     * The request is invalid.
+     */
+    400: Error;
+    /**
+     * The site token, session, API key or password is missing or wrong.
+     */
+    401: Error;
+    /**
+     * The request comes from another origin.
+     */
+    403: Error;
+    /**
+     * There is no such resource.
+     */
+    404: Error;
+    /**
+     * The request body is larger than 100 KB.
+     */
+    413: Error;
+    /**
+     * Too many requests. The X-RateLimit-Reset header says when to try again.
+     */
+    429: Error;
+    /**
+     * Unexpected server error.
+     */
+    500: Error;
+};
+
+export type UpdateContentSourceError = UpdateContentSourceErrors[keyof UpdateContentSourceErrors];
+
+export type UpdateContentSourceResponses = {
+    /**
+     * The saved source.
+     */
+    200: {
+        source: ContentSource;
+    };
+};
+
+export type UpdateContentSourceResponse = UpdateContentSourceResponses[keyof UpdateContentSourceResponses];
 
 export type DeleteQaPairData = {
     body?: never;
