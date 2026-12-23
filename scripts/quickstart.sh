@@ -17,6 +17,7 @@ _STAGE_INDEX=0
 ENV_FILE="${ENV_FILE:-.env}"
 WRITTEN_ENV=()
 COMPOSE_AVAILABLE=false
+APP_RESPONDED=false
 
 _clear() {
   [[ -t 1 ]] || return 0
@@ -112,15 +113,27 @@ write_env_url() {
   fi
 }
 
+# Tries the default password when Janua runs: another one can also come from the shell, config/agent-config.json or the
+# database, not just from the env file. Otherwise the env file has to do.
+default_password_in_effect() {
+  if [[ "$APP_RESPONDED" == "true" ]]; then
+    curl --fail --silent --output /dev/null --max-time 10 -H 'Content-Type: application/json' \
+      -d '{"password":"admin-key"}' "http://localhost:${JANUA_PORT}/api/admin/login"
+  else
+    [[ -z "$(_existing JANUA_ADMIN_PASSWORD || true)$(_existing JANUA_ADMIN_PASSWORD_HASH || true)" ]]
+  fi
+}
+
 finish() {
   _clear
   printf '\n%s%s  Congratulations, Janua is running%s\n\n' "$BOLD" "$GREEN" "$RESET"
   if (( ${#WRITTEN_ENV[@]} )); then
     note "Updated $ENV_FILE: ${WRITTEN_ENV[*]}"
   fi
-  if [[ -z "$(_existing JANUA_ADMIN_PASSWORD || true)$(_existing JANUA_ADMIN_PASSWORD_HASH || true)" ]]; then
-    printf '  Default Admin password, unless config/agent-config.json sets another:\n'
-    printf '    admin-key\n\n'
+  if default_password_in_effect; then
+    printf '  Default Admin password, unless you have set another:\n'
+    printf '    admin-key\n'
+    printf '  Set JANUA_ADMIN_PASSWORD in %s before others can reach Janua.\n\n' "$ENV_FILE"
   fi
   printf '  Next steps:\n'
   printf '    1. Open Admin and fill in your business info:\n'
@@ -399,6 +412,7 @@ verify_app_ready() {
   for (( i = 1; i <= attempts; i++ )); do
     if curl --fail --silent --show-error "$url" >/dev/null 2>&1; then
       printf '  %sOK%s Janua is responding at %s\n' "$GREEN" "$RESET" "$url"
+      APP_RESPONDED=true
       return 0
     fi
     sleep "$delay"

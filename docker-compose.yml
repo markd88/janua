@@ -51,7 +51,8 @@ services:
     environment:
       OLLAMA_KEEP_ALIVE: "${OLLAMA_KEEP_ALIVE:-24h}"
     ports:
-      - "11434:11434"
+      # Only on this machine: the Ollama API has no authentication. The app uses the Compose network instead.
+      - "127.0.0.1:11434:11434"
     volumes:
       - ollama-data:/root/.ollama
     healthcheck:
