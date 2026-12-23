@@ -113,15 +113,29 @@ write_env_url() {
   fi
 }
 
-# Tries the default password when Janua runs: another one can also come from the shell, config/agent-config.json or the
-# database, not just from the env file. Otherwise the env file has to do.
-default_password_in_effect() {
-  if [[ "$APP_RESPONDED" == "true" ]]; then
-    curl --fail --silent --output /dev/null --max-time 10 -H 'Content-Type: application/json' \
-      -d '{"password":"admin-key"}' "http://localhost:${JANUA_PORT}/api/admin/login"
-  else
-    [[ -z "$(_existing JANUA_ADMIN_PASSWORD || true)$(_existing JANUA_ADMIN_PASSWORD_HASH || true)" ]]
-  fi
+# Prints the HTTP status of signing in with the default password: 200 if it is in effect, 401 if not. Anything else says
+# nothing about the password: 429, 000 for a failed connection, or no output when Janua does not run.
+default_password_login_status() {
+  [[ "$APP_RESPONDED" == "true" ]] || return 0
+  curl --silent --output /dev/null --write-out '%{http_code}' --max-time 10 -H 'Content-Type: application/json' \
+    -d '{"password":"admin-key"}' "http://localhost:${JANUA_PORT}/api/admin/login" || true
+}
+
+# Shows the default password unless another one is in effect. The login decides, because a password can also come from
+# the shell, config/agent-config.json or the database. The env file is only the fallback.
+show_default_password() {
+  local heading
+  case "$(default_password_login_status)" in
+    200) heading="Default Admin password:" ;;
+    401) return 0 ;;
+    *)
+      [[ -z "$(_existing JANUA_ADMIN_PASSWORD || true)$(_existing JANUA_ADMIN_PASSWORD_HASH || true)" ]] || return 0
+      heading="Default Admin password, unless you have set another:"
+      ;;
+  esac
+  printf '  %s\n' "$heading"
+  printf '    admin-key\n'
+  printf '  Set JANUA_ADMIN_PASSWORD in %s before others can reach Janua.\n\n' "$ENV_FILE"
 }
 
 finish() {
@@ -130,11 +144,7 @@ finish() {
   if (( ${#WRITTEN_ENV[@]} )); then
     note "Updated $ENV_FILE: ${WRITTEN_ENV[*]}"
   fi
-  if default_password_in_effect; then
-    printf '  Default Admin password, unless you have set another:\n'
-    printf '    admin-key\n'
-    printf '  Set JANUA_ADMIN_PASSWORD in %s before others can reach Janua.\n\n' "$ENV_FILE"
-  fi
+  show_default_password
   printf '  Next steps:\n'
   printf '    1. Open Admin and fill in your business info:\n'
   printf '       %s/admin\n' "${JANUA_PUBLIC_BASE_URL:-http://localhost:3000}"
