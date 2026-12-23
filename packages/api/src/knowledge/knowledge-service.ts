@@ -1,7 +1,9 @@
+import { isDeepStrictEqual } from "node:util";
 import { NotFoundError } from "../common/error/app-error.js";
 import type { BusinessInfoDao } from "./business-info-dao.js";
 import type { KnowledgeDao } from "./knowledge-dao.js";
 import {
+  DEMO_BUSINESS_INFO,
   DEMO_QA_PAIR,
   type BusinessInfo,
   type ContentSource,
@@ -11,10 +13,41 @@ import {
   type QaPair,
   type QaPairInput,
 } from "./knowledge-types.js";
+import type { PassageDao } from "./passage-dao.js";
 import type { RetrievalService, RetrievedItem } from "./retrieval-service.js";
+import type { SourceDao } from "./source-dao.js";
 
 const MAX_KNOWLEDGE_CHARACTERS = 8_000;
 const MAX_FILL_FAQ_CHARACTERS = 4_000;
+const MAX_PAGE_TITLES = 30;
+const MAX_FOUND_PASSAGES = 3;
+const EXCERPT_CHARACTERS = 200;
+
+const NO_BUSINESS_INFO: BusinessInfo = {
+  businessName: "",
+  phone: "",
+  email: "",
+  address: "",
+  storeHours: "",
+  services: "",
+  customFields: {},
+};
+
+/** What the model is told about this message, for the answer and for the check that it concerns the business. */
+export interface BuiltContext {
+  /** Empty while the demo is left out. */
+  businessInfo: BusinessInfo;
+  qaPairs: QaPair[];
+  context: KnowledgeContext;
+  /** Whether the search found anything for the message. */
+  matched: boolean;
+  usesDemoBusinessInfo: boolean;
+  /** The sources that are ready. */
+  sourceNames: string[];
+  pageTitles: string[];
+  /** The best passages the search found. */
+  foundPassages: Array<{ heading: string; excerpt: string }>;
+}
 
 /** A piece of the knowledge part of the prompt, and what an answer that had it cites. */
 interface ContextEntry {
@@ -27,12 +60,29 @@ export type KnowledgeService = ReturnType<typeof createKnowledgeService>;
 export function createKnowledgeService({
   businessInfoDao,
   knowledgeDao,
+  sourceDao,
+  passageDao,
   retrievalService,
 }: {
   businessInfoDao: BusinessInfoDao;
   knowledgeDao: KnowledgeDao;
+  sourceDao: SourceDao;
+  passageDao: PassageDao;
   retrievalService: RetrievalService;
 }) {
+  /** The sources the assistant can answer from. */
+  function readySources(): ContentSource[] {
+    return sourceDao.list().filter((source) => source.status === "ready" && source.passageCount > 0);
+  }
+
+  /**
+   * Whether the business info is still the untouched demo while a source is ready. The demo's invented facts would
+   * then stand next to real ones, so they are left out of the answers. Nothing is deleted.
+   */
+  function leavesDemoOut(businessInfo: BusinessInfo, sources: ContentSource[]): boolean {
+    return sources.length > 0 && isDeepStrictEqual(businessInfo, DEMO_BUSINESS_INFO);
+  }
+
   return {
     /** Gives a new installation the demo FAQ, once: a merchant who deletes it does not get it back. */
     ensureDemoContent(): void {
@@ -48,6 +98,10 @@ export function createKnowledgeService({
     setBusinessInfo(info: BusinessInfo): BusinessInfo {
       businessInfoDao.set(info);
       return businessInfoDao.get();
+    },
+
+    usesDemoBusinessInfo(): boolean {
+      return leavesDemoOut(businessInfoDao.get(), readySources());
     },
 
     listQaPairs(): QaPair[] {
@@ -68,23 +122,41 @@ export function createKnowledgeService({
       if (!knowledgeDao.delete(id)) throw new NotFoundError("FAQ not found");
     },
 
-    /**
-     * The approved facts to put in the prompt for this message, with all the FAQs. `matched` says whether the search
-     * found anything for the message.
-     */
-    async buildContext(
-      userMessage: string,
-    ): Promise<{ businessInfo: BusinessInfo; qaPairs: QaPair[]; context: KnowledgeContext; matched: boolean }> {
-      const { items, matched } = await retrievalService.search(userMessage);
-      const businessInfo = businessInfoDao.get();
-      const qaPairs = knowledgeDao.list();
+    /** The approved facts to put in the prompt for this message, with all the FAQs. */
+    async buildContext(userMessage: string): Promise<BuiltContext> {
+      const search = await retrievalService.search(userMessage);
+      const sources = readySources();
+      const storedInfo = businessInfoDao.get();
+      const usesDemoBusinessInfo = leavesDemoOut(storedInfo, sources);
+      const isUsed = (pair: QaPair) => !(usesDemoBusinessInfo && isDemoQaPair(pair));
+
+      const businessInfo = usesDemoBusinessInfo ? NO_BUSINESS_INFO : storedInfo;
+      const qaPairs = knowledgeDao.list().filter(isUsed);
+      const items = search.items.filter((item) => item.kind !== "faq" || isUsed(item.pair));
       // The other FAQs follow what matched: the model can answer from one that shares no word with the question.
       const matchedIds = new Set(items.map((item) => item.kind === "faq" && item.pair.id));
       const otherFaqs = qaPairs.filter((pair) => !matchedIds.has(pair.id));
-      const context = buildKnowledgeContext({ businessInfo, items, otherFaqs });
-      return { businessInfo, qaPairs, context, matched };
+
+      return {
+        businessInfo,
+        qaPairs,
+        context: buildKnowledgeContext({ businessInfo, items, otherFaqs }),
+        matched: items.length > 0,
+        usesDemoBusinessInfo,
+        sourceNames: sources.map((source) => source.name),
+        pageTitles: passageDao.listPageTitles(MAX_PAGE_TITLES),
+        foundPassages: items
+          .flatMap((item) => (item.kind === "passage" ? [item.passage] : []))
+          .slice(0, MAX_FOUND_PASSAGES)
+          .map(({ heading, content }) => ({ heading, excerpt: content.slice(0, EXCERPT_CHARACTERS) })),
+      };
     },
   };
+}
+
+/** Whether this is the demo FAQ as it was added: one the merchant has changed is theirs. */
+function isDemoQaPair({ id, question, answer }: QaPair): boolean {
+  return id === DEMO_QA_PAIR.id && question === DEMO_QA_PAIR.question && answer === DEMO_QA_PAIR.answer;
 }
 
 /**

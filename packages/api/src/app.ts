@@ -61,12 +61,15 @@ export function createServices({ config, db, llm, notify = deliverLeadWebhook }:
   const adminAuthService = createAdminAuthService({ adminAuthDao: createAdminAuthDao(db), config });
   const knowledgeDao = createKnowledgeDao(db);
   const passageDao = createPassageDao(db);
+  const sourceDao = createSourceDao(db);
   const knowledgeService = createKnowledgeService({
     businessInfoDao: createBusinessInfoDao(db),
     knowledgeDao,
+    sourceDao,
+    passageDao,
     retrievalService: createRetrievalService({ knowledgeDao, passageDao }),
   });
-  const sourceService = createSourceService({ sourceDao: createSourceDao(db), passageDao });
+  const sourceService = createSourceService({ sourceDao, passageDao });
   const siteService = createSiteService({ settingsDao: createSettingsDao(db), knowledgeService, config });
   const conversationService = createConversationService({ conversationDao: createConversationDao(db), siteService });
   const leadService = createLeadService({

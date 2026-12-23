@@ -3,7 +3,7 @@ import { openDatabase } from "../src/db/database.js";
 import { createBusinessInfoDao } from "../src/knowledge/business-info-dao.js";
 import { createKnowledgeDao } from "../src/knowledge/knowledge-dao.js";
 import { createKnowledgeService } from "../src/knowledge/knowledge-service.js";
-import { DEMO_BUSINESS_INFO, type PassageDraft } from "../src/knowledge/knowledge-types.js";
+import { DEMO_BUSINESS_INFO, DEMO_QA_PAIR, type PassageDraft } from "../src/knowledge/knowledge-types.js";
 import { createPassageDao } from "../src/knowledge/passage-dao.js";
 import { createRetrievalService } from "../src/knowledge/retrieval-service.js";
 import { createSourceDao } from "../src/knowledge/source-dao.js";
@@ -24,6 +24,8 @@ function setUp() {
     knowledgeService: createKnowledgeService({
       businessInfoDao: createBusinessInfoDao(db),
       knowledgeDao,
+      sourceDao,
+      passageDao,
       retrievalService,
     }),
   };
@@ -245,6 +247,7 @@ describe("buildContext", () => {
   it("holds the most recently changed FAQs, and no passage, when nothing matches", async () => {
     const { knowledgeService, sourceService } = setUp();
     sourceService.add({ type: "text", name: "Price list", text: "A massage costs $80." });
+    knowledgeService.setBusinessInfo({ ...DEMO_BUSINESS_INFO, businessName: "Northern Harbor" });
     await addFaqs(knowledgeService, [
       ["Do you have parking?", "Yes."],
       ["Are pets welcome?", "Only guide dogs."],
@@ -320,5 +323,115 @@ describe("buildContext", () => {
       // Did not match, so it follows.
       "facial",
     ]);
+  });
+});
+
+/** Website pages with one passage each. No crawler exists yet, so the rows are written through the DAOs. */
+function addWebsite({ sourceDao, passageDao }: ReturnType<typeof setUp>, titles: string[]) {
+  const { id } = sourceDao.create({ type: "website", name: "spa.example", status: "ready" });
+  passageDao.replaceForSource(
+    id,
+    titles.map((pageTitle, index) => ({
+      pageUrl: `https://spa.example/${index}`,
+      pageTitle,
+      heading: "",
+      content: `Page ${index}`,
+    })),
+  );
+}
+
+describe("buildContext with the demo business", () => {
+  const addNotes = ({ sourceService }: ReturnType<typeof setUp>) =>
+    sourceService.add({ type: "text", name: "Notes", text: "A sauna costs $20." });
+
+  function setUpDemo() {
+    const demo = setUp();
+    demo.knowledgeService.ensureDemoContent();
+    return demo;
+  }
+
+  it("has the demo in the prompt while there is no source", async () => {
+    const { knowledgeService } = setUpDemo();
+
+    const result = await knowledgeService.buildContext("What services do you offer?");
+
+    expect(result.usesDemoBusinessInfo).toBe(false);
+    expect(result.matched).toBe(true);
+    expect(result.businessInfo).toEqual(DEMO_BUSINESS_INFO);
+    expect(result.context.promptPart).toContain(DEMO_BUSINESS_INFO.phone);
+    expect(result.context.promptPart).toContain(DEMO_QA_PAIR.answer);
+  });
+
+  it.each([
+    ["none is stored", false],
+    ["the demo was saved unchanged", true],
+  ])("leaves the demo out once a source is ready, when %s", async (_, saved) => {
+    const demo = setUpDemo();
+    if (saved) demo.knowledgeService.setBusinessInfo(DEMO_BUSINESS_INFO);
+    addNotes(demo);
+
+    const result = await demo.knowledgeService.buildContext("What services do you offer?");
+
+    expect(result.usesDemoBusinessInfo).toBe(true);
+    // Only the demo FAQ matches the message, and it is left out, so nothing was found.
+    expect(result.matched).toBe(false);
+    expect(result.qaPairs).toEqual([]);
+    expect(Object.values(result.businessInfo).filter((value) => typeof value === "string" && value)).toEqual([]);
+    expect(result.context).toEqual({ promptPart: "", sources: [] });
+    // Nothing is deleted.
+    expect(demo.knowledgeService.listQaPairs().map((pair) => pair.id)).toEqual([DEMO_QA_PAIR.id]);
+  });
+
+  it("keeps the FAQs the merchant wrote or changed", async () => {
+    const demo = setUpDemo();
+    addNotes(demo);
+    demo.knowledgeService.createQaPair({ question: "Do you have parking?", answer: "Yes.", tags: [] });
+    demo.knowledgeService.updateQaPair(DEMO_QA_PAIR.id, { ...DEMO_QA_PAIR, answer: "Only massages." });
+
+    const { context } = await demo.knowledgeService.buildContext("parking");
+
+    expect(context.promptPart).toContain("Do you have parking?");
+    expect(context.promptPart).toContain("Only massages.");
+    expect(context.promptPart).not.toContain("Janua Spa");
+  });
+
+  it("has the business info in the prompt once the merchant saves their own", async () => {
+    const demo = setUpDemo();
+    addNotes(demo);
+    demo.knowledgeService.setBusinessInfo({ ...DEMO_BUSINESS_INFO, businessName: "Northern Harbor" });
+
+    const result = await demo.knowledgeService.buildContext("sauna");
+
+    expect(result.usesDemoBusinessInfo).toBe(false);
+    expect(result.context.promptPart).toContain("business_name: Northern Harbor");
+    expect(result.context.promptPart).toContain(DEMO_QA_PAIR.answer);
+  });
+});
+
+describe("buildContext for the intent check", () => {
+  it("names the sources and at most 30 different page titles of websites", async () => {
+    const spa = setUp();
+    spa.sourceService.add({ type: "text", name: "Notes", text: "A sauna costs $20." });
+    const titles = Array.from({ length: 31 }, (_, index) => `Title ${index}`);
+    addWebsite(spa, ["Title 0", ...titles]);
+
+    const { sourceNames, pageTitles } = await spa.knowledgeService.buildContext("hello");
+
+    expect(sourceNames.sort()).toEqual(["Notes", "spa.example"]);
+    expect(pageTitles).toEqual(titles.slice(0, 30));
+  });
+
+  it("gives the best three passages found, each cut to 200 characters", async () => {
+    const { knowledgeService, sourceService } = setUp();
+    const paragraph = (index: number) => `# Sauna ${index}\nSauna ${index} ${"y".repeat(300)}`;
+    sourceService.add({ type: "text", name: "Notes", text: [1, 2, 3, 4].map(paragraph).join("\n\n") });
+
+    const { foundPassages } = await knowledgeService.buildContext("sauna");
+
+    expect(foundPassages).toHaveLength(3);
+    for (const { heading, excerpt } of foundPassages) {
+      expect(heading).toMatch(/^Sauna \d$/);
+      expect(excerpt).toHaveLength(200);
+    }
   });
 });

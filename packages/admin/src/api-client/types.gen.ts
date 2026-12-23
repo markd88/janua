@@ -487,6 +487,10 @@ export type ListContentSourcesResponses = {
          */
         searchByMeaning: boolean;
         sources: Array<ContentSource>;
+        /**
+         * Whether the business info is still the demo while a source is ready. Answers then leave the demo out, and the merchant should fill in their own.
+         */
+        usesDemoBusinessInfo: boolean;
     };
 };
 

@@ -247,10 +247,11 @@ export function createChatService({
       );
 
       // Read once, before the first model call, so the whole turn sees the same knowledge.
-      const { businessInfo, qaPairs, context: knowledge } = await knowledgeService.buildContext(message);
+      const { context: knowledge, matched, ...known } = await knowledgeService.buildContext(message);
+      const { businessInfo, qaPairs } = known;
 
-      const intent = await classifyBusinessIntent({ businessInfo, qaPairs, history, message, llm });
-      const redirectMessage = offTopicRedirect(intent);
+      const intent = await classifyBusinessIntent({ ...known, history, message, llm });
+      const redirectMessage = offTopicRedirect(intent, matched);
       traceIntent(trace, intent, redirectMessage);
       if (redirectMessage) return redirectOffTopic(turn, redirectMessage);
 
@@ -278,9 +279,12 @@ function selectedModelName(config: AppConfig): string {
   return "fake";
 }
 
-/** The reply to an unrelated message, or undefined when the message should be answered. */
-function offTopicRedirect(intent: BusinessIntentResult): string | undefined {
-  if (intent.failed || intent.related) return undefined;
+/**
+ * The reply to an unrelated message, or undefined when the message should be answered. A message the search found
+ * something for is always answered: that is better evidence than the model's guess.
+ */
+function offTopicRedirect(intent: BusinessIntentResult, matched: boolean): string | undefined {
+  if (matched || intent.failed || intent.related) return undefined;
   return intent.redirectMessage || undefined;
 }
 

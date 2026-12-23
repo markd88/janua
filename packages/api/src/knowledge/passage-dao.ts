@@ -1,4 +1,4 @@
-import { and, count, eq, lt, max, sql } from "drizzle-orm";
+import { and, count, eq, isNotNull, lt, max, ne, sql } from "drizzle-orm";
 import type { Database } from "../db/database.js";
 import { knowledgePassages, knowledgeSources } from "../db/schema.js";
 import type { ContentSource, Passage, PassageDraft } from "./knowledge-types.js";
@@ -31,6 +31,19 @@ export function createPassageDao(db: Database) {
 
     countAll(): number {
       return db.select({ total: count() }).from(knowledgePassages).get()?.total ?? 0;
+    },
+
+    /** The different titles of the pages of websites, in the order they were first stored. */
+    listPageTitles(limit: number): string[] {
+      return db
+        .select({ title: knowledgePassages.pageTitle })
+        .from(knowledgePassages)
+        .where(and(isNotNull(knowledgePassages.pageUrl), ne(knowledgePassages.pageTitle, "")))
+        .groupBy(knowledgePassages.pageTitle)
+        .orderBy(sql`min(${knowledgePassages}.rowid)`)
+        .limit(limit)
+        .all()
+        .map((row) => row.title);
     },
 
     /** The passages that share a word with the question, best first. */

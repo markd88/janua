@@ -6,6 +6,9 @@ import { createChatRateLimitKeyResolver } from "../src/chat/chat-api.js";
 import { LlmRequestError, type ChatChunk, type LlmClient, type Message } from "../src/clients/llm/llm-types.js";
 import { DEFAULT_PROMPT_TEMPLATES } from "../src/common/config/prompt-templates.js";
 import { AgentTraceTurn } from "../src/common/trace/agent-trace.js";
+import { DEMO_BUSINESS_INFO } from "../src/knowledge/knowledge-types.js";
+import { createPassageDao } from "../src/knowledge/passage-dao.js";
+import { createSourceDao } from "../src/knowledge/source-dao.js";
 import { createTestApp } from "./test-app.js";
 
 afterEach(() => {
@@ -456,6 +459,80 @@ describe("Chat API", () => {
     const failed = await send("dev-site-token");
     expect(failed.status).toBe(500);
     expect(traceError).not.toHaveBeenCalled();
+  });
+});
+
+describe("The check 'is this about the business?'", () => {
+  const unrelated = JSON.stringify({ related: false, confidence: 0.95, reason: "Unrelated.", redirectMessage: "No." });
+  const visitor = { conversationId: "conv_check", visitorId: "visitor_check", siteToken: "dev-site-token" };
+
+  function tokens(events: Awaited<ReturnType<typeof postChatAndCollect>>) {
+    return events
+      .filter((event) => event.event === "token")
+      .map((event) => event.data.content)
+      .join("");
+  }
+
+  it("never turns away a message the search found something for", async () => {
+    const llm = new QueuedLLMProvider([unrelated, "A massage costs $80."]);
+    const { app, services } = createTestApp({ llm });
+    services.sourceService.add({ type: "text", name: "Price list", text: "A massage costs $80." });
+
+    const events = await postChatAndCollect(app, { ...visitor, message: "How much is a massage?" });
+
+    expect(tokens(events)).toBe("A massage costs $80.");
+  });
+
+  it("turns away an unrelated message the search found nothing for", async () => {
+    const llm = new QueuedLLMProvider([unrelated, "Paris."]);
+    const { app, services } = createTestApp({ llm });
+    services.sourceService.add({ type: "text", name: "Price list", text: "A massage costs $80." });
+
+    const events = await postChatAndCollect(app, { ...visitor, message: "What is the capital of France?" });
+
+    expect(tokens(events)).toBe("No.");
+    expect(llm.calls).toBe(1);
+  });
+
+  it("is given the source names, page titles and the passages found", async () => {
+    const llm = new CapturingLLMProvider();
+    const { app, db, services } = createTestApp({ llm });
+    services.sourceService.add({ type: "text", name: "Price list", text: "# Massage\nA massage costs $80." });
+    const website = createSourceDao(db).create({ type: "website", name: "spa.example", status: "ready" });
+    createPassageDao(db).replaceForSource(website.id, [
+      { pageUrl: "https://spa.example/team", pageTitle: "Our team", heading: "", content: "Ana and Bo." },
+    ]);
+
+    await postChatAndCollect(app, { ...visitor, message: "How much is a massage?" });
+
+    const prompt = llm.calls[0]?.[1]?.content;
+    expect(prompt).toContain("- Price list");
+    expect(prompt).toContain("- spa.example");
+    expect(prompt).toContain("- Our team");
+    expect(prompt).toContain("- Massage: A massage costs $80.");
+  });
+
+  it("does not name the demo business anywhere once a source is ready", async () => {
+    const llm = new CapturingLLMProvider();
+    const { app, services } = createTestApp({ llm });
+    services.sourceService.add({ type: "text", name: "Price list", text: "A massage costs $80." });
+
+    await postChatAndCollect(app, { ...visitor, message: "What services do you offer?" });
+
+    const sent = JSON.stringify(llm.calls);
+    expect(sent).not.toContain("Janua Spa");
+    expect(sent).not.toContain(DEMO_BUSINESS_INFO.phone);
+  });
+
+  it("does not name the demo business in the redirect either", async () => {
+    const llm = new QueuedLLMProvider([JSON.stringify({ related: false, confidence: 0.95, reason: "Unrelated." })]);
+    const { app, services } = createTestApp({ llm });
+    services.sourceService.add({ type: "text", name: "Price list", text: "A massage costs $80." });
+
+    const events = await postChatAndCollect(app, { ...visitor, message: "What is the capital of France?" });
+
+    expect(tokens(events)).toContain("questions about this business.");
+    expect(tokens(events)).not.toContain("Janua Spa");
   });
 });
 

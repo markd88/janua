@@ -6,6 +6,9 @@ import type { LlmClient, Message } from "../clients/llm/llm-types.js";
 export interface BusinessIntentInput {
   businessInfo: BusinessInfo;
   qaPairs: QaPair[];
+  sourceNames: string[];
+  pageTitles: string[];
+  foundPassages: Array<{ heading: string; excerpt: string }>;
   history: ConversationMessage[];
   message: string;
   llm: LlmClient;
@@ -51,7 +54,7 @@ export function buildBusinessIntentMessages(input: Omit<BusinessIntentInput, "ll
         "Rules:",
         "- related=true if the message asks about this business, its services, products, policies, pricing, booking, availability, location, hours, staff, contact details, or follow-up.",
         "- related=true if the message is a normal conversational continuation of the recent conversation.",
-        "- related=true if the business profile or Q&A indicates this topic may be part of the business.",
+        "- related=true if the business profile, Q&A, sources, page titles or found passages indicate this topic may be part of the business.",
         "- related=false only when the request is clearly unrelated to the business.",
         "- If the message is unrelated, set related=false even when confidence is moderate.",
         "- If unsure whether the message is related, set related=true and use a low confidence score.",
@@ -69,6 +72,9 @@ export function buildBusinessIntentMessages(input: Omit<BusinessIntentInput, "ll
       content: [
         `Business profile:\n${formatBusinessProfile(input.businessInfo)}`,
         `Known Q&A:\n${formatQaSummary(input.qaPairs)}`,
+        `Sources the business added:\n${formatList(input.sourceNames)}`,
+        `Titles of website pages:\n${formatList(input.pageTitles)}`,
+        `Passages found for this message:\n${formatList(input.foundPassages.map(formatPassage))}`,
         `Recent conversation:\n${formatRecentHistory(input.history)}`,
         `Visitor message:\n${input.message}`,
       ].join("\n\n"),
@@ -149,6 +155,14 @@ function formatQaSummary(qaPairs: QaPair[]): string {
       return `- Q: ${pair.question}\n  A: ${answer}${tags}`;
     })
     .join("\n");
+}
+
+function formatList(entries: string[]): string {
+  return entries.length > 0 ? entries.map((entry) => `- ${entry}`).join("\n") : "none";
+}
+
+function formatPassage({ heading, excerpt }: BusinessIntentInput["foundPassages"][number]): string {
+  return heading ? `${heading}: ${excerpt}` : excerpt;
 }
 
 function formatRecentHistory(history: ConversationMessage[]): string {
