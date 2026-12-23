@@ -1,11 +1,6 @@
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { Hono } from "hono";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { createApp } from "../src/app.js";
-import { loadConfig } from "../src/common/config/config.js";
-import { DEFAULT_ADMIN_KEY } from "../src/common/config/config-types.js";
 import {
   BadRequestError,
   ForbiddenError,
@@ -15,6 +10,7 @@ import {
 } from "../src/common/error/app-error.js";
 import { registerErrorHandler } from "../src/common/error/error-handler.js";
 import { InMemoryStore } from "../src/db/store.js";
+import { adminHeaders, createTestApp } from "./test-app.js";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -65,7 +61,7 @@ describe("registerErrorHandler", () => {
   });
 
   it("unmatched routes return NOT_FOUND json", async () => {
-    const response = await createApp({ config: testConfig() }).request("/api/nope");
+    const response = await createTestApp().app.request("/api/nope");
     const body = await response.json();
 
     expect(response.status).toBe(404);
@@ -75,7 +71,7 @@ describe("registerErrorHandler", () => {
 
 describe("API error responses", () => {
   it("returns NOT_FOUND when updating a missing lead", async () => {
-    const response = await createApp({ config: testConfig() }).request("/api/admin/leads/missing/status", {
+    const response = await createTestApp().app.request("/api/admin/leads/missing/status", {
       method: "PATCH",
       body: JSON.stringify({ status: "contacted" }),
       headers: adminHeaders(),
@@ -86,7 +82,7 @@ describe("API error responses", () => {
   });
 
   it("returns NOT_FOUND when deleting a missing FAQ", async () => {
-    const response = await createApp({ config: testConfig() }).request("/api/admin/knowledge/missing", {
+    const response = await createTestApp().app.request("/api/admin/knowledge/missing", {
       method: "DELETE",
       headers: adminHeaders(),
     });
@@ -96,7 +92,7 @@ describe("API error responses", () => {
   });
 
   it("returns REQUEST_INVALID for a body that is not JSON", async () => {
-    const response = await createApp({ config: testConfig() }).request("/api/chat", {
+    const response = await createTestApp().app.request("/api/chat", {
       method: "POST",
       body: "{not json",
       headers: { "Content-Type": "application/json" },
@@ -114,7 +110,7 @@ describe("API error responses", () => {
     store.upsertLead = () => {
       throw new Error("db password is hunter2");
     };
-    const response = await createApp({ config: testConfig(), store }).request("/api/lead", {
+    const response = await createTestApp({ store }).app.request("/api/lead", {
       method: "POST",
       body: JSON.stringify({
         conversationId: "conv_leak",
@@ -138,7 +134,7 @@ describe("API error responses", () => {
     store.loadRecentMessages = () => {
       throw new Error("disk I/O error");
     };
-    const response = await createApp({ config: testConfig(), store }).request("/api/conversation/restore", {
+    const response = await createTestApp({ store }).app.request("/api/conversation/restore", {
       method: "POST",
       body: JSON.stringify({ conversationId: "c", visitorId: "v", siteToken: "dev-site-token" }),
       headers: { "Content-Type": "application/json" },
@@ -149,8 +145,8 @@ describe("API error responses", () => {
 
   it("keeps rate limit and CORS headers on 429 and logs the error code", async () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
-    const app = createApp({
-      config: testConfig({ JANUA_RATE_LIMIT_MAX: "1" }),
+    const { app } = createTestApp({
+      env: { JANUA_RATE_LIMIT_MAX: "1" },
       requestLogging: true,
     });
     const url = "/api/widget-config?siteToken=dev-site-token";
@@ -178,12 +174,4 @@ function appThatThrows(error: Error) {
     throw error;
   });
   return app;
-}
-
-function testConfig(env: Record<string, string> = {}) {
-  return loadConfig(env, { cwd: join(tmpdir(), "janua-test-no-config") });
-}
-
-function adminHeaders() {
-  return { Authorization: `Bearer ${DEFAULT_ADMIN_KEY}`, "Content-Type": "application/json" };
 }

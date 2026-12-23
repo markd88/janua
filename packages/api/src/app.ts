@@ -2,8 +2,7 @@ import { buildPromptMessages, DEFAULT_PROMPT_TEMPLATES, PROMPT_TEMPLATE_KEYS } f
 import { DEFAULT_LEAD_FORM_CONFIG, type LeadFormConfig, type LeadRecord } from "./lead/lead-types.js";
 import { classifyBusinessIntent } from "./chat/intent-service.js";
 import { deliverLeadWebhook } from "./clients/webhook/webhook-client.js";
-import { FakeLlmClient } from "./clients/llm/fake-client.js";
-import { InMemoryStore, type JanuaStore } from "./db/store.js";
+import type { JanuaStore } from "./db/store.js";
 import { LeadCaptureFlow } from "./chat/lead-intent-service.js";
 import { AgentTraceLogger } from "./common/trace/agent-trace.js";
 import type { BusinessInfo, KnowledgeSource } from "./knowledge/knowledge-types.js";
@@ -47,20 +46,18 @@ const CHAT_USER_DEDUPE_WINDOW_MS = 30_000;
 
 export interface AppDependencies {
   config: AppConfig;
-  store?: JanuaStore;
-  llm?: LlmClient;
-  leadNotifier?: (url: string, lead: LeadRecord) => Promise<void>;
+  store: JanuaStore;
+  llm: LlmClient;
+  notify?: (url: string, lead: LeadRecord) => Promise<void>;
   requestLogging?: boolean;
 }
 
 export function createApp(deps: AppDependencies) {
   const app = new Hono();
-  const { config } = deps;
-  const store = deps.store ?? new InMemoryStore();
-  const llm = deps.llm ?? new FakeLlmClient();
+  const { config, store, llm } = deps;
   const { allowedOrigins, rateLimit, chatRateLimit, adminRateLimit } = config;
   const leadWebhookUrl = config.leadCapture.webhookUrl;
-  const leadNotifier = deps.leadNotifier ?? deliverLeadWebhook;
+  const leadNotifier = deps.notify ?? deliverLeadWebhook;
   const traceLogger = new AgentTraceLogger({
     enabled: config.trace.enabled,
     includeRaw: config.trace.raw,
