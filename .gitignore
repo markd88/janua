@@ -36,8 +36,8 @@ agent-config.json
 config/agent-config.json
 !config/agent-config.example.json
 
-# Internal project notes
-docs/
+# Internal project notes (public docs live elsewhere under docs/)
+docs/internal/
 feasibility-assessment.md
 
 # Logs
