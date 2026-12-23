@@ -1,6 +1,7 @@
 import type { BusinessInfo } from "../knowledge/knowledge-types.js";
 import type { ConversationMessage } from "../conversation/conversation-types.js";
 import type { LlmClient, Message } from "../clients/llm/llm-types.js";
+import type { LeadCaptureDecision } from "./chat-types.js";
 
 export interface LeadCaptureFlowOptions {
   triggerWords: string[];
@@ -11,12 +12,6 @@ export interface LeadCaptureDecisionInput {
   history: ConversationMessage[];
   businessInfo: BusinessInfo;
   llm: LlmClient;
-}
-
-export interface LeadCaptureDecision {
-  shouldCapture: boolean;
-  reason: "trigger_word" | "ai_judgement" | "none";
-  detail?: string;
 }
 
 export class LeadCaptureFlow {

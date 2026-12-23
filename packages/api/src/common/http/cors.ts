@@ -1,3 +1,15 @@
+import type { MiddlewareHandler } from "hono";
+import { cors } from "hono/cors";
+
+/** Lets the widget call the API from the allowed origins. */
+export function createPublicCorsMiddleware(allowedOrigins: string[]): MiddlewareHandler {
+  return cors({
+    origin: resolveCorsOrigin(allowedOrigins),
+    allowMethods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allowHeaders: ["Content-Type", "Authorization", "X-API-Key"],
+  });
+}
+
 export function parseAllowedOrigins(raw: string | undefined): string[] {
   return (raw ?? "*")
     .split(",")

@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { DEFAULT_PROMPT_TEMPLATES } from "../src/chat/prompt-config.js";
+import { DEFAULT_PROMPT_TEMPLATES } from "../src/common/config/prompt-templates.js";
 import { ConfigError, loadConfig } from "../src/common/config/config.js";
 
 let dir: string;

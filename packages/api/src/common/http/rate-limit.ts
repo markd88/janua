@@ -74,7 +74,8 @@ function trimOldestBuckets(buckets: Map<string, RateLimitBucket>, maxBuckets: nu
   }
 }
 
-function clientKey(c: Context, trustProxy: boolean): string {
+/** The visitor's address behind a trusted proxy. Without one, every client shares a key. */
+export function clientKey(c: Context, trustProxy: boolean): string {
   if (trustProxy) {
     const forwardedFor = c.req.header("x-forwarded-for")?.split(",")[0]?.trim();
     return forwardedFor || c.req.header("x-real-ip") || "trusted-proxy";

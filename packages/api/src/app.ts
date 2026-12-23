@@ -1,25 +1,19 @@
-import { buildPromptMessages, DEFAULT_PROMPT_TEMPLATES, PROMPT_TEMPLATE_KEYS } from "./chat/prompt-config.js";
-import { classifyBusinessIntent } from "./chat/intent-service.js";
-import type { JanuaStore } from "./db/store.js";
-import { LeadCaptureFlow } from "./chat/lead-intent-service.js";
-import { AgentTraceLogger } from "./common/trace/agent-trace.js";
-import type { BusinessInfo, KnowledgeSource } from "./knowledge/knowledge-types.js";
-import type { ConversationMessage } from "./conversation/conversation-types.js";
-import type { LlmClient } from "./clients/llm/llm-types.js";
+import { Hono } from "hono";
 import { adminRateLimitKey, createAdminAuthApi } from "./admin-auth/admin-auth-api.js";
 import { createAdminAuthService } from "./admin-auth/admin-auth-service.js";
-import { Hono, type Context } from "hono";
-import { cors } from "hono/cors";
-import { streamSSE } from "hono/streaming";
+import { createChatApi, createChatRateLimitKeyResolver } from "./chat/chat-api.js";
+import { createChatService } from "./chat/chat-service.js";
+import type { LlmClient } from "./clients/llm/llm-types.js";
 import type { AppConfig } from "./common/config/config-types.js";
 import { registerErrorHandler } from "./common/error/error-handler.js";
-import { resolveCorsOrigin } from "./common/http/cors.js";
-import { readJsonBody } from "./common/http/json-body.js";
+import { createPublicCorsMiddleware } from "./common/http/cors.js";
 import { createRateLimitMiddleware } from "./common/http/rate-limit.js";
 import { createRequestLoggingMiddleware } from "./common/http/request-logging.js";
 import { createSecurityHeadersMiddleware } from "./common/http/security-headers.js";
+import { AgentTraceLogger } from "./common/trace/agent-trace.js";
 import { createConversationApi } from "./conversation/conversation-api.js";
 import { createConversationService } from "./conversation/conversation-service.js";
+import type { JanuaStore } from "./db/store.js";
 import { createKnowledgeApi } from "./knowledge/knowledge-api.js";
 import { createKnowledgeService } from "./knowledge/knowledge-service.js";
 import { createLeadApi } from "./lead/lead-api.js";
@@ -27,9 +21,6 @@ import { createLeadService, deliverLeadWebhook } from "./lead/lead-service.js";
 import type { LeadNotifier } from "./lead/lead-types.js";
 import { createSiteApi } from "./site/site-api.js";
 import { createSiteService } from "./site/site-service.js";
-import { chatSchema } from "./validation.js";
-
-const CHAT_USER_DEDUPE_WINDOW_MS = 30_000;
 
 export interface AppDependencies {
   config: AppConfig;
@@ -40,553 +31,44 @@ export interface AppDependencies {
   requestLogging?: boolean;
 }
 
-export function createApp(deps: AppDependencies) {
-  const app = new Hono();
-  const { config, store, llm } = deps;
-  const { allowedOrigins, rateLimit, chatRateLimit, adminRateLimit } = config;
-  const traceLogger = new AgentTraceLogger({
+export function createApp({ config, store, llm, notify = deliverLeadWebhook, requestLogging }: AppDependencies): Hono {
+  const { rateLimit, chatRateLimit, adminRateLimit } = config;
+  const { webhookUrl } = config.leadCapture;
+  const trace = new AgentTraceLogger({
     enabled: config.trace.enabled,
     includeRaw: config.trace.raw,
     logPath: config.trace.path,
   });
-  registerErrorHandler(app);
   const adminAuthService = createAdminAuthService({ store, config });
-  adminAuthService.ensureAccount();
-  const conversationService = createConversationService({ store });
-  const knowledgeService = createKnowledgeService({ store });
   const siteService = createSiteService({ store, config });
-  const leadService = createLeadService({
-    store,
-    siteService,
-    conversationService,
-    notify: deps.notify ?? deliverLeadWebhook,
-    webhookUrl: config.leadCapture.webhookUrl,
-  });
+  const knowledgeService = createKnowledgeService({ store });
+  const conversationService = createConversationService({ store });
+  const leadService = createLeadService({ store, siteService, conversationService, notify, webhookUrl });
+  const chatService = createChatService({ llm, siteService, knowledgeService, conversationService, config, trace });
+  adminAuthService.ensureAccount();
 
-  if (deps.requestLogging) {
-    app.use("*", createRequestLoggingMiddleware());
-  }
+  const app = new Hono();
+  registerErrorHandler(app);
+  if (requestLogging) app.use("*", createRequestLoggingMiddleware());
   app.use("*", createSecurityHeadersMiddleware({ enabled: config.securityHeadersEnabled }));
 
-  const publicApiCors = cors({
-    origin: (origin) => resolveCorsOrigin(resolveAllowedOrigins(store, allowedOrigins))(origin),
-    allowMethods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-    allowHeaders: ["Content-Type", "Authorization", "X-API-Key"],
-  });
-
-  app.use("/api/widget.js", publicApiCors);
-  app.use("/api/widget-config", publicApiCors);
-  app.use("/api/conversation/restore", publicApiCors);
-  app.use("/api/chat", publicApiCors);
-  app.use("/api/lead", publicApiCors);
-
-  app.use("/api/widget-config", createRateLimitMiddleware(rateLimit));
-  app.use("/api/conversation/restore", createRateLimitMiddleware(rateLimit));
-  app.use(
-    "/api/chat",
-    createRateLimitMiddleware(chatRateLimit, createChatRateLimitKeyResolver(chatRateLimit.trustProxy)),
-  );
-  app.use("/api/lead", createRateLimitMiddleware(rateLimit));
-
-  app.post("/api/chat", async (c) => {
-    const body = chatSchema.parse(await readJsonBody(c));
-    const trace = traceLogger.startTurn({
-      conversationId: body.conversationId,
-      visitorId: body.visitorId,
-      provider: config.llm.provider,
-      model: selectedModelName(config),
-    });
-    trace.event(
-      "chat.request",
-      {
-        inputChars: body.message.length,
-        questionSignals: detectQuestionSignals(body.message),
-      },
-      {
-        userMessage: body.message,
-      },
-    );
-
-    try {
-      store.assertSiteToken(body.siteToken);
-      store.ensureConversation({ conversationId: body.conversationId, visitorId: body.visitorId });
-    } catch (error) {
-      trace.error("chat.auth_failed", error);
-      throw error;
-    }
-
-    const recentMessages = store.loadRecentMessages({
-      conversationId: body.conversationId,
-      visitorId: body.visitorId,
-      limit: 20,
-    });
-    const now = new Date();
-    const duplicateTurn = findRecentDuplicateUserTurn(recentMessages, body.message, now);
-    if (duplicateTurn?.assistantMessage) {
-      const replayAssistant = duplicateTurn.assistantMessage;
-      trace.event("message.deduplicated", {
-        role: "user",
-        contentChars: body.message.length,
-        windowMs: CHAT_USER_DEDUPE_WINDOW_MS,
-        replayedAssistant: true,
-      });
-
-      return streamSSE(c, async (stream) => {
-        await stream.writeSSE({ event: "token", data: JSON.stringify({ content: replayAssistant.content }) });
-        await stream.writeSSE({ event: "sources", data: JSON.stringify({ sources: replayAssistant.sources ?? [] }) });
-        await stream.writeSSE({ event: "done", data: JSON.stringify({ ok: true, deduplicated: true }) });
-        trace.event("chat.done", {
-          inputChars: body.message.length,
-          outputChars: replayAssistant.content.length,
-          chunkCount: 1,
-          sourcesCount: replayAssistant.sources?.length ?? 0,
-          deduplicated: true,
-        });
-      });
-    }
-
-    let history = recentMessages;
-    if (duplicateTurn) {
-      trace.event("message.deduplicated", {
-        role: "user",
-        contentChars: body.message.length,
-        windowMs: CHAT_USER_DEDUPE_WINDOW_MS,
-      });
-    } else {
-      const userMessage = { role: "user" as const, content: body.message, createdAt: now.toISOString() };
-      store.appendMessage({
-        conversationId: body.conversationId,
-        visitorId: body.visitorId,
-        message: userMessage,
-      });
-      history = [...recentMessages, userMessage].slice(-20);
-      trace.event("message.appended", {
-        role: "user",
-        contentChars: body.message.length,
-      });
-    }
-
-    trace.event(
-      "conversation.context_loaded",
-      {
-        historyCount: history.length,
-        historyChars: history.reduce((total, message) => total + message.content.length, 0),
-        historyWindowLimit: 20,
-      },
-      {
-        history: history.map((message) => ({ role: message.role, content: message.content })),
-      },
-    );
-    const businessInfo = store.getBusinessInfo();
-    const qaPairs = store.listQAPairs();
-    const intent = await classifyBusinessIntent({
-      businessInfo,
-      qaPairs,
-      history,
-      message: body.message,
-      llm,
-    });
-    const shouldRejectOffTopic = !intent.failed && !intent.related && Boolean(intent.redirectMessage);
-    const intentEvent = shouldRejectOffTopic ? trace.warn.bind(trace) : trace.event.bind(trace);
-    intentEvent(
-      "intent.assessment",
-      {
-        related: intent.related,
-        confidence: intent.confidence,
-        reason: intent.reason,
-        failed: intent.failed === true,
-        rejected: shouldRejectOffTopic,
-      },
-      {
-        redirectMessage: intent.redirectMessage,
-      },
-    );
-
-    if (shouldRejectOffTopic) {
-      const content =
-        intent.redirectMessage ??
-        "I'm here to help with questions about this business. Could you ask something related to the business?";
-      trace.warn("intent.off_topic_rejected", {
-        confidence: intent.confidence,
-        reason: intent.reason,
-        outputChars: content.length,
-      });
-
-      return streamSSE(c, async (stream) => {
-        await stream.writeSSE({ event: "token", data: JSON.stringify({ content }) });
-        store.appendMessage({
-          conversationId: body.conversationId,
-          visitorId: body.visitorId,
-          message: {
-            role: "assistant",
-            content,
-            sources: [],
-            createdAt: new Date().toISOString(),
-          },
-        });
-        trace.event("message.appended", {
-          role: "assistant",
-          contentChars: content.length,
-          sourcesCount: 0,
-          reason: "off_topic_redirect",
-        });
-        await stream.writeSSE({ event: "sources", data: JSON.stringify({ sources: [] }) });
-        await stream.writeSSE({ event: "done", data: JSON.stringify({ ok: true }) });
-        trace.event("chat.done", {
-          inputChars: body.message.length,
-          outputChars: content.length,
-          chunkCount: 1,
-          sourcesCount: 0,
-          grounded: false,
-          riskLevel: "not_assessed",
-          leadTriggered: false,
-          offTopicRejected: true,
-        });
-      });
-    }
-    const prompt = buildPromptMessages({
-      businessInfo,
-      qaPairs,
-      userMessage: body.message,
-      history,
-      getSetting: (key) => config.prompts[key as keyof typeof config.prompts],
-    });
-    const sourceSummary = summarizeSources(prompt.sources);
-    const questionSignals = detectQuestionSignals(body.message);
-    const grounding = assessGrounding({
-      questionSignals,
-      sourcesCount: prompt.sources.length,
-      knowledgeChars: prompt.knowledgePrompt.length,
-    });
-    trace.event(
-      "knowledge.selected",
-      {
-        businessInfoFields: businessInfoFields(businessInfo),
-        qaTotal: qaPairs.length,
-        qaMatched: prompt.sources.filter((source) => source.type === "qa").length,
-        sourcesCount: prompt.sources.length,
-        sourceSummary,
-        knowledgeChars: prompt.knowledgePrompt.length,
-      },
-      {
-        sources: prompt.sources,
-        knowledgeContext: prompt.knowledgePrompt,
-      },
-    );
-    const groundingEvent = grounding.riskLevel === "high" ? trace.warn.bind(trace) : trace.event.bind(trace);
-    groundingEvent("grounding.assessment", {
-      ...grounding,
-      sourceSummary,
-    });
-    trace.event(
-      "prompt.built",
-      {
-        messageCount: prompt.messages.length,
-        systemPromptChars: prompt.systemPrompt.length,
-        knowledgeChars: prompt.knowledgePrompt.length,
-        antiHallucinationEnabled: Boolean(config.prompts["prompt.anti_hallucination"].trim()),
-        promptTemplateModes: promptTemplateModes(config),
-      },
-      {
-        messages: prompt.messages,
-      },
-    );
-    const leadFlow = new LeadCaptureFlow({
-      triggerWords: config.leadCapture.triggerWords,
-    });
-
-    return streamSSE(c, async (stream) => {
-      let content = "";
-      let chunkCount = 0;
-      let totalTokens: number | undefined;
-      let firstTokenMs: number | undefined;
-      const startedAt = Date.now();
-      trace.event("llm.stream.start", {
-        messageCount: prompt.messages.length,
-      });
-      try {
-        for await (const chunk of llm.chat(prompt.messages)) {
-          if (chunk.usage?.totalTokens !== undefined) {
-            totalTokens = chunk.usage.totalTokens;
-          }
-          if (chunk.content) {
-            if (firstTokenMs === undefined) {
-              firstTokenMs = Date.now() - startedAt;
-              trace.event("llm.first_token", { firstTokenMs });
-            }
-            chunkCount += 1;
-            content += chunk.content;
-            await stream.writeSSE({ event: "token", data: JSON.stringify({ content: chunk.content }) });
-          }
-        }
-        trace.event(
-          "llm.output.final",
-          {
-            outputChars: content.length,
-            chunkCount,
-            totalTokens,
-            firstTokenMs,
-            durationMs: Date.now() - startedAt,
-          },
-          {
-            assistantMessage: content,
-          },
-        );
-        trace.event(
-          "answer.assessment",
-          assessAnswer({
-            answer: content,
-            grounding,
-            questionSignals,
-          }),
-        );
-
-        store.appendMessage({
-          conversationId: body.conversationId,
-          visitorId: body.visitorId,
-          message: {
-            role: "assistant",
-            content,
-            sources: prompt.sources,
-            createdAt: new Date().toISOString(),
-          },
-        });
-        trace.event("message.appended", {
-          role: "assistant",
-          contentChars: content.length,
-          sourcesCount: prompt.sources.length,
-        });
-
-        await stream.writeSSE({ event: "sources", data: JSON.stringify({ sources: prompt.sources }) });
-        const leadDecision = await leadFlow.decideCapture({
-          message: body.message,
-          history,
-          businessInfo,
-          llm,
-        });
-        trace.event("lead.decision", {
-          shouldCapture: leadDecision.shouldCapture,
-          reason: leadDecision.reason,
-        });
-        if (leadDecision.shouldCapture) {
-          await stream.writeSSE({ event: "lead", data: JSON.stringify(leadDecision) });
-        }
-        await stream.writeSSE({ event: "done", data: JSON.stringify({ ok: true }) });
-        trace.event("chat.done", {
-          inputChars: body.message.length,
-          outputChars: content.length,
-          chunkCount,
-          sourcesCount: prompt.sources.length,
-          grounded: grounding.grounded,
-          riskLevel: grounding.riskLevel,
-          leadTriggered: leadDecision.shouldCapture,
-          durationMs: Date.now() - startedAt,
-        });
-      } catch (error) {
-        trace.error("chat.error", error, {
-          outputChars: content.length,
-          chunkCount,
-          durationMs: Date.now() - startedAt,
-        });
-        await stream.writeSSE({ event: "error", data: JSON.stringify({ message: errorMessage(error) }) });
-      }
-    });
-  });
+  // The endpoints the widget calls from other sites.
+  const publicCors = createPublicCorsMiddleware(config.allowedOrigins);
+  app.use("/api/widget.js", publicCors);
+  for (const path of ["/api/widget-config", "/api/conversation/restore", "/api/lead"]) {
+    app.use(path, publicCors, createRateLimitMiddleware(rateLimit));
+  }
+  const chatRateLimitKey = createChatRateLimitKeyResolver(chatRateLimit.trustProxy);
+  app.use("/api/chat", publicCors, createRateLimitMiddleware(chatRateLimit, chatRateLimitKey));
 
   app.use("/api/admin/*", createRateLimitMiddleware(adminRateLimit, adminRateLimitKey));
 
+  // First, because it guards the admin routes of the APIs mounted after it.
   app.route("/", createAdminAuthApi({ adminAuthService, config }));
-
+  app.route("/", createSiteApi({ siteService, config }));
+  app.route("/", createKnowledgeApi({ knowledgeService }));
   app.route("/", createConversationApi({ conversationService, siteService }));
   app.route("/", createLeadApi({ leadService }));
-  app.route("/", createKnowledgeApi({ knowledgeService }));
-  app.route("/", createSiteApi({ siteService, config }));
-
+  app.route("/", createChatApi({ chatService }));
   return app;
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : "Unexpected error";
-}
-
-function selectedModelName(config: AppConfig): string {
-  if (config.llm.provider === "ollama") return config.llm.ollamaModel;
-  if (config.llm.provider === "openai") return config.llm.openaiModel;
-  return "fake";
-}
-
-function detectQuestionSignals(message: string) {
-  const normalized = message.toLowerCase();
-  const pricing = includesAny(normalized, [
-    "price",
-    "pricing",
-    "quote",
-    "cost",
-    "fee",
-    "多少钱",
-    "价格",
-    "报价",
-    "费用",
-  ]);
-  const deployment = includesAny(normalized, [
-    "deploy",
-    "deployment",
-    "self-host",
-    "private",
-    "私有化",
-    "部署",
-    "本地",
-  ]);
-  const contact = includesAny(normalized, ["phone", "email", "contact", "address", "电话", "邮箱", "联系", "地址"]);
-  const booking = includesAny(normalized, ["book", "appointment", "schedule", "预约", "预订"]);
-  return {
-    pricing,
-    deployment,
-    contact,
-    booking,
-    requiresBusinessFact: pricing || deployment || contact || booking,
-  };
-}
-
-function includesAny(value: string, candidates: string[]): boolean {
-  return candidates.some((candidate) => value.includes(candidate));
-}
-
-function businessInfoFields(businessInfo: BusinessInfo): string[] {
-  return [
-    ["business_name", businessInfo.business_name],
-    ["phone", businessInfo.phone],
-    ["email", businessInfo.email],
-    ["address", businessInfo.address],
-    ["store_hours", businessInfo.store_hours],
-    ["services", businessInfo.services],
-    ...Object.entries(businessInfo.custom_fields),
-  ].flatMap(([field, value]) => (value.trim().length > 0 ? [field] : []));
-}
-
-function summarizeSources(sources: KnowledgeSource[]) {
-  return {
-    businessInfoCount: sources.filter((source) => source.type === "business_info").length,
-    qaCount: sources.filter((source) => source.type === "qa").length,
-    fields: sources.flatMap((source) => (source.type === "business_info" && source.field ? [source.field] : [])),
-    qaIds: sources.flatMap((source) => (source.type === "qa" && source.id ? [source.id] : [])),
-  };
-}
-
-function assessGrounding(input: {
-  questionSignals: ReturnType<typeof detectQuestionSignals>;
-  sourcesCount: number;
-  knowledgeChars: number;
-}) {
-  const riskReasons: string[] = [];
-  if (input.sourcesCount === 0) riskReasons.push("no_relevant_source");
-  if (input.knowledgeChars === 0) riskReasons.push("empty_knowledge_context");
-  if (input.questionSignals.requiresBusinessFact && input.sourcesCount === 0) {
-    riskReasons.push("business_fact_question_without_source");
-  }
-  if (input.questionSignals.pricing && input.sourcesCount === 0) {
-    riskReasons.push("pricing_question_without_source");
-  }
-
-  const riskLevel = riskReasons.length === 0 ? "low" : input.questionSignals.requiresBusinessFact ? "high" : "medium";
-  return {
-    grounded: input.sourcesCount > 0 && input.knowledgeChars > 0,
-    riskLevel,
-    riskReasons,
-    recommendedBehavior: riskLevel === "high" ? "answer_with_uncertainty_or_handoff" : "answer_normally",
-  };
-}
-
-function promptTemplateModes(config: AppConfig): Record<string, "default" | "custom"> {
-  return Object.fromEntries(
-    PROMPT_TEMPLATE_KEYS.map((key) => [
-      key,
-      config.prompts[key] === DEFAULT_PROMPT_TEMPLATES[key] ? "default" : "custom",
-    ]),
-  );
-}
-
-function assessAnswer(input: {
-  answer: string;
-  grounding: ReturnType<typeof assessGrounding>;
-  questionSignals: ReturnType<typeof detectQuestionSignals>;
-}) {
-  const normalizedAnswer = input.answer.toLowerCase();
-  const uncertaintySignals = includesAny(normalizedAnswer, [
-    "do not have",
-    "don't have",
-    "not available",
-    "没有",
-    "不清楚",
-    "无法确认",
-    "需要进一步确认",
-  ]);
-  const containsPricingClaim = input.questionSignals.pricing && /\d|[$¥€£]/.test(input.answer);
-  const shouldHaveQualified = input.grounding.riskLevel === "high";
-
-  return {
-    grounded: input.grounding.grounded,
-    riskLevel: input.grounding.riskLevel,
-    containsPricingClaim,
-    containsUncertaintyQualifier: uncertaintySignals,
-    shouldHaveQualified,
-    answeredWithoutQualifier: shouldHaveQualified && !uncertaintySignals,
-  };
-}
-
-function resolveAllowedOrigins(_store: JanuaStore, fallback: string[]): string[] {
-  return fallback;
-}
-
-function createChatRateLimitKeyResolver(trustProxy: boolean) {
-  return async (c: Context): Promise<string> => {
-    const client = requestClientKey(c, trustProxy);
-    const body = await c.req.raw
-      .clone()
-      .json()
-      .catch(() => null);
-
-    if (!isRateLimitChatBody(body)) return `chat:${client}`;
-    return `chat:${body.siteToken}:${body.visitorId}:${body.conversationId}:${client}`;
-  };
-}
-
-function isRateLimitChatBody(
-  value: unknown,
-): value is { siteToken: string; visitorId: string; conversationId: string } {
-  if (!value || typeof value !== "object") return false;
-  const candidate = value as Record<string, unknown>;
-  return (
-    typeof candidate.siteToken === "string" &&
-    typeof candidate.visitorId === "string" &&
-    typeof candidate.conversationId === "string"
-  );
-}
-
-function requestClientKey(c: Context, trustProxy: boolean): string {
-  if (trustProxy) {
-    const forwardedFor = c.req.header("x-forwarded-for")?.split(",")[0]?.trim();
-    return forwardedFor || c.req.header("x-real-ip") || "trusted-proxy";
-  }
-  return "direct";
-}
-
-function findRecentDuplicateUserTurn(
-  messages: ConversationMessage[],
-  content: string,
-  now: Date,
-): { userMessage: ConversationMessage; assistantMessage?: ConversationMessage } | undefined {
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const message = messages[index];
-    if (message.role !== "user" || message.content !== content) continue;
-    const createdAt = Date.parse(message.createdAt);
-    if (Number.isNaN(createdAt) || now.getTime() - createdAt > CHAT_USER_DEDUPE_WINDOW_MS) continue;
-
-    return {
-      userMessage: message,
-      assistantMessage: messages.slice(index + 1).find((candidate) => candidate.role === "assistant"),
-    };
-  }
-
-  return undefined;
 }

@@ -1,4 +1,4 @@
-import type { PromptTemplates } from "../../chat/prompt-config.js";
+import type { PromptTemplates } from "./prompt-templates.js";
 import type { RateLimitOptions } from "../http/rate-limit.js";
 
 export const DEFAULT_ADMIN_KEY = "admin-key";

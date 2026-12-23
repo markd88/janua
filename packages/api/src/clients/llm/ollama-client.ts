@@ -1,12 +1,12 @@
 import type { ChatChunk, LlmClient, Message } from "./llm-types.js";
 
-export interface OllamaProviderOptions {
+export interface OllamaClientOptions {
   baseUrl: string;
   model: string;
 }
 
 export class OllamaClient implements LlmClient {
-  constructor(private readonly options: OllamaProviderOptions) {}
+  constructor(private readonly options: OllamaClientOptions) {}
 
   async *chat(messages: Message[]): AsyncIterable<ChatChunk> {
     const response = await fetch(`${this.options.baseUrl.replace(/\/$/, "")}/api/chat`, {

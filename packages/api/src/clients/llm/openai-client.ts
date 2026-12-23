@@ -1,13 +1,13 @@
 import type { ChatChunk, LlmClient, Message } from "./llm-types.js";
 
-export interface OpenAIProviderOptions {
+export interface OpenAiClientOptions {
   apiKey: string;
   model: string;
   baseUrl?: string;
 }
 
 export class OpenAiClient implements LlmClient {
-  constructor(private readonly options: OpenAIProviderOptions) {}
+  constructor(private readonly options: OpenAiClientOptions) {}
 
   async *chat(messages: Message[]): AsyncIterable<ChatChunk> {
     const response = await fetch(

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { describe, expect, it, vi } from "vitest";
 import type { ChatChunk, LlmClient, Message } from "../src/clients/llm/llm-types.js";
 import type { LeadRecord } from "../src/lead/lead-types.js";
-import { DEFAULT_PROMPT_TEMPLATES } from "../src/chat/prompt-config.js";
+import { DEFAULT_PROMPT_TEMPLATES } from "../src/common/config/prompt-templates.js";
 import { InMemoryStore } from "../src/db/store.js";
 import { SqliteStore } from "../src/db/sqlite-store.js";
 import { DEFAULT_ADMIN_KEY } from "../src/common/config/config-types.js";

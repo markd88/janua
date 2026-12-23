@@ -1,13 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { buildPromptMessages } from "../src/chat/prompt-config.js";
 import { InMemoryStore } from "../src/db/store.js";
+import { buildKnowledgeContext } from "../src/knowledge/knowledge-service.js";
 
 describe("PromptTemplateBuilder", () => {
   it("builds LLM messages from default templates and approved knowledge", () => {
     const store = new InMemoryStore();
     const prompt = buildPromptMessages({
       businessInfo: store.getBusinessInfo(),
-      qaPairs: store.listQAPairs(),
+      knowledge: buildKnowledgeContext({
+        businessInfo: store.getBusinessInfo(),
+        qaPairs: store.listQAPairs(),
+        userMessage: "What services do you offer?",
+      }),
       userMessage: "What services do you offer?",
       history: [{ role: "user", content: "hello", createdAt: new Date().toISOString() }],
     });
@@ -24,7 +29,11 @@ describe("PromptTemplateBuilder", () => {
     store.setSetting("prompt.system", "You are the concierge for {{business_name}}.");
     const prompt = buildPromptMessages({
       businessInfo: store.getBusinessInfo(),
-      qaPairs: store.listQAPairs(),
+      knowledge: buildKnowledgeContext({
+        businessInfo: store.getBusinessInfo(),
+        qaPairs: store.listQAPairs(),
+        userMessage: "hello",
+      }),
       userMessage: "hello",
       history: [],
       getSetting: (key) => store.getSetting(key),
@@ -43,10 +52,14 @@ describe("PromptTemplateBuilder", () => {
 
     const prompt = buildPromptMessages({
       businessInfo: store.getBusinessInfo(),
-      qaPairs: store.listQAPairs(),
+      knowledge: buildKnowledgeContext({
+        businessInfo: store.getBusinessInfo(),
+        qaPairs: store.listQAPairs(),
+        userMessage: "long policy",
+        maxCharacters: 500,
+      }),
       userMessage: "long policy",
       history: [],
-      knowledgeMaxCharacters: 500,
     });
 
     expect(prompt.knowledgePrompt.length).toBeLessThanOrEqual(500);
