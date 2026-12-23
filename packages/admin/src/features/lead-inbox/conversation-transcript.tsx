@@ -6,7 +6,7 @@ import { useConversationMessages } from "./use-conversation-messages.js";
 
 /** What the conversation dialog shows. Asks for new messages for as long as it is shown. */
 export function ConversationTranscript({ conversationId }: { conversationId: string }) {
-  const { data: messages, error, isPending, dataUpdatedAt } = useConversationMessages(conversationId);
+  const { messages, error, updatedAt } = useConversationMessages(conversationId);
 
   return (
     <>
@@ -18,7 +18,7 @@ export function ConversationTranscript({ conversationId }: { conversationId: str
           <DialogTitle className="wrap-anywhere">Conversation {conversationId}</DialogTitle>
           <div className="flex flex-wrap gap-1 text-sm text-muted-foreground">
             <DialogDescription>Live, refreshes every 2s</DialogDescription>
-            {dataUpdatedAt ? <span>· Updated {formatDate(dataUpdatedAt)}</span> : null}
+            {updatedAt ? <span>· Updated {formatDate(updatedAt)}</span> : null}
           </div>
         </div>
         <DialogClose asChild>
@@ -26,7 +26,7 @@ export function ConversationTranscript({ conversationId }: { conversationId: str
         </DialogClose>
       </div>
       <div className="grid gap-2">
-        {isPending ? <p>Loading transcript...</p> : null}
+        {!messages && !error ? <p>Loading transcript...</p> : null}
         {error ? <p className="text-destructive">{error.message}</p> : null}
         {!error && messages?.length === 0 ? <p>No conversation messages yet.</p> : null}
         {messages?.map((message, index) => (

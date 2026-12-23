@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import { listConversationMessages, type ConversationMessage } from "../../lib/api.js";
 
 const PAGE_SIZE = 100;
@@ -6,10 +7,10 @@ const POLL_INTERVAL_MS = 2_000;
 
 /**
  * All messages of a conversation, oldest first, kept up to date while the component is shown and the browser tab is
- * visible. After a failure, `data` still has the messages loaded before.
+ * visible. After a failure, `messages` still has those loaded before, and `error` stays until a request succeeds.
  */
 export function useConversationMessages(conversationId: string) {
-  return useQuery({
+  const query = useQuery({
     queryKey: ["conversation-messages", conversationId],
     queryFn: ({ client, queryKey, signal }) =>
       fetchMessages(conversationId, client.getQueryData<ConversationMessage[]>(queryKey) ?? [], signal),
@@ -18,6 +19,16 @@ export function useConversationMessages(conversationId: string) {
     gcTime: 0,
     meta: { showsOwnError: true },
   });
+
+  // As long as nothing has loaded, the query forgets its error with every new attempt.
+  const [lastError, setLastError] = useState(query.error);
+  if (query.error && query.error !== lastError) setLastError(query.error);
+
+  return {
+    messages: query.data,
+    error: query.isPending ? lastError : query.error,
+    updatedAt: query.dataUpdatedAt,
+  };
 }
 
 /**

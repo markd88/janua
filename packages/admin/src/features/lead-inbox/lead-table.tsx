@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { SortableTableHead } from "../../components/sortable-table-head.js";
 import { TablePagination } from "../../components/table-pagination.js";
+import { Button } from "../../components/ui/button.js";
 import {
   Table,
   TableBody,
@@ -11,7 +12,6 @@ import {
   TableRowHead,
 } from "../../components/ui/table.js";
 import type { Lead, Pagination } from "../../lib/api.js";
-import { ConversationDialog } from "./conversation-dialog.js";
 import { formatDate } from "./format-date.js";
 import { LeadStatusSelect } from "./lead-status-select.js";
 import { sortLeads, type LeadSort } from "./sort-leads.js";
@@ -29,10 +29,12 @@ export function LeadTable({
   leads,
   pagination,
   onPageChange,
+  onShowConversation,
 }: {
   leads: Lead[];
   pagination: Pagination;
   onPageChange: (page: number) => void;
+  onShowConversation: (conversationId: string, button: HTMLElement) => void;
 }) {
   const [sort, setSort] = useState<LeadSort>({ column: "createdAt", order: "desc" });
   const sortedLeads = useMemo(() => sortLeads(leads, sort), [leads, sort]);
@@ -75,7 +77,17 @@ export function LeadTable({
                 <LeadStatusSelect lead={lead} />
               </TableCell>
               <TableCell className="text-right">
-                <ConversationDialog conversationId={lead.conversationId} />
+                <Button
+                  variant="outline"
+                  size="sm"
+                  aria-haspopup="dialog"
+                  disabled={!lead.conversationId}
+                  onClick={(event) =>
+                    lead.conversationId && onShowConversation(lead.conversationId, event.currentTarget)
+                  }
+                >
+                  Show conversation
+                </Button>
               </TableCell>
             </TableRow>
           ))}

@@ -227,6 +227,114 @@ describe("the lead table", () => {
     expect(screen.queryByText("Leads refreshed")).not.toBeInTheDocument();
   });
 
+  it("keeps the leads, their order and their page when another page cannot be loaded, and can try again", async () => {
+    const { failNext } = createFakeServer({ leads: twentyOneLeads });
+    const { user } = renderAdmin();
+    await screen.findByText("Visitor 1");
+    await user.click(screen.getByRole("button", { name: "Name" }));
+    const namesBefore = leadNames();
+    failNext("GET", "/api/admin/leads", 500, "SERVER_ERROR", "The database is unavailable");
+
+    await user.click(screen.getByRole("button", { name: "Go to next page" }));
+
+    expect(await screen.findByText("The database is unavailable")).toBeVisible();
+    expect(leadNames()).toEqual(namesBefore);
+    expect(screen.getByText("1–20 of 21")).toBeVisible();
+    expect(screen.getByRole("columnheader", { name: "Name" })).toHaveAttribute("aria-sort", "ascending");
+
+    await user.click(screen.getByRole("button", { name: "Go to next page" }));
+
+    expect(await screen.findByText("21–21 of 21")).toBeVisible();
+    expect(leadNames()).toEqual(["Visitor 21"]);
+    expect(screen.getByRole("columnheader", { name: "Name" })).toHaveAttribute("aria-sort", "ascending");
+    await waitFor(() => expect(screen.queryByText("The database is unavailable")).not.toBeInTheDocument());
+  });
+
+  it("refreshes and changes the page on screen after another page could not be loaded", async () => {
+    const { state, failNext } = createFakeServer({ leads: twentyOneLeads });
+    const { user } = renderAdmin();
+    await screen.findByText("Visitor 1");
+    failNext("GET", "/api/admin/leads", 500, "SERVER_ERROR", "The database is unavailable");
+    await user.click(screen.getByRole("button", { name: "Go to next page" }));
+    await screen.findByText("The database is unavailable");
+
+    await user.click(screen.getByRole("combobox", { name: "Status of Visitor 1" }));
+    await user.click(await screen.findByRole("option", { name: "Contacted" }));
+    await screen.findByText("Lead status updated");
+    expect(screen.getByRole("combobox", { name: "Status of Visitor 1" })).toHaveTextContent("Contacted");
+
+    state.leads = state.leads.map((lead) => (lead.id === "lead_2" ? { ...lead, name: "Renamed" } : lead));
+    await user.click(screen.getByRole("button", { name: "Refresh Leads" }));
+
+    expect(await screen.findByText("Renamed")).toBeVisible();
+    expect(screen.getByText("1–20 of 21")).toBeVisible();
+  });
+
+  it("shows the page asked for last when an earlier one arrives after it", async () => {
+    const leads = Array.from({ length: 41 }, (_, index) =>
+      makeLead({
+        id: `lead_${index + 1}`,
+        name: `Visitor ${index + 1}`,
+        createdAt: new Date(Date.UTC(2026, 0, 41 - index)).toISOString(),
+      }),
+    );
+    const { server } = createFakeServer({ leads });
+    const { user } = renderAdmin();
+    await user.click(await screen.findByRole("button", { name: "Go to next page" }));
+    await screen.findByText("21–40 of 41");
+    const { release } = holdAnswer(server, "get", "/api/admin/leads");
+
+    await user.click(screen.getByRole("button", { name: "Go to next page" }));
+    try {
+      await user.click(screen.getByRole("button", { name: "Go to previous page" }));
+      expect(await screen.findByText("1–20 of 41")).toBeVisible();
+    } finally {
+      release();
+    }
+
+    // Long enough for the third page to arrive.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.getByText("1–20 of 41")).toBeVisible();
+  });
+
+  it("loads the leads again when the merchant comes back to the page", async () => {
+    const { state } = createFakeServer({ leads: [makeLead({ id: "lead_1", name: "Ada Park" })] });
+    const { user } = renderAdmin();
+    await screen.findByText("Ada Park");
+    await user.click(screen.getByRole("link", { name: "Website Widget" }));
+    await screen.findByRole("heading", { name: "Install widget" });
+    state.leads = [...state.leads, makeLead({ id: "lead_2", name: "Ben Ortiz" })];
+
+    await user.click(screen.getByRole("link", { name: "Lead Inbox" }));
+
+    expect(await screen.findByText("Ben Ortiz")).toBeVisible();
+  });
+
+  it("requests each page once when it is opened", async () => {
+    const { requests } = createFakeServer({ leads: twentyOneLeads });
+    const { user } = renderAdmin();
+    await user.click(await screen.findByRole("button", { name: "Go to next page" }));
+    await screen.findByText("Visitor 21");
+    // Long enough for a second request to arrive.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    const pages = requests.filter((request) => request.path === "/api/admin/leads").map(({ query }) => query.page);
+    expect(pages).toEqual(["1", "2"]);
+  });
+
+  it("keeps the leads and shows an error when the answer to a refresh is empty", async () => {
+    const { server } = createFakeServer({ leads: [makeLead({ name: "Ada Park" })] });
+    const { user } = renderAdmin();
+    await screen.findByText("Ada Park");
+    server.use(http.get("/api/admin/leads", () => new HttpResponse(null, { status: 200 })));
+
+    await user.click(screen.getByRole("button", { name: "Refresh Leads" }));
+
+    expect(await screen.findByText("The server sent a response the Admin could not read.")).toBeVisible();
+    expect(screen.getByText("Ada Park")).toBeVisible();
+    expect(screen.queryByText("Leads refreshed")).not.toBeInTheDocument();
+  });
+
   it("names the status control of each lead for screen readers", async () => {
     createFakeServer({
       leads: [
@@ -526,6 +634,62 @@ describe("a lead's conversation", () => {
 
     expect(await dialog.findByText("Second message")).toBeVisible();
     expect(dialog.queryByText("The database is down")).not.toBeInTheDocument();
+  });
+
+  it("keeps showing why the messages could not be loaded while it tries again", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const path = "/api/admin/conversations/conversation_9/messages";
+    const { server, failNext } = createFakeServer({ leads: [lead], messages: { conversation_9: [makeMessage()] } });
+    failNext("GET", path, 500, "SERVER_ERROR", "The database is down");
+    const { user } = renderAdmin();
+    await user.click(await screen.findByRole("button", { name: "Show conversation" }));
+    await screen.findByText("The database is down");
+    let isRetrying = false;
+    let release: () => void = () => undefined;
+    const isReleased = new Promise<void>((resolve) => (release = resolve));
+    server.use(
+      http.get(
+        path,
+        () => {
+          isRetrying = true;
+          return isReleased;
+        },
+        { once: true },
+      ),
+    );
+
+    try {
+      await vi.advanceTimersByTimeAsync(2_000);
+      await waitFor(() => expect(isRetrying).toBe(true));
+      expect(screen.getByText("The database is down")).toBeVisible();
+      expect(screen.queryByText("Loading transcript...")).not.toBeInTheDocument();
+    } finally {
+      release();
+    }
+
+    expect(await screen.findByText("Can someone call me?")).toBeVisible();
+    expect(screen.queryByText("The database is down")).not.toBeInTheDocument();
+  });
+
+  it("stays open when its lead leaves the table", async () => {
+    const { server, state } = createFakeServer({ leads: [lead], messages: { conversation_9: [makeMessage()] } });
+    const { user } = renderAdmin();
+    await screen.findByText("Ada Park");
+    const { release } = holdAnswer(server, "get", "/api/admin/leads");
+    await user.click(screen.getByRole("button", { name: "Refresh Leads" }));
+    try {
+      await user.click(screen.getByRole("button", { name: "Show conversation" }));
+      await screen.findByText("Can someone call me?");
+      state.leads = [];
+    } finally {
+      release();
+    }
+
+    await waitFor(() => expect(screen.queryByText("Ada Park")).not.toBeInTheDocument());
+    const dialog = within(screen.getByRole("dialog", { name: "Conversation conversation_9" }));
+    expect(dialog.getByText("Can someone call me?")).toBeVisible();
+    await user.click(dialog.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("does not ask for new messages while the browser tab is hidden", async () => {

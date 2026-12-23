@@ -4,13 +4,15 @@ import { EmptyState } from "../../components/empty-state.js";
 import { buttonVariants } from "../../components/ui/button-variants.js";
 import { Button } from "../../components/ui/button.js";
 import { useToast } from "../../lib/toast.js";
+import { ConversationDialog } from "./conversation-dialog.js";
 import { LeadTable } from "./lead-table.js";
 import { useLeads } from "./use-leads.js";
 
 export function LeadInboxPage() {
   const showToast = useToast();
-  const [page, setPage] = useState(1);
-  const { data, refetch } = useLeads(page);
+  const { data, refetch, changePage } = useLeads();
+  // Kept here and not in the table, so that the dialog stays open when its lead leaves the table.
+  const [conversation, setConversation] = useState<{ id: string; openedBy: HTMLElement } | null>(null);
 
   async function refresh(): Promise<void> {
     const { isSuccess } = await refetch();
@@ -23,7 +25,7 @@ export function LeadInboxPage() {
         Refresh Leads
       </Button>
       {/* Neither while loading nor after a failure, when nothing is known about the inbox. */}
-      {data?.items?.length === 0 ? (
+      {data?.items.length === 0 ? (
         <EmptyState
           title="Your lead inbox is empty"
           detail="Install the widget on your site, then test with a message like 'Can someone call me?' to make sure capture works."
@@ -33,8 +35,20 @@ export function LeadInboxPage() {
           </Link>
         </EmptyState>
       ) : null}
-      {data?.items?.length ? (
-        <LeadTable leads={data.items} pagination={data.pagination} onPageChange={setPage} />
+      {data?.items.length ? (
+        <LeadTable
+          leads={data.items}
+          pagination={data.pagination}
+          onPageChange={(page) => void changePage(page)}
+          onShowConversation={(id, openedBy) => setConversation({ id, openedBy })}
+        />
+      ) : null}
+      {conversation ? (
+        <ConversationDialog
+          conversationId={conversation.id}
+          openedBy={conversation.openedBy}
+          onClose={() => setConversation(null)}
+        />
       ) : null}
     </div>
   );

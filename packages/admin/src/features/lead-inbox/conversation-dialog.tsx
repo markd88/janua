@@ -1,21 +1,27 @@
-import { Button } from "../../components/ui/button.js";
-import { Dialog, DialogContent, DialogTrigger } from "../../components/ui/dialog.js";
+import { Dialog, DialogContent } from "../../components/ui/dialog.js";
 import { ConversationTranscript } from "./conversation-transcript.js";
 
-/** The button that shows a lead's conversation, and the dialog it opens. Disabled once the conversation is deleted. */
-export function ConversationDialog({ conversationId }: { conversationId: string | null }) {
+/** Shows a conversation for as long as it is rendered. */
+export function ConversationDialog({
+  conversationId,
+  openedBy,
+  onClose,
+}: {
+  conversationId: string;
+  /** The button that opened it, which gets the focus back if it is still on the page. */
+  openedBy: HTMLElement;
+  onClose: () => void;
+}) {
   return (
-    <Dialog>
-      <DialogTrigger asChild>
-        <Button variant="outline" size="sm" disabled={!conversationId}>
-          Show conversation
-        </Button>
-      </DialogTrigger>
-      {conversationId ? (
-        <DialogContent>
-          <ConversationTranscript conversationId={conversationId} />
-        </DialogContent>
-      ) : null}
+    <Dialog open onOpenChange={onClose}>
+      <DialogContent
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          openedBy.focus();
+        }}
+      >
+        <ConversationTranscript conversationId={conversationId} />
+      </DialogContent>
     </Dialog>
   );
 }
