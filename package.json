@@ -13,7 +13,7 @@
     "gen:openapi": "pnpm --filter @janua/api gen:openapi",
     "check:openapi": "pnpm gen:openapi && git diff --exit-code packages/api/openapi.json",
     "gen:api-client": "pnpm --filter @janua/api-client-generator generate",
-    "check:api-client": "pnpm gen:api-client && git diff --exit-code packages/admin/src/api-client",
+    "check:api-client": "pnpm gen:api-client && git diff --exit-code packages/admin/src/api-client && ! git ls-files --others --exclude-standard packages/admin/src/api-client | grep .",
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
     "test": "pnpm -r test",
