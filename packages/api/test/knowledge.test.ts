@@ -38,6 +38,32 @@ describe("Knowledge API", () => {
     await expect(widgetConfig.json()).resolves.toMatchObject({ siteName: "Ada Repairs" });
   });
 
+  it("accepts 20 custom fields and refuses 21, saying how many are allowed", async () => {
+    const { app } = createTestApp();
+    const save = (count: number) =>
+      app.request("/api/admin/business-info", {
+        method: "PUT",
+        body: JSON.stringify({
+          businessName: "Ada Repairs",
+          phone: "",
+          email: "",
+          address: "",
+          storeHours: "",
+          services: "",
+          customFields: Object.fromEntries(Array.from({ length: count }, (_, index) => [`field ${index}`, "value"])),
+        }),
+        headers: adminHeaders(),
+      });
+
+    expect((await save(20)).status).toBe(200);
+
+    const refused = await save(21);
+    expect(refused.status).toBe(400);
+    await expect(refused.json()).resolves.toEqual({
+      error: { code: "REQUEST_INVALID", message: "customFields: At most 20 custom fields are allowed" },
+    });
+  });
+
   it("creates, updates, and deletes Q&A pairs", async () => {
     const { app } = createTestApp();
     const create = await app.request("/api/admin/knowledge", {

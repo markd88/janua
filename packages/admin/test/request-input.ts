@@ -84,6 +84,7 @@ function customFields(value: unknown, issues: string[]): BusinessInfo["customFie
     issues.push(`customFields: Invalid input: expected record, received ${typeName(value)}`);
     return {};
   }
+  if (Object.keys(value).length > 20) issues.push("customFields: At most 20 custom fields are allowed");
   return Object.fromEntries(
     Object.entries(value).map(([key, item]) => {
       if ([...key.trim()].length > 120) issues.push(`customFields.${key}: Invalid key in record`);

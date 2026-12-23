@@ -6,6 +6,8 @@ import { pageSchema, paginate, paginationQuerySchema } from "../common/http/pagi
 import type { KnowledgeService } from "./knowledge-service.js";
 import { businessInfoSchema, qaPairSchema } from "./knowledge-types.js";
 
+const MAX_CUSTOM_FIELDS = 20;
+
 const businessInfoInputSchema = z
   .object({
     businessName: z.string().trim().min(1).max(160),
@@ -14,7 +16,13 @@ const businessInfoInputSchema = z
     address: z.string().trim().max(500),
     storeHours: z.string().trim().max(500),
     services: z.string().trim().max(4_000),
-    customFields: z.record(z.string().trim().max(120), z.string().trim().max(1_000)).default({}),
+    customFields: z
+      .record(z.string().trim().max(120), z.string().trim().max(1_000))
+      // Keeps the largest valid body under the limit on a request's size, so that a form too full gets this message.
+      .refine((fields) => Object.keys(fields).length <= MAX_CUSTOM_FIELDS, {
+        error: `At most ${MAX_CUSTOM_FIELDS} custom fields are allowed`,
+      })
+      .default({}),
   })
   .meta({ id: "BusinessInfoInput" });
 

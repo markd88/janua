@@ -21,12 +21,10 @@ export function AdminLoginPage() {
     <LoginFrame>
       <form noValidate onSubmit={handleSubmit(({ password }) => login.mutate(password))} className="grid gap-4.5">
         <p className="text-muted-foreground">
-          Enter your Admin password. The default is <code>admin-key</code>.
+          Enter the Admin password, which is set with <code>JANUA_ADMIN_PASSWORD</code> or in{" "}
+          <code>config/agent-config.json</code>.
         </p>
-        <p className="text-muted-foreground">
-          For production, set a stronger password in <code>config/agent-config.json</code> under{" "}
-          <code>admin.password</code>.
-        </p>
+        <p className="text-muted-foreground">First time here? The README has the default password.</p>
         <ErrorBar />
         <div className="grid gap-2">
           <Label htmlFor="admin-password">Admin password</Label>
