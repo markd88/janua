@@ -327,6 +327,9 @@ describe("the lead table", () => {
   });
 
   it.each([
+    ["is null", null],
+    ["is a text", "Welcome"],
+    ["is a list", []],
     ["has no list", {}],
     ["has a list of another shape", { items: "none", pagination: { page: 1, limit: 20, total: 0 } }],
     ["does not say which page it is", { items: [] }],

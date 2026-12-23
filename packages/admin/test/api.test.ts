@@ -22,6 +22,17 @@ describe("the API client", () => {
     );
   });
 
+  it.each([
+    ["null", null],
+    ["a text", "Welcome"],
+    ["a list", []],
+  ])("refuses a successful answer that is %s instead of an object", async (_name, body) => {
+    const { server } = createFakeServer();
+    server.use(http.get("/api/admin/leads", () => HttpResponse.json(body)));
+
+    await expect(listLeads()).rejects.toMatchObject(unreadable);
+  });
+
   it("accepts 204, which never has a body", async () => {
     const { state } = createFakeServer({ knowledge: [makeQaPair({ id: "qa_1" })] });
 

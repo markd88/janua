@@ -8,9 +8,12 @@ client.setConfig({
   // Not by the type of the response: a web page, for example from a proxy, would then count as data.
   parseAs: "json",
 });
-// The generated client turns a missing body into {}, which would count as data. Only 204 means that there is none.
+// Every answer is an object, except 204, which has no body. The generated client turns any other missing body into {},
+// which would count as data, and the code that reads an answer relies on an object. JSON.parse throws for no body.
 client.interceptors.response.use(async (response) => {
-  if (response.ok && response.status !== 204 && !(await response.clone().text())) throw unreadableResponseError();
+  if (!response.ok || response.status === 204) return response;
+  const body: unknown = JSON.parse(await response.clone().text());
+  if (typeof body !== "object" || body === null || Array.isArray(body)) throw unreadableResponseError();
   return response;
 });
 client.interceptors.error.use((error, response) => toApiError(error, response?.status));

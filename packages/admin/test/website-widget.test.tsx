@@ -58,9 +58,14 @@ describe("the install code", () => {
     expect(screen.queryByText("Install code copied")).not.toBeInTheDocument();
   });
 
-  it("shows why the code could not be loaded, and offers nothing to copy", async () => {
+  it.each([
+    ["is null", null],
+    ["is a text", "Welcome"],
+    ["is a list", []],
+    ["has no code", {}],
+  ])("shows why nothing can be copied when a successful answer %s", async (_name, body) => {
     const { server } = createFakeServer({ embedCode });
-    server.use(http.get("/api/admin/site", () => HttpResponse.json({})));
+    server.use(http.get("/api/admin/site", () => HttpResponse.json(body)));
     renderAdmin({ route: "/site" });
 
     expect(await screen.findByText("The server sent a response the Admin could not read.")).toBeVisible();
