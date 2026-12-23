@@ -1,0 +1,81 @@
+# Architecture
+
+Janua is one Node.js process with one SQLite file. The process serves the JSON API, the Admin UI and the widget script.
+
+| Package           | What it is                                                                                 |
+| ----------------- | ------------------------------------------------------------------------------------------ |
+| `packages/api`    | The server: Hono, Drizzle, SQLite                                                          |
+| `packages/widget` | The chat widget: plain TypeScript in one file, bundled to `packages/widget/dist/widget.js` |
+| `packages/admin`  | The Admin UI: a React single-page app, built with Vite to `packages/admin/dist`            |
+
+Source paths below are relative to `packages/api/src` unless they start with `packages/`.
+
+## From a visitor's message to a lead
+
+```text
+widget ── POST /api/chat ──> chat-api ──> chat-service
+                                            1. check the site token, open the conversation
+                                            2. save the message
+                                            3. collect approved knowledge
+                                            4. is it about this business? ── no ──> redirect, done
+                                            5. stream the model's answer
+                                            6. does the visitor want follow-up?
+widget <── token, sources, lead, done ──────┘
+
+widget ── POST /api/lead ──> lead-api ──> lead-service ──> SQLite ──> webhook (optional)
+```
+
+1. **Request.** `chat/chat-api.ts` validates the body and passes it to `runTurn` in `chat/chat-service.ts`. The service checks the site token (`site/site-service.ts`) and opens the conversation (`conversation/conversation-service.ts`), which must belong to the same visitor. Failures up to the start of the stream are ordinary JSON errors.
+2. **History.** The message is saved and joins the recent history, up to 20 messages. If the visitor sent the same text within the last 30 seconds, it is treated as a retry: it is not saved again, and an answer that already exists is replayed.
+3. **Knowledge.** `knowledge/knowledge-service.ts` collects the business info and the FAQs, best matches first, up to a size limit. This text is what the model may state as fact.
+4. **Intent.** `chat/intent-service.ts` asks the model whether the message concerns this business. If not, the visitor gets a short redirect and the turn ends. If the check itself fails, the message is answered as usual.
+5. **Answer.** `chat/prompt-config.ts` builds the prompt from the templates, the knowledge and the history. The model client in `clients/llm/` streams the answer, sent on as `token` events. The finished answer is saved, then its sources are sent. If the model fails midway, the stream ends with an `error` event and the visitor's message stays saved.
+6. **Lead decision.** `chat/lead-intent-service.ts` looks for a trigger word in the message, and asks the model only if there is none. A positive decision sends a `lead` event, and the widget shows its form unless this visitor has already submitted it. The widget also shows the form when the chat is unavailable, so an outage does not lose the lead.
+7. **Lead.** The form goes to `lead/lead-api.ts`. `lead/lead-service.ts` saves it through `lead/lead-dao.ts`, which updates the existing lead if there is one for the conversation, or for the same email within 24 hours.
+8. **Webhook.** If a webhook URL is configured, the service posts the stored lead through `clients/webhook/webhook-client.ts` and records `sent` or `failed` on the lead. A failed delivery does not fail the form, and is not retried.
+
+## Startup
+
+`server.ts` loads the configuration, opens the database and applies pending migrations, creates the services, sets up the Admin account and the site token, starts the cleanup timer and listens. `app.ts` creates every DAO and service and mounts each domain's routes; tests use it without `server.ts`.
+
+## Data
+
+All data is in one SQLite file, defined in `db/schema.ts`.
+
+| Table            | Holds                                                                     | Owner                                                |
+| ---------------- | ------------------------------------------------------------------------- | ---------------------------------------------------- |
+| `settings`       | Key-value pairs: the site token, widget appearance, business info as JSON | `site/`, except business info, which is `knowledge/` |
+| `knowledge`      | FAQs                                                                      | `knowledge/`                                         |
+| `conversations`  | One row per conversation. Expires 30 days after its last activity         | `conversation/`                                      |
+| `messages`       | The messages of a conversation, deleted with it                           | `conversation/`                                      |
+| `leads`          | Contact details, status and webhook result. At most one per conversation  | `lead/`                                              |
+| `admin_users`    | The Admin account and its password hash                                   | `admin-auth/`                                        |
+| `admin_sessions` | Signed-in sessions, stored as token hashes. Expire after 7 days           | `admin-auth/`                                        |
+
+A lead outlives its conversation: when the conversation is deleted, `conversation_id` becomes null. The cleanup job in `server.ts` deletes expired conversations and sessions at startup and then every hour by default.
+
+## Who calls the server, and how
+
+The JSON API is described in [`packages/api/openapi.json`](../packages/api/openapi.json), generated from the route schemas.
+
+**The widget** runs on other people's websites. Its script comes from `/api/widget.js`. It keeps a conversation ID and a visitor ID in the browser's local storage, and sends both with the site token. It calls `/api/widget-config`, `/api/conversation/restore`, `/api/chat` and `/api/lead`. The site token is public, so what protects these endpoints is the list of allowed origins (CORS, which only browsers respect) and the rate limits. `/api/chat` has its own, stricter limit because every message costs model time.
+
+**The Admin UI** is served from `/admin` by the same server and calls `/api/admin/*`. Signing in with the password sets an HTTP-only session cookie. Scripts can send the Admin API key instead, as `X-API-Key` or a bearer token. Requests that browsers mark as coming from another origin are refused. The guard is in `admin-auth/admin-auth-api.ts`.
+
+The Admin UI takes a few response types from `admin-contract.ts`, a temporary bridge.
+
+## Configuration
+
+`loadConfig` in `common/config/config.ts` builds one `AppConfig` at startup from:
+
+1. **`config/agent-config.json`**, if it exists: model provider, trigger words, webhook URL, prompts, Admin password.
+2. **Environment variables.** [`.env.example`](../.env.example) lists the common ones.
+3. **Defaults.**
+
+The file wins over the environment, except for the Admin password, where `JANUA_ADMIN_PASSWORD_HASH` and then `JANUA_ADMIN_PASSWORD` win over the file. If anything is invalid, the server prints every problem and exits.
+
+The default model provider is `fake`. It returns a canned reply, so development and tests need no model.
+
+## Where to go next
+
+[Backend structure](coding-standards/backend-structure.md) says where code goes and what may import what. [Practices](coding-standards/practices.md) covers naming, errors, tests and dependencies.

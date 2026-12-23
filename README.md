@@ -74,7 +74,7 @@ Try the demo chat:
 http://localhost:3000/demo
 ```
 
-For production, set a stronger password in `config/agent-config.json` under `admin.password`, or set `JANUA_ADMIN_PASSWORD`.
+The default Admin password is `admin-key`. Change it before anyone else can reach your server: see [Before You Go Live](#before-you-go-live).
 
 Use Janua:
 
@@ -99,23 +99,26 @@ The Admin `Website Widget` page shows the final snippet. It looks like this:
 Before exposing Janua publicly:
 
 - Change the default Admin password with `JANUA_ADMIN_PASSWORD`, `JANUA_ADMIN_PASSWORD_HASH`, or `admin.password` in `config/agent-config.json`.
+- Change the default Admin API key with `JANUA_ADMIN_API_KEY`. It gives the same access as the password, and also defaults to `admin-key`.
 - Set `JANUA_PUBLIC_BASE_URL` to the public URL where Janua is hosted.
 - Set `JANUA_ALLOWED_ORIGINS` to the website origins that are allowed to use the widget.
 - Keep rate limiting on, especially for public chat requests.
-- Back up `data/janua.db` and `config/agent-config.json` before upgrades.
+- Before upgrades, read the [changelog](./CHANGELOG.md), stop Janua, and back up the `data` folder and `config/agent-config.json`.
 - Test the full lead flow from widget question to `Lead Inbox`.
 
 The widget `data-token` is public and can be copied. Protect AI cost with server-side allowed origins and rate limits.
 
 ## Configuration
 
-Janua works with local AI through Ollama by default. OpenAI is also available when you prefer a hosted model:
+The quickstart script sets Janua up with local AI through Ollama. OpenAI is also available when you prefer a hosted model:
 
 ```bash
 JANUA_LLM_PROVIDER=openai OPENAI_API_KEY=sk-... OPENAI_MODEL=gpt-4o-mini docker compose up -d --build
 ```
 
-Do not put `OPENAI_API_KEY` in `config/agent-config.json`; keep it in server environment or `.env`.
+Without a provider setting, Janua uses `fake`, which returns a canned reply and is only meant for development.
+
+Docker Compose reads environment variables from your shell and from `.env`. [`.env.example`](./.env.example) lists the common ones, including `JANUA_ADMIN_API_KEY` for the automation API key and `JANUA_LEAD_WEBHOOK_URL` for lead notifications. Keep `OPENAI_API_KEY` there: it is not read from `config/agent-config.json`.
 
 Copy the example config only when you need server-side customization for prompts, trigger words, provider settings, Admin password, or lead webhooks:
 
@@ -123,47 +126,58 @@ Copy the example config only when you need server-side customization for prompts
 cp config/agent-config.example.json config/agent-config.json
 ```
 
-Janua reads this file at startup. Restart the API after changing it. Values in the file take precedence over the matching environment variables, except the Admin password: `JANUA_ADMIN_PASSWORD` and `JANUA_ADMIN_PASSWORD_HASH` win over `admin.password`.
+The example sets every field, including `"provider": "fake"`. Values in the file take precedence over the matching environment variables, so delete the fields you do not want to change. The Admin password is the exception: `JANUA_ADMIN_PASSWORD` and `JANUA_ADMIN_PASSWORD_HASH` win over `admin.password`.
 
-[`.env.example`](./.env.example) lists the common environment variables, including `JANUA_ADMIN_API_KEY` for the automation API key and `JANUA_LEAD_WEBHOOK_URL` for lead notifications. Janua validates the whole configuration at startup: if a variable or a field in `config/agent-config.json` is invalid, it prints every problem and exits.
+Janua reads its configuration at startup, so restart it after a change. If a variable or a field in the file is invalid, it prints every problem and exits.
 
 ## Development
 
-Requires Node.js 26 or newer and pnpm 12. With fnm or nvm, the included `.nvmrc` selects the right Node version.
-
-Install dependencies:
+Requires Node.js 26 or newer and pnpm 12. With fnm or nvm, the included `.nvmrc` selects the right Node version. Node 26 does not include Corepack, so install pnpm with npm:
 
 ```bash
+npm install -g pnpm@12.30.1
 pnpm install
 ```
 
-Run all checks:
-
-```bash
-pnpm check
-```
-
-Run the API, widget, and Admin dev servers together:
+Run the API, widget, and Admin in watch mode, with the `fake` provider unless you set another:
 
 ```bash
 pnpm dev
 ```
 
-Open:
+Open `http://localhost:3000/admin` (password `admin-key`) or `http://localhost:3000/demo`. Reload the page to see Admin and widget changes.
 
-```text
-http://localhost:3000/admin
-http://localhost:3000/demo
+`pnpm dev` runs the server from `packages/api`, so it differs from Docker in two ways: it does not read `.env`, so set variables in your shell, and relative paths start there. By default the database is `packages/api/data/janua.db` and the config file is `packages/api/config/agent-config.json`.
+
+Before you commit:
+
+```bash
+pnpm lint
+pnpm check
 ```
+
+`pnpm check` builds, type-checks and tests; it does not run lint.
 
 ## Architecture
 
-- Website widget -> Janua API -> SQLite + LLM provider -> Admin inbox and optional webhook.
-- `packages/api`: Hono HTTP API, SSE chat, Admin auth, first-run setup, prompt builder, LLM clients, SQLite storage with Drizzle migrations.
-- `packages/widget`: embeddable no-framework widget bundle.
-- `packages/admin`: React + Vite + MUI merchant Admin UI.
+Website widget -> Janua API -> SQLite + LLM provider -> Admin inbox and optional webhook.
+
+- `packages/api`: the server. Hono HTTP API with streaming chat, Admin auth, LLM clients, and SQLite storage with Drizzle migrations. Code is grouped by domain, such as `lead` and `knowledge`.
+- `packages/widget`: the embeddable widget, bundled without a framework.
+- `packages/admin`: the Admin UI, built with React, Vite, and MUI.
 - `config`: optional server-side config; `config/agent-config.json` is ignored by git.
 - `data`: runtime SQLite files, ignored by git.
+
+[docs/architecture.md](./docs/architecture.md) follows a message through the code. The HTTP API is described in [packages/api/openapi.json](./packages/api/openapi.json) (OpenAPI 3.1).
+
+## Contributing
+
+Read these before opening a pull request:
+
+- [Backend structure](./docs/coding-standards/backend-structure.md): where code goes, and how to add an endpoint.
+- [Practices](./docs/coding-standards/practices.md): naming, errors, tests, and dependencies.
+
+Coding agents start from [AGENTS.md](./AGENTS.md). CI runs lint, the checks, and a Docker smoke test on every pull request.
 
 ## Feedback
 

@@ -1,0 +1,107 @@
+# Backend structure
+
+How code in `packages/api/src` is organised, and where new code goes. For what the server does, read [the architecture overview](../architecture.md) first.
+
+## Folders
+
+| Folder                 | Holds                                                                                            |
+| ---------------------- | ------------------------------------------------------------------------------------------------ |
+| `<domain>/`            | One business area: `chat`, `conversation`, `lead`, `knowledge`, `admin-auth`, `site`             |
+| `clients/`             | Code that talks to external systems: `clients/llm/`, `clients/webhook/`                          |
+| `common/`              | Code shared by every domain: `common/config/`, `common/error/`, `common/http/`, `common/trace/`  |
+| `db/`                  | `db/schema.ts`, opening the database, generated migrations                                       |
+| `openapi/`             | The script that writes `packages/api/openapi.json`                                               |
+| `app.ts` / `server.ts` | `app.ts` wires everything into an app; `server.ts` reads the config, opens the database, listens |
+
+**Make a new domain** when the feature has its own vocabulary and rules, usually with its own table. Leads have a status, a notification state and a deduplication rule, so they are `lead/`. A change that only adds to an existing concept stays in that domain: business info and FAQs are both what the assistant knows, so they share `knowledge/`.
+
+**Put code in `common/`** only when it knows nothing about any domain and either two or more domains need it (`common/http/pagination.ts`) or it applies to the whole app (`common/http/request-logging.ts`). Until then, keep it in the domain that uses it: moving it later is cheap, and an early shared version tends to fit only its first user.
+
+**Put code in `clients/`** when it speaks to a system outside the process. A client receives plain values and knows no business rules: `clients/webhook/webhook-client.ts` posts any JSON payload to a URL, and `lead/lead-service.ts` decides what a lead event looks like.
+
+## Layers
+
+**The file suffix decides the layer.** Lint recognises `-api`, `-service`, `-dao` and `-dto` by file name and nothing else. A file named `lead-notes.ts` that queries the database passes lint and escapes every rule below, so a service or a DAO must carry its suffix.
+
+| Suffix     | Does                                                                               | Example                       |
+| ---------- | ---------------------------------------------------------------------------------- | ----------------------------- |
+| `-api`     | Declares routes, reads the validated request, calls a service, shapes the response | `lead/lead-api.ts`            |
+| `-service` | Business rules: checks, ordering, what counts as an error                          | `lead/lead-service.ts`        |
+| `-dao`     | Queries, and the mapping from rows to domain types                                 | `lead/lead-dao.ts`            |
+| `-dto`     | Maps a domain type to a different response shape. No domain needs one yet          | none                          |
+| `-types`   | Zod schemas, the types inferred from them, constants                               | `lead/lead-types.ts`          |
+| `-util`    | Small helpers with no rules of their own                                           | `admin-auth/password-util.ts` |
+
+Create only the files a domain needs. `chat/` stores nothing itself, so it has no DAO. Leads are returned as they are, so `lead/` has no DTO.
+
+### What lint enforces
+
+These rules are `layerPolicies` in [`eslint.config.mjs`](../../eslint.config.mjs). They apply to `import type` too.
+
+| Code in                             | Must not import          | Why                                                                 |
+| ----------------------------------- | ------------------------ | ------------------------------------------------------------------- |
+| `*-api.ts`                          | a DAO, `clients/`, `db/` | Rules skipped by one handler are rules that do not hold             |
+| `*-service.ts`, `*-dao.ts`, clients | `hono`, `@hono/*`        | Business logic can be called and tested without an HTTP request     |
+| `*-service.ts`                      | `*-api.ts`, `*-dto.ts`   | The HTTP shape is built on the service, not the reverse             |
+| `clients/`                          | any domain               | A client stays usable whatever the business rules become            |
+| any domain                          | another domain's DAO     | The owner's rules apply to everyone who touches its data            |
+| `common/`                           | any domain               | Shared code that depends on one domain drags it into all the others |
+
+When one domain needs another, it takes the other's service. `lead/lead-service.ts` receives `ConversationService` and calls `appendMessage`; it never sees the conversation DAO. Importing another domain's `-types` file is fine.
+
+### What review enforces
+
+Lint does not catch these:
+
+- **`app.ts` is the only place that creates DAOs and wires services.** One place shows the whole dependency graph. Tests may create a DAO directly to set up or inspect data.
+- **Services use a DAO, not `db/`.** SQL in a service cannot be reused or replaced.
+- **DAOs do not import services**, and hold no rules about who may do what. `conversation/conversation-dao.ts` stores a visitor ID; `conversation/conversation-service.ts` rejects the wrong visitor.
+- **`db/` does not import a domain.**
+- **Each table belongs to one domain.** `settings` is the exception: it is a key-value table, used by `site/settings-dao.ts` and, for the `business_info` key only, by `knowledge/business-info-dao.ts`.
+
+## Dependencies are arguments
+
+Every API, every DAO and every service wired in `app.ts` is made by a factory function that takes what it needs. There is no container and no module-level instance, so a test can pass a replacement.
+
+```ts
+export type LeadDao = ReturnType<typeof createLeadDao>;
+
+export function createLeadDao(db: Database) {
+```
+
+`createServices` in `app.ts` calls the factories in dependency order: `siteService` before `conversationService`, which needs it. External effects are arguments too: `createLeadService` takes `notify`, and `packages/api/test/lead.test.ts` passes one that records what would have been sent.
+
+## Routes and the API contract
+
+JSON endpoints are declared with `createRoute` and registered with `api.openapi` on a router from `createApiRouter()`. The schema validates the request, types the handler and generates [`packages/api/openapi.json`](../../packages/api/openapi.json), so the three cannot disagree. Pages, scripts and `/health` in `site/site-api.ts` use plain `api.get` and are not part of the contract.
+
+- Build responses with `jsonResponse` and `errorResponses` from `common/http/api-contract.ts`. `errorResponses` adds 429 and 500 itself.
+- Give every route a unique `operationId`.
+- List endpoints take `paginationQuerySchema` and return `paginate(...)`: `{ items, pagination }`.
+- Admin endpoints start with `/api/admin/` and set `security: ADMIN_SECURITY`. That field only documents them. The guard itself is middleware in `admin-auth/admin-auth-api.ts` and covers only routes mounted after it, so keep `createAdminAuthApi` first in `app.ts`.
+- Public endpoints called by the widget need CORS and a rate limit, which `app.ts` adds per path. They also have to check the site token with `siteService.assertSiteToken`.
+
+Run `pnpm gen:openapi` after changing a route or a schema and commit the result. Never edit `openapi.json` by hand. `pnpm check:openapi` regenerates it and fails if it differs from the version in git's index, so stage the new file before running it.
+
+## Checklist: add an endpoint
+
+1. **Schema.** Put schemas shared with other files in `<domain>-types.ts`. A request body used by one route can stay in the API file, like `leadSubmissionSchema`.
+2. **DAO**, if it needs new data access. If the schema of the database changes, follow [Database changes](#database-changes) first.
+3. **Service.** Add the method, and throw an `AppError` subclass for expected failures.
+4. **API.** Declare the route with every error status it can return, then register the handler.
+5. **`app.ts`.** For a public path, add CORS and the rate limit.
+6. **Contract.** Run `pnpm gen:openapi`.
+7. **Tests.** Add them to `packages/api/test/<domain>.test.ts`.
+8. **Changelog.** Describe the change in [`CHANGELOG.md`](../../CHANGELOG.md).
+
+For a new domain, also create its DAO and service in `createServices`, add the service to the returned object, and mount its API in `createApp` after `createAdminAuthApi`. Lint covers the new folder without configuration.
+
+## Database changes
+
+The schema changes only through generated migrations, because the server applies them to existing databases at startup.
+
+1. Edit `packages/api/src/db/schema.ts`.
+2. Run `pnpm --filter @janua/api db:generate`.
+3. Read the generated SQL in `packages/api/src/db/migrations/`, and commit it with its `meta/` files.
+
+Do not edit a migration that has been pushed: databases that already ran it will not run it again. `openDatabase` applies pending migrations, so there is no separate migration step when developing or deploying.

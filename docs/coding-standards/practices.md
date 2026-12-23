@@ -1,0 +1,92 @@
+# Practices
+
+Conventions for code in this repository. Examples are from `packages/api/src` unless they say otherwise. For where files go, see [backend structure](backend-structure.md).
+
+## Naming
+
+- **Files and folders are kebab-case**: `lead-intent-service.ts`. Lint checks this under `src/` and `test/` in each package, and in `scripts/`.
+- **Acronyms are written as words**: `conversationId`, `webhookUrl`, `LlmClient`. `leadID` and `leadId` in one codebase means searching twice.
+- **Booleans read as a yes/no statement**, with `is`, `has` or `can` for values the code works out: `isUpdate`, `isSameOriginRequest`. On/off settings end in `enabled`: `securityHeadersEnabled`.
+- **Durations and sizes carry their unit**: `timeoutMs`, `totalMemoryGb`, `SAME_EMAIL_WINDOW_MS`. A bare `timeout: 5` could be seconds or milliseconds.
+
+## Errors
+
+- **For an expected failure, throw a subclass of `AppError`** from `common/error/app-error.ts`. The central handler turns it into a status, a code and `{ "error": { "code", "message" } }`:
+
+  ```ts
+  if (!lead) throw new NotFoundError("Lead not found");
+  ```
+
+- **Never build an error response in a handler.** `common/error/error-handler.ts` is the only place that does, which keeps the shape identical everywhere.
+- **For a fault that is not the caller's, throw a plain `Error`.** It becomes a 500 with a fixed message, and the details go only to the log. `db/stored-json.ts` does this for a corrupt row. Clients do it too, and the calling service decides what the failure means: `lead/lead-service.ts` records a failed webhook on the lead and still accepts the form.
+- **Catch only to do something with the error.** Once a chat stream has started, the status is already sent, so `chat/chat-service.ts` catches and ends the stream with an `error` event.
+
+## Configuration
+
+- **Read settings from `AppConfig`, never from `process.env`.** `server.ts` passes the environment to `loadConfig` once. Tests pass their own, so they do not depend on the machine.
+- **Invalid values stop startup.** A typo in `JANUA_RATE_LIMIT_MAX` should not silently become a default.
+- **An empty variable counts as unset**, because Docker Compose passes empty strings for variables that have no value.
+
+To add a setting: extend `envSchema` and the result of `loadConfig` in `common/config/config.ts`, add the field to `AppConfig` in `common/config/config-types.ts`, then add the variable to `.env.example` and `docker-compose.yml`. A variable missing from `docker-compose.yml` never reaches the container.
+
+`packages/api/drizzle.config.ts` reads `process.env` because it configures a command-line tool, not the server.
+
+## Logging
+
+- **One JSON object per line**, with `ts`, `level` and `event`. Request lines have `requestId`, `method`, `path` and `status` in place of `event`.
+
+  ```json
+  { "ts": "2026-01-01T00:00:00.000Z", "level": "info", "event": "admin.auth", "source": "default" }
+  ```
+
+- **Plain text is only for the person starting the server**: the banner in `site/first-run-service.ts` and configuration errors.
+- **Never log secrets or what visitors write.** Log where a password came from, as above, not the password. The agent trace is off by default, and records messages and prompts only with `JANUA_AGENT_TRACE_RAW`.
+
+## Tests
+
+Tests are in `packages/api/test/`, one file per domain or shared concern. `createTestApp()` in `test-app.ts` returns a complete app with an in-memory database and the fake model. Most tests send it a request and check the response.
+
+Write tests for:
+
+- **Behaviour a caller can see**: `captures leads`.
+- **Boundaries**: `creates a new lead when the same email returns after 24 hours`.
+- **Bugs that were fixed**: `reports a storage failure as a server error rather than a bad site token`.
+
+Do not write tests for:
+
+- **One-off checks**, such as that a file was moved or a name is gone. They can never fail again for a useful reason.
+- **Implementation details**, such as which private function was called. They fail on refactoring and miss real bugs.
+
+Replace only what leaves the process: pass `llm` or `notify` to `createTestApp`. The database is real SQLite, so constraints and migrations are tested too.
+
+## Comments
+
+Explain why, or a rule the code cannot show. Do not repeat what the next line does.
+
+```ts
+// Deleted explicitly rather than by the cascade, to count them.
+```
+
+Use a `/** ... */` comment on an exported function when its name and types leave something out, such as the order of a list or the error it throws.
+
+## Keep it small
+
+Add a parameter, an option or an abstraction when a second caller needs it, not before. Unused flexibility still has to be read, tested and kept working. `LlmClient` is an interface because three clients implement it; `LeadDao` is just the return type of its factory, because there is one.
+
+## Dependencies
+
+- **Only add versions published at least 24 hours ago.** Malicious releases are often found and removed within a day. pnpm 12 prefers older versions by default, but falls back to a newer one when nothing else matches, so check the publish date when you pin an exact version. Never add `minimumReleaseAgeExclude`.
+- **Commit `pnpm-lock.yaml`** with the `package.json` change. CI installs with `--frozen-lockfile`.
+- **The project builds with TypeScript 7, and lint uses TypeScript 6.** `typescript-eslint` needs a compiler API that 7 does not have, so `.pnpmfile.mjs` gives the lint packages a private copy of 6. Do not downgrade the project's `typescript` to fix a lint problem.
+
+## Before you commit
+
+```bash
+pnpm lint           # ESLint and Prettier
+pnpm check          # build, type-check and test
+pnpm check:openapi  # after staging openapi.json, if a route or schema changed
+```
+
+`pnpm check` does not run lint, so run both. `pnpm format` fixes formatting. CI runs all three, then builds the Docker image and smoke-tests it.
+
+Record every change to the HTTP API, environment variables, `agent-config.json` or the database schema in [`CHANGELOG.md`](../../CHANGELOG.md): people who host Janua read it before upgrading.
