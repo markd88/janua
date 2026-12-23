@@ -101,7 +101,7 @@ Before exposing Janua publicly:
 - Change the default Admin password with `JANUA_ADMIN_PASSWORD`, `JANUA_ADMIN_PASSWORD_HASH`, or `admin.password` in `config/agent-config.json`.
 - Change the default Admin API key with `JANUA_ADMIN_API_KEY`. It gives the same access as the password, and also defaults to `admin-key`.
 - Set `JANUA_PUBLIC_BASE_URL` to the public URL where Janua is hosted. With an `https` URL, browsers send the Admin session cookie only over HTTPS.
-- Serve Janua over HTTPS through a reverse proxy: see [Running behind a reverse proxy](#running-behind-a-reverse-proxy). The Admin also works over plain HTTP, but then the password and visitors' messages travel unencrypted.
+- Serve Janua over HTTPS through a reverse proxy: see [Running behind a reverse proxy](#running-behind-a-reverse-proxy). Unless `JANUA_PUBLIC_BASE_URL` is an `https` URL, the Admin also works over plain HTTP, but then the password and visitors' messages travel unencrypted. With an `https` URL, signing in at a plain HTTP address does not work, because the browser drops the `Secure` cookie.
 - Set `JANUA_ALLOWED_ORIGINS` to the website origins that are allowed to use the widget.
 - Keep rate limiting on, especially for public chat requests.
 - Before upgrades, read the [changelog](./CHANGELOG.md), stop Janua, and back up the `data` folder and `config/agent-config.json`.
@@ -144,12 +144,16 @@ server {
     location / {
         proxy_pass http://127.0.0.1:3000;
         proxy_set_header X-Forwarded-For $remote_addr;
-        proxy_buffering off;  # Show chat replies as they are written.
+        proxy_buffering off;      # Show chat replies as they are written.
+        proxy_read_timeout 300s;  # A slow local model can be silent for longer than the default 60s.
     }
 }
 ```
 
-- **Keep Janua's own port closed to the outside**, for example with a firewall. With `JANUA_TRUST_PROXY=true`, anyone who gets around the proxy can choose the address they are counted as. For the same reason, leave the setting off when there is no proxy.
+- **Keep Janua's own port closed to the outside.** With `JANUA_TRUST_PROXY=true`, a client that reaches the port directly can forge the forwarded address and avoid every limit per address. For the same reason, leave the setting off when there is no proxy.
+  - Docker Compose publishes the port on all IPv4 interfaces by default, and a host firewall such as `ufw` may not block ports that Docker publishes.
+  - If the proxy runs on the same machine, as in the example, also set `JANUA_BIND_ADDRESS=127.0.0.1` in `.env`.
+  - If the proxy runs on another machine, allow only that machine to reach the port, in the network or cloud firewall.
 - **Only one proxy is supported.** Behind two, such as a CDN in front of nginx, the last entry is the address of the outer proxy, not the visitor's.
 - If `X-Forwarded-For` is missing, Janua uses `X-Real-IP`. A proxy that sets only `X-Real-IP` must also remove the `X-Forwarded-For` that clients send.
 

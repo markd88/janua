@@ -61,5 +61,6 @@ Janua has no compatibility guarantees yet. Check these before upgrading.
 - A startup warning (`admin.default_credentials`) while the default Admin password or API key is in use.
 - Docker Compose now passes `JANUA_ADMIN_PASSWORD` and `JANUA_ADMIN_PASSWORD_HASH` to the app.
 - Docker Compose now passes `JANUA_ADMIN_RATE_LIMIT_MAX`, `JANUA_SECURITY_HEADERS_ENABLED`, `JANUA_CONVERSATION_CLEANUP_ENABLED` and `JANUA_CONVERSATION_CLEANUP_INTERVAL_MS` to the app.
+- `JANUA_BIND_ADDRESS` sets the address on which Docker Compose publishes Janua's port. The default is `0.0.0.0`, all IPv4 interfaces. Before, Docker also published the port on IPv6 addresses where it supports them; `[::]` publishes it on those only. Set it to `127.0.0.1` when a reverse proxy runs on the same machine: see [Running behind a reverse proxy](./README.md#running-behind-a-reverse-proxy).
 - Docker Compose now passes `JANUA_CHAT_RATE_LIMIT_WINDOW_MS`, `JANUA_CHAT_RATE_LIMIT_MAX`, `JANUA_INTENT_TRIGGER_WORDS` and `JANUA_AGENT_TRACE_PATH` to the app.
 - A CI workflow that lints, builds, tests and checks the OpenAPI contract, then builds the Docker image and smoke-tests it.
