@@ -1,0 +1,2423 @@
+{
+  "components": {
+    "parameters": {},
+    "schemas": {
+      "AdminLogin": {
+        "properties": {
+          "authenticated": {
+            "enum": [
+              true
+            ],
+            "type": "boolean"
+          },
+          "expiresAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "authenticated",
+          "expiresAt"
+        ],
+        "type": "object"
+      },
+      "AdminLoginRequest": {
+        "properties": {
+          "password": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "password"
+        ],
+        "type": "object"
+      },
+      "AdminSettings": {
+        "properties": {
+          "businessInfo": {
+            "$ref": "#/components/schemas/BusinessInfo"
+          },
+          "runtime": {
+            "properties": {
+              "conversationCleanupEnabled": {
+                "type": "boolean"
+              },
+              "databaseConfigured": {
+                "type": "boolean"
+              },
+              "nodeEnv": {
+                "enum": [
+                  "production",
+                  "development"
+                ],
+                "type": "string"
+              },
+              "publicBaseUrl": {
+                "type": "string"
+              },
+              "rateLimitEnabled": {
+                "type": "boolean"
+              },
+              "securityHeadersEnabled": {
+                "type": "boolean"
+              },
+              "trustProxy": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "nodeEnv",
+              "publicBaseUrl",
+              "databaseConfigured",
+              "rateLimitEnabled",
+              "trustProxy",
+              "securityHeadersEnabled",
+              "conversationCleanupEnabled"
+            ],
+            "type": "object"
+          },
+          "secrets": {
+            "description": "Always empty: secrets are never returned.",
+            "properties": {},
+            "type": "object"
+          },
+          "site": {
+            "$ref": "#/components/schemas/SiteSettings"
+          }
+        },
+        "required": [
+          "businessInfo",
+          "site",
+          "runtime",
+          "secrets"
+        ],
+        "type": "object"
+      },
+      "BusinessInfo": {
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "businessName": {
+            "type": "string"
+          },
+          "customFields": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "email": {
+            "type": "string"
+          },
+          "phone": {
+            "type": "string"
+          },
+          "services": {
+            "type": "string"
+          },
+          "storeHours": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "businessName",
+          "phone",
+          "email",
+          "address",
+          "storeHours",
+          "services",
+          "customFields"
+        ],
+        "type": "object"
+      },
+      "BusinessInfoInput": {
+        "properties": {
+          "address": {
+            "maxLength": 500,
+            "type": "string"
+          },
+          "businessName": {
+            "maxLength": 160,
+            "minLength": 1,
+            "type": "string"
+          },
+          "customFields": {
+            "additionalProperties": {
+              "maxLength": 1000,
+              "type": "string"
+            },
+            "default": {},
+            "type": "object"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "format": "email",
+                "maxLength": 254,
+                "type": "string"
+              },
+              {
+                "enum": [
+                  ""
+                ],
+                "type": "string"
+              }
+            ]
+          },
+          "phone": {
+            "maxLength": 256,
+            "type": "string"
+          },
+          "services": {
+            "maxLength": 4000,
+            "type": "string"
+          },
+          "storeHours": {
+            "maxLength": 500,
+            "type": "string"
+          }
+        },
+        "required": [
+          "businessName",
+          "phone",
+          "email",
+          "address",
+          "storeHours",
+          "services"
+        ],
+        "type": "object"
+      },
+      "ChatRequest": {
+        "properties": {
+          "conversationId": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "message": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "siteToken": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "visitorId": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "conversationId",
+          "visitorId",
+          "siteToken",
+          "message"
+        ],
+        "type": "object"
+      },
+      "ConversationMessage": {
+        "properties": {
+          "content": {
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "user",
+              "assistant"
+            ],
+            "type": "string"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/KnowledgeSource"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "role",
+          "content",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "Error": {
+        "description": "The body of every failed request.",
+        "properties": {
+          "error": {
+            "properties": {
+              "code": {
+                "enum": [
+                  "AUTH_INVALID",
+                  "CORS_ORIGIN_DENIED",
+                  "RATE_LIMITED",
+                  "REQUEST_INVALID",
+                  "SITE_TOKEN_INVALID",
+                  "NOT_FOUND",
+                  "SERVER_ERROR"
+                ],
+                "type": "string"
+              },
+              "message": {
+                "description": "Explains the failure. Invalid requests name every invalid field.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "type": "object"
+      },
+      "KnowledgeSource": {
+        "description": "An approved fact that an answer was based on.",
+        "properties": {
+          "field": {
+            "description": "The label of the fact, when type is business_info.",
+            "type": "string"
+          },
+          "id": {
+            "description": "The FAQ, when type is qa.",
+            "type": "string"
+          },
+          "question": {
+            "description": "The question of the FAQ, when type is qa.",
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "qa",
+              "business_info"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "type": "object"
+      },
+      "Lead": {
+        "properties": {
+          "company": {
+            "type": "string"
+          },
+          "conversationId": {
+            "description": "Null once the conversation has expired and been deleted.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "lastNotifyError": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "notificationStatus": {
+            "description": "Delivery to the lead webhook.",
+            "enum": [
+              "not_configured",
+              "sent",
+              "failed"
+            ],
+            "type": "string"
+          },
+          "phone": {
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "janua-widget"
+            ],
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "new",
+              "contacted",
+              "not_interested"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "conversationId",
+          "name",
+          "message",
+          "source",
+          "status",
+          "notificationStatus",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "LeadFormFieldConfig": {
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "label": {
+            "type": "string"
+          },
+          "placeholder": {
+            "type": "string"
+          },
+          "required": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled",
+          "required",
+          "label",
+          "placeholder"
+        ],
+        "type": "object"
+      },
+      "LeadStatusUpdate": {
+        "properties": {
+          "status": {
+            "enum": [
+              "new",
+              "contacted",
+              "not_interested"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "type": "object"
+      },
+      "LeadSubmission": {
+        "properties": {
+          "company": {
+            "maxLength": 256,
+            "type": "string"
+          },
+          "conversationId": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "format": "email",
+                "maxLength": 254,
+                "type": "string"
+              },
+              {
+                "enum": [
+                  ""
+                ],
+                "type": "string"
+              }
+            ]
+          },
+          "message": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "type": "string"
+          },
+          "phone": {
+            "maxLength": 256,
+            "type": "string"
+          },
+          "siteToken": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "visitorId": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "conversationId",
+          "visitorId",
+          "siteToken",
+          "name",
+          "message"
+        ],
+        "type": "object"
+      },
+      "Pagination": {
+        "properties": {
+          "limit": {
+            "type": "integer"
+          },
+          "page": {
+            "type": "integer"
+          },
+          "total": {
+            "description": "Number of items on all pages.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "page",
+          "limit",
+          "total"
+        ],
+        "type": "object"
+      },
+      "QaPair": {
+        "properties": {
+          "answer": {
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "question": {
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "question",
+          "answer",
+          "tags",
+          "createdAt",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "QaPairInput": {
+        "properties": {
+          "answer": {
+            "maxLength": 8000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "question": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "tags": {
+            "default": [],
+            "items": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 20,
+            "type": "array"
+          }
+        },
+        "required": [
+          "question",
+          "answer"
+        ],
+        "type": "object"
+      },
+      "RestoreConversationRequest": {
+        "properties": {
+          "conversationId": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "siteToken": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "visitorId": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "conversationId",
+          "visitorId",
+          "siteToken"
+        ],
+        "type": "object"
+      },
+      "SiteSettings": {
+        "properties": {
+          "baseUrl": {
+            "type": "string"
+          },
+          "embedCode": {
+            "description": "The script tag that adds the widget to a website.",
+            "type": "string"
+          },
+          "widgetScriptUrl": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "baseUrl",
+          "widgetScriptUrl",
+          "embedCode"
+        ],
+        "type": "object"
+      },
+      "WidgetConfig": {
+        "properties": {
+          "avatarUrl": {
+            "type": "string"
+          },
+          "color": {
+            "type": "string"
+          },
+          "darkMode": {
+            "enum": [
+              "auto",
+              "light",
+              "dark"
+            ],
+            "type": "string"
+          },
+          "greeting": {
+            "type": "string"
+          },
+          "leadForm": {
+            "properties": {
+              "company": {
+                "$ref": "#/components/schemas/LeadFormFieldConfig"
+              },
+              "email": {
+                "$ref": "#/components/schemas/LeadFormFieldConfig"
+              },
+              "name": {
+                "$ref": "#/components/schemas/LeadFormFieldConfig"
+              },
+              "phone": {
+                "$ref": "#/components/schemas/LeadFormFieldConfig"
+              }
+            },
+            "required": [
+              "name",
+              "email",
+              "phone",
+              "company"
+            ],
+            "type": "object"
+          },
+          "position": {
+            "enum": [
+              "bottom-right",
+              "bottom-left"
+            ],
+            "type": "string"
+          },
+          "siteName": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "color",
+          "position",
+          "greeting",
+          "avatarUrl",
+          "darkMode",
+          "siteName",
+          "leadForm"
+        ],
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "adminApiKey": {
+        "description": "The Admin API key.",
+        "in": "header",
+        "name": "X-API-Key",
+        "type": "apiKey"
+      },
+      "adminBearer": {
+        "description": "The Admin API key as a bearer token.",
+        "scheme": "bearer",
+        "type": "http"
+      },
+      "adminSession": {
+        "description": "The session cookie set by adminLogin.",
+        "in": "cookie",
+        "name": "janua_admin_session",
+        "type": "apiKey"
+      }
+    }
+  },
+  "info": {
+    "description": "The API behind the Janua chat widget and Admin. Operations under /api/admin only accept same-origin requests from browsers.",
+    "title": "Janua API",
+    "version": "0.1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/admin/business-info": {
+      "get": {
+        "operationId": "getBusinessInfo",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "businessInfo": {
+                      "$ref": "#/components/schemas/BusinessInfo"
+                    }
+                  },
+                  "required": [
+                    "businessInfo"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The business info."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The site token, session, API key or password is missing or wrong."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request comes from another origin."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Too many requests. The X-RateLimit-Reset header says when to try again."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unexpected server error."
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "adminApiKey": []
+          },
+          {
+            "adminBearer": []
+          }
+        ],
+        "summary": "Get the business info",
+        "tags": [
+          "Knowledge"
+        ]
+      },
+      "put": {
+        "operationId": "updateBusinessInfo",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BusinessInfoInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "businessInfo": {
+                      "$ref": "#/components/schemas/BusinessInfo"
+                    }
+                  },
+                  "required": [
+                    "businessInfo"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The saved business info."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The site token, session, API key or password is missing or wrong."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request comes from another origin."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Too many requests. The X-RateLimit-Reset header says when to try again."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unexpected server error."
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "adminApiKey": []
+          },
+          {
+            "adminBearer": []
+          }
+        ],
+        "summary": "Replace the business info",
+        "tags": [
+          "Knowledge"
+        ]
+      }
+    },
+    "/api/admin/conversations/{id}/messages": {
+      "get": {
+        "description": "The list is empty when there is no such conversation.",
+        "operationId": "listConversationMessages",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Page number, starting at 1.",
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "description": "Page number, starting at 1.",
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Items per page.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "description": "Items per page.",
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "items": {
+                      "items": {
+                        "$ref": "#/components/schemas/ConversationMessage"
+                      },
+                      "type": "array"
+                    },
+                    "pagination": {
+                      "$ref": "#/components/schemas/Pagination"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "pagination"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "One page of messages."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The site token, session, API key or password is missing or wrong."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request comes from another origin."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Too many requests. The X-RateLimit-Reset header says when to try again."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unexpected server error."
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "adminApiKey": []
+          },
+          {
+            "adminBearer": []
+          }
+        ],
+        "summary": "List a conversation's messages, oldest first",
+        "tags": [
+          "Conversations"
+        ]
+      }
+    },
+    "/api/admin/knowledge": {
+      "get": {
+        "operationId": "listQaPairs",
+        "parameters": [
+          {
+            "description": "Page number, starting at 1.",
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "description": "Page number, starting at 1.",
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Items per page.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "description": "Items per page.",
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "items": {
+                      "items": {
+                        "$ref": "#/components/schemas/QaPair"
+                      },
+                      "type": "array"
+                    },
+                    "pagination": {
+                      "$ref": "#/components/schemas/Pagination"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "pagination"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "One page of FAQs."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The site token, session, API key or password is missing or wrong."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request comes from another origin."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Too many requests. The X-RateLimit-Reset header says when to try again."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unexpected server error."
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "adminApiKey": []
+          },
+          {
+            "adminBearer": []
+          }
+        ],
+        "summary": "List the FAQs, most recently updated first",
+        "tags": [
+          "Knowledge"
+        ]
+      },
+      "post": {
+        "operationId": "createQaPair",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QaPairInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "qaPair": {
+                      "$ref": "#/components/schemas/QaPair"
+                    }
+                  },
+                  "required": [
+                    "qaPair"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The new FAQ."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The site token, session, API key or password is missing or wrong."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request comes from another origin."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Too many requests. The X-RateLimit-Reset header says when to try again."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unexpected server error."
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "adminApiKey": []
+          },
+          {
+            "adminBearer": []
+          }
+        ],
+        "summary": "Add a FAQ",
+        "tags": [
+          "Knowledge"
+        ]
+      }
+    },
+    "/api/admin/knowledge/{id}": {
+      "delete": {
+        "operationId": "deleteQaPair",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The FAQ is deleted."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The site token, session, API key or password is missing or wrong."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request comes from another origin."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "There is no such resource."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Too many requests. The X-RateLimit-Reset header says when to try again."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unexpected server error."
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "adminApiKey": []
+          },
+          {
+            "adminBearer": []
+          }
+        ],
+        "summary": "Delete a FAQ",
+        "tags": [
+          "Knowledge"
+        ]
+      },
+      "put": {
+        "operationId": "updateQaPair",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QaPairInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "qaPair": {
+                      "$ref": "#/components/schemas/QaPair"
+                    }
+                  },
+                  "required": [
+                    "qaPair"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The saved FAQ."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The site token, session, API key or password is missing or wrong."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request comes from another origin."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "There is no such resource."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Too many requests. The X-RateLimit-Reset header says when to try again."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unexpected server error."
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "adminApiKey": []
+          },
+          {
+            "adminBearer": []
+          }
+        ],
+        "summary": "Replace a FAQ",
+        "tags": [
+          "Knowledge"
+        ]
+      }
+    },
+    "/api/admin/leads": {
+      "get": {
+        "operationId": "listLeads",
+        "parameters": [
+          {
+            "description": "Page number, starting at 1.",
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "description": "Page number, starting at 1.",
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Items per page.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "description": "Items per page.",
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "items": {
+                      "items": {
+                        "$ref": "#/components/schemas/Lead"
+                      },
+                      "type": "array"
+                    },
+                    "pagination": {
+                      "$ref": "#/components/schemas/Pagination"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "pagination"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "One page of leads."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The site token, session, API key or password is missing or wrong."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request comes from another origin."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Too many requests. The X-RateLimit-Reset header says when to try again."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unexpected server error."
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "adminApiKey": []
+          },
+          {
+            "adminBearer": []
+          }
+        ],
+        "summary": "List the leads, newest first",
+        "tags": [
+          "Leads"
+        ]
+      }
+    },
+    "/api/admin/leads/{id}/status": {
+      "patch": {
+        "operationId": "updateLeadStatus",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LeadStatusUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "lead": {
+                      "$ref": "#/components/schemas/Lead"
+                    }
+                  },
+                  "required": [
+                    "lead"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The updated lead."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The site token, session, API key or password is missing or wrong."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request comes from another origin."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "There is no such resource."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Too many requests. The X-RateLimit-Reset header says when to try again."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unexpected server error."
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "adminApiKey": []
+          },
+          {
+            "adminBearer": []
+          }
+        ],
+        "summary": "Change a lead's status",
+        "tags": [
+          "Leads"
+        ]
+      }
+    },
+    "/api/admin/login": {
+      "post": {
+        "description": "Sets the `janua_admin_session` cookie.",
+        "operationId": "adminLogin",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminLoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminLogin"
+                }
+              }
+            },
+            "description": "Signed in."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The site token, session, API key or password is missing or wrong."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request comes from another origin."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Too many requests. The X-RateLimit-Reset header says when to try again."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unexpected server error."
+          }
+        },
+        "summary": "Sign in to the Admin",
+        "tags": [
+          "Admin auth"
+        ]
+      }
+    },
+    "/api/admin/logout": {
+      "post": {
+        "description": "Ends the session, if there is one, and clears its cookie.",
+        "operationId": "adminLogout",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "success": {
+                      "enum": [
+                        true
+                      ],
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "success"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Signed out."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request comes from another origin."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Too many requests. The X-RateLimit-Reset header says when to try again."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unexpected server error."
+          }
+        },
+        "summary": "Sign out of the Admin",
+        "tags": [
+          "Admin auth"
+        ]
+      }
+    },
+    "/api/admin/session": {
+      "get": {
+        "operationId": "getAdminSession",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "authenticated": {
+                      "enum": [
+                        true
+                      ],
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "authenticated"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Signed in."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The site token, session, API key or password is missing or wrong."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request comes from another origin."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Too many requests. The X-RateLimit-Reset header says when to try again."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unexpected server error."
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "adminApiKey": []
+          },
+          {
+            "adminBearer": []
+          }
+        ],
+        "summary": "Check that the request is signed in",
+        "tags": [
+          "Admin auth"
+        ]
+      }
+    },
+    "/api/admin/settings": {
+      "get": {
+        "operationId": "getAdminSettings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "settings": {
+                      "$ref": "#/components/schemas/AdminSettings"
+                    }
+                  },
+                  "required": [
+                    "settings"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The settings."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The site token, session, API key or password is missing or wrong."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request comes from another origin."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Too many requests. The X-RateLimit-Reset header says when to try again."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unexpected server error."
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "adminApiKey": []
+          },
+          {
+            "adminBearer": []
+          }
+        ],
+        "summary": "Get the business info, site and server settings",
+        "tags": [
+          "Site"
+        ]
+      }
+    },
+    "/api/admin/site": {
+      "get": {
+        "operationId": "getSiteSettings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "site": {
+                      "$ref": "#/components/schemas/SiteSettings"
+                    }
+                  },
+                  "required": [
+                    "site"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The site settings."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The site token, session, API key or password is missing or wrong."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request comes from another origin."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Too many requests. The X-RateLimit-Reset header says when to try again."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unexpected server error."
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "adminApiKey": []
+          },
+          {
+            "adminBearer": []
+          }
+        ],
+        "summary": "Get what is needed to install the widget",
+        "tags": [
+          "Site"
+        ]
+      }
+    },
+    "/api/chat": {
+      "post": {
+        "description": "Answers with server-sent events. The data of every event is a JSON object:\n\n- `token`: `{ \"content\": string }`. The next piece of the answer.\n- `sources`: `{ \"sources\": KnowledgeSource[] }`. The approved facts the answer was based on, once the answer is complete.\n- `lead`: `{ \"shouldCapture\": true, \"reason\": \"trigger_word\" | \"ai_judgement\", \"detail\"?: string }`. Sent only when the widget should show the lead form.\n- `done`: `{ \"ok\": true, \"deduplicated\"?: true }`. The last event of a successful turn. `deduplicated` marks the replay of an answer to a message repeated within 30 seconds.\n- `error`: `{ \"message\": string }`. The last event when the model fails after the stream has started.\n\nFailures before the stream starts are normal JSON error responses.",
+        "operationId": "sendChatMessage",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The stream of events."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The site token, session, API key or password is missing or wrong."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Too many requests. The X-RateLimit-Reset header says when to try again."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unexpected server error."
+          }
+        },
+        "summary": "Send a visitor's message and stream the answer",
+        "tags": [
+          "Chat"
+        ]
+      }
+    },
+    "/api/conversation/restore": {
+      "post": {
+        "description": "Opens the conversation when it does not exist yet.",
+        "operationId": "restoreConversation",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestoreConversationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "conversationId": {
+                      "type": "string"
+                    },
+                    "expiresAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "messages": {
+                      "items": {
+                        "$ref": "#/components/schemas/ConversationMessage"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "conversationId",
+                    "messages",
+                    "expiresAt"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The conversation with its latest messages, oldest first."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The site token, session, API key or password is missing or wrong."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Too many requests. The X-RateLimit-Reset header says when to try again."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unexpected server error."
+          }
+        },
+        "summary": "Reopen a returning visitor's conversation",
+        "tags": [
+          "Conversations"
+        ]
+      }
+    },
+    "/api/lead": {
+      "post": {
+        "description": "A visitor who submits again in the same conversation, or with the same email within 24 hours, updates the earlier lead. The response is the same as for a new lead.",
+        "operationId": "submitLead",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LeadSubmission"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "leadId": {
+                      "type": "string"
+                    },
+                    "notificationStatus": {
+                      "enum": [
+                        "not_configured",
+                        "sent",
+                        "failed"
+                      ],
+                      "type": "string"
+                    },
+                    "success": {
+                      "enum": [
+                        true
+                      ],
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "leadId",
+                    "notificationStatus"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The lead is saved."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The site token, session, API key or password is missing or wrong."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Too many requests. The X-RateLimit-Reset header says when to try again."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unexpected server error."
+          }
+        },
+        "summary": "Submit the widget's lead form",
+        "tags": [
+          "Leads"
+        ]
+      }
+    },
+    "/api/widget-config": {
+      "get": {
+        "operationId": "getWidgetConfig",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "siteToken",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WidgetConfig"
+                }
+              }
+            },
+            "description": "The widget configuration."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The site token, session, API key or password is missing or wrong."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Too many requests. The X-RateLimit-Reset header says when to try again."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unexpected server error."
+          }
+        },
+        "summary": "Get the widget's look and lead form",
+        "tags": [
+          "Site"
+        ]
+      }
+    }
+  },
+  "webhooks": {}
+}

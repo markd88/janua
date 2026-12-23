@@ -8,12 +8,14 @@
     "build": "tsc -p tsconfig.json",
     "dev": "tsx watch src/server.ts",
     "start": "node dist/server.js",
+    "gen:openapi": "tsx src/openapi/generate.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "test": "vitest run"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.13",
+    "@hono/zod-openapi": "1.6.5",
     "better-sqlite3": "^13.2.0",
     "drizzle-orm": "^0.45.4",
     "hono": "^5.0.4",

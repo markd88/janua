@@ -1,11 +1,14 @@
-export type ErrorCode =
-  | "AUTH_INVALID"
-  | "CORS_ORIGIN_DENIED"
-  | "RATE_LIMITED"
-  | "REQUEST_INVALID"
-  | "SITE_TOKEN_INVALID"
-  | "NOT_FOUND"
-  | "SERVER_ERROR";
+export const ERROR_CODES = [
+  "AUTH_INVALID",
+  "CORS_ORIGIN_DENIED",
+  "RATE_LIMITED",
+  "REQUEST_INVALID",
+  "SITE_TOKEN_INVALID",
+  "NOT_FOUND",
+  "SERVER_ERROR",
+] as const;
+
+export type ErrorCode = (typeof ERROR_CODES)[number];
 
 export type ApiErrorBody = {
   error: {

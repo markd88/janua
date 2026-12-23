@@ -31,7 +31,7 @@ import type { BusinessInfo, ConversationMessage, LeadRecord, QaPair } from "@jan
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Link, Navigate, NavLink, Route, Routes } from "react-router-dom";
 
-type BusinessInfoDraft = Omit<BusinessInfo, "custom_fields"> & {
+type BusinessInfoDraft = Omit<BusinessInfo, "customFields"> & {
   customFields: Array<{ key: string; value: string }>;
 };
 
@@ -67,6 +67,11 @@ type PaginationState = {
   total: number;
 };
 
+type ListPage<T> = {
+  items: T[];
+  pagination: PaginationState;
+};
+
 type AdminPage = "leads" | "knowledge" | "site";
 
 type SortOrder = "asc" | "desc";
@@ -99,13 +104,13 @@ const pageMeta: Record<AdminPage, { label: string }> = {
 };
 
 const emptyBusinessInfo: BusinessInfo = {
-  business_name: "",
+  businessName: "",
   phone: "",
   email: "",
   address: "",
-  store_hours: "",
+  storeHours: "",
   services: "",
-  custom_fields: {},
+  customFields: {},
 };
 
 const emptySiteSettings: SiteSettings = {
@@ -229,16 +234,12 @@ function App() {
     try {
       const [settingsBody, knowledge, leadBody] = await Promise.all([
         api.get<{ settings: AdminSettingsPayload }>("/api/admin/settings"),
-        api.get<{ qaPairs: QaPair[]; pagination: PaginationState }>(
-          adminListPath("/api/admin/knowledge", knowledgePagination),
-        ),
-        api.get<{ leads: LeadRecord[]; pagination: PaginationState }>(
-          adminListPath("/api/admin/leads", leadPagination),
-        ),
+        api.get<ListPage<QaPair>>(adminListPath("/api/admin/knowledge", knowledgePagination)),
+        api.get<ListPage<LeadRecord>>(adminListPath("/api/admin/leads", leadPagination)),
       ]);
       setBusinessInfo(settingsBody.settings.businessInfo);
-      setQaPairs(knowledge.qaPairs);
-      setLeads(leadBody.leads);
+      setQaPairs(knowledge.items);
+      setLeads(leadBody.items);
       setKnowledgePagination(knowledge.pagination);
       setLeadPagination(leadBody.pagination);
       setSiteSettings(settingsBody.settings.site);
@@ -287,10 +288,8 @@ function App() {
 
   async function refreshLeads(page = leadPagination.page): Promise<void> {
     try {
-      const body = await api.get<{ leads: LeadRecord[]; pagination: PaginationState }>(
-        adminListPath("/api/admin/leads", { ...leadPagination, page }),
-      );
-      setLeads(body.leads);
+      const body = await api.get<ListPage<LeadRecord>>(adminListPath("/api/admin/leads", { ...leadPagination, page }));
+      setLeads(body.items);
       setLeadPagination(body.pagination);
       setToast("Leads refreshed");
     } catch (error) {
@@ -301,10 +300,10 @@ function App() {
 
   async function refreshKnowledge(page = knowledgePagination.page): Promise<void> {
     try {
-      const body = await api.get<{ qaPairs: QaPair[]; pagination: PaginationState }>(
+      const body = await api.get<ListPage<QaPair>>(
         adminListPath("/api/admin/knowledge", { ...knowledgePagination, page }),
       );
-      setQaPairs(body.qaPairs);
+      setQaPairs(body.items);
       setKnowledgePagination(body.pagination);
     } catch (error) {
       if (handleAuthError(error)) return;
@@ -317,12 +316,17 @@ function App() {
       setTranscript({ conversationId, messages: [], loading: true });
     }
     try {
-      const body = await api.get<{ messages: ConversationMessage[] }>(
-        `/api/admin/conversations/${encodeURIComponent(conversationId)}/messages`,
-      );
+      const path = `/api/admin/conversations/${encodeURIComponent(conversationId)}/messages`;
+      const messages: ConversationMessage[] = [];
+      for (let page = 1, total = 1; messages.length < total; page += 1) {
+        const body = await api.get<ListPage<ConversationMessage>>(adminListPath(path, { page, limit: 100 }));
+        if (body.items.length === 0) break;
+        messages.push(...body.items);
+        total = body.pagination.total;
+      }
       setTranscript({
         conversationId,
-        messages: body.messages,
+        messages,
         loading: false,
         lastUpdatedAt: new Date().toISOString(),
       });
@@ -908,13 +912,13 @@ function BusinessInfoForm({
       <form className="stack" onSubmit={submit}>
         <TextField
           label="Business name"
-          value={draft.business_name}
-          onChange={(value) => update("business_name", value)}
+          value={draft.businessName}
+          onChange={(value) => update("businessName", value)}
         />
         <TextField label="Phone" value={draft.phone} onChange={(value) => update("phone", value)} />
         <TextField label="Email" value={draft.email} onChange={(value) => update("email", value)} />
         <TextField label="Address" value={draft.address} onChange={(value) => update("address", value)} />
-        <TextField label="Store hours" value={draft.store_hours} onChange={(value) => update("store_hours", value)} />
+        <TextField label="Store hours" value={draft.storeHours} onChange={(value) => update("storeHours", value)} />
         <TextAreaField
           label="Business description"
           value={draft.services}
@@ -1416,7 +1420,7 @@ function createAdminApi() {
         body?.error?.message ?? `Admin request failed: ${response.status}`,
       );
     }
-    return (await response.json()) as T;
+    return (response.status === 204 ? undefined : await response.json()) as T;
   }
 
   return {
@@ -1484,19 +1488,19 @@ function scheduleDebouncedSave(save: () => Promise<void>): () => void {
 function businessInfoToDraft(info: BusinessInfo): BusinessInfoDraft {
   return {
     ...info,
-    customFields: Object.entries(info.custom_fields).map(([key, value]) => ({ key, value })),
+    customFields: Object.entries(info.customFields).map(([key, value]) => ({ key, value })),
   };
 }
 
 function draftToBusinessInfo(draft: BusinessInfoDraft): BusinessInfo {
   return {
-    business_name: draft.business_name,
+    businessName: draft.businessName,
     phone: draft.phone,
     email: draft.email,
     address: draft.address,
-    store_hours: draft.store_hours,
+    storeHours: draft.storeHours,
     services: draft.services,
-    custom_fields: Object.fromEntries(
+    customFields: Object.fromEntries(
       draft.customFields
         .map((field) => [field.key.trim(), field.value.trim()] as const)
         .filter(([key]) => Boolean(key)),

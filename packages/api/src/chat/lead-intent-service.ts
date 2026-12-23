@@ -78,7 +78,7 @@ function buildLeadJudgeMessages(input: LeadCaptureDecisionInput): Message[] {
     {
       role: "user",
       content: [
-        `Business: ${input.businessInfo.business_name || "Unknown business"}`,
+        `Business: ${input.businessInfo.businessName || "Unknown business"}`,
         recentHistory ? `Recent conversation:\n${recentHistory}` : "Recent conversation: none",
         `Latest visitor message: ${input.message}`,
       ].join("\n\n"),

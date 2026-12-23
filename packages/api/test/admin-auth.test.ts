@@ -143,6 +143,22 @@ describe("Admin auth API", () => {
     expect(response.headers.get("access-control-allow-origin")).toBeNull();
   });
 
+  it("checks origin and login before the request itself", async () => {
+    const { app } = createTestApp();
+    const invalid = { method: "POST", body: "{not json" };
+    const crossOriginLogin = await app.request("/api/admin/login", {
+      ...invalid,
+      headers: { "Content-Type": "application/json", Origin: "https://evil.example" },
+    });
+    const loggedOut = await app.request("/api/admin/knowledge", {
+      ...invalid,
+      headers: { "Content-Type": "application/json" },
+    });
+
+    expect(crossOriginLogin.status).toBe(403);
+    expect(loggedOut.status).toBe(401);
+  });
+
   it("rejects cross-origin admin requests even with a valid admin key", async () => {
     const { app } = createTestApp({ env: { JANUA_ALLOWED_ORIGINS: "https://customer-site.example" } });
     const response = await app.request("https://janua.example/api/admin/leads", {

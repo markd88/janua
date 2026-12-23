@@ -1,21 +1,29 @@
-import type { Context } from "hono";
+import { z } from "zod";
 
-export interface PaginationInput {
-  page: number;
-  limit: number;
-}
+/** The query parameters of every list endpoint. */
+export const paginationQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1).meta({ description: "Page number, starting at 1." }),
+  limit: z.coerce.number().int().min(1).max(100).default(20).meta({ description: "Items per page." }),
+});
+
+const paginationSchema = z
+  .object({
+    page: z.number().int(),
+    limit: z.number().int(),
+    total: z.number().int().meta({ description: "Number of items on all pages." }),
+  })
+  .meta({ id: "Pagination" });
+
+export type PaginationInput = z.infer<typeof paginationQuerySchema>;
 
 export interface Page<T> {
   items: T[];
-  pagination: PaginationInput & { total: number };
+  pagination: z.infer<typeof paginationSchema>;
 }
 
-/** Reads `page` and `limit` from the query, falling back to page 1 of 20. */
-export function parsePagination(c: Context): PaginationInput {
-  return {
-    page: clampInteger(c.req.query("page"), 1, 10_000, 1),
-    limit: clampInteger(c.req.query("limit"), 1, 100, 20),
-  };
+/** The response of a list endpoint. */
+export function pageSchema<T extends z.ZodType>(itemSchema: T) {
+  return z.object({ items: z.array(itemSchema), pagination: paginationSchema });
 }
 
 export function paginate<T>(items: T[], input: PaginationInput): Page<T> {
@@ -24,10 +32,4 @@ export function paginate<T>(items: T[], input: PaginationInput): Page<T> {
     items: items.slice(start, start + input.limit),
     pagination: { ...input, total: items.length },
   };
-}
-
-function clampInteger(value: string | undefined, min: number, max: number, fallback: number): number {
-  const parsed = Number(value);
-  if (!Number.isInteger(parsed)) return fallback;
-  return Math.min(Math.max(parsed, min), max);
 }

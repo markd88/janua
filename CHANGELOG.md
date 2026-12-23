@@ -25,9 +25,19 @@ Janua has no compatibility guarantees yet. Check these before upgrading.
 - Added indexes on `messages (conversation_id, created_at)` and `conversations (expires_at)`, and a unique index on `leads (conversation_id)`.
 - The lead webhook payload no longer includes the visitor's `siteToken` and `visitorId`.
 - The lead webhook now sends the lead as stored. When a submission updates a lead, the payload has that lead's `id`, `status`, `createdAt` and kept contact details, instead of a new `id` that matched nothing. Contact details the visitor left empty are omitted.
+- Every list endpoint now returns `{ "items": [...], "pagination": { "page", "limit", "total" } }`. This renames `leads` in `GET /api/admin/leads` and `qaPairs` in `GET /api/admin/knowledge` to `items`.
+- `GET /api/admin/conversations/:id/messages` is now paginated like the other lists, oldest message first, instead of returning every message as `{ "messages": [...] }`.
+- `page` and `limit` outside their range (`page` from 1, `limit` from 1 to 100) or not whole numbers now return 400 `REQUEST_INVALID` instead of being replaced by a valid value.
+- Business info fields are now camelCase in the API and in the database: `business_name`, `store_hours` and `custom_fields` are `businessName`, `storeHours` and `customFields`. Prompt template placeholders such as `{{business_name}}` are unchanged.
+- `POST /api/lead` now returns 201 instead of 200, also when it updates an earlier lead.
+- `DELETE /api/admin/knowledge/:id` now returns 204 without a body instead of 200 `{ "deleted": true }`.
+- `PUT /api/admin/knowledge/:id` for an unknown FAQ now returns 404 `NOT_FOUND` instead of creating it.
+- `GET /api/widget-config` without a `siteToken` now returns 400 `REQUEST_INVALID` instead of 401 `SITE_TOKEN_INVALID`. A wrong token is still a 401.
+- A request body must now be sent with `Content-Type: application/json`. Any other type returns 400 `REQUEST_INVALID`.
 - The startup log no longer prints the Admin API key source, and reports the Admin password source as `password` or `password-hash`.
 
 ### Added
 
+- An OpenAPI 3.1 contract of the JSON API in `packages/api/openapi.json`, generated from the route schemas with `pnpm gen:openapi`.
 - A startup warning (`admin.default_credentials`) while the default Admin password or API key is in use.
 - Docker Compose now passes `JANUA_ADMIN_PASSWORD` and `JANUA_ADMIN_PASSWORD_HASH` to the app.

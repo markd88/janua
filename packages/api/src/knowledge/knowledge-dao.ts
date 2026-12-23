@@ -7,6 +7,8 @@ import type { QaPair, QaPairInput } from "./knowledge-types.js";
 
 const storedTagsSchema = z.array(z.string());
 
+type QaPairRow = typeof knowledge.$inferSelect;
+
 export type KnowledgeDao = ReturnType<typeof createKnowledgeDao>;
 
 export function createKnowledgeDao(db: Database) {
@@ -16,17 +18,24 @@ export function createKnowledgeDao(db: Database) {
       return db.select().from(knowledge).orderBy(desc(knowledge.updatedAt)).all().map(toQaPair);
     },
 
-    /** Updates the pair with this id, or creates one when there is none. */
-    upsert({ id = crypto.randomUUID(), question, answer, tags }: QaPairInput & { id?: string }): QaPair {
+    create({ id = crypto.randomUUID(), question, answer, tags }: QaPairInput & { id?: string }): QaPair {
       const now = new Date().toISOString();
-      const content = { question, answer, tags: JSON.stringify(tags), updatedAt: now };
       const row = db
         .insert(knowledge)
-        .values({ id, ...content, createdAt: now })
-        .onConflictDoUpdate({ target: knowledge.id, set: content })
+        .values({ id, question, answer, tags: JSON.stringify(tags), createdAt: now, updatedAt: now })
         .returning()
         .get();
       return toQaPair(row);
+    },
+
+    update(id: string, { question, answer, tags }: QaPairInput): QaPair | undefined {
+      const row: QaPairRow | undefined = db
+        .update(knowledge)
+        .set({ question, answer, tags: JSON.stringify(tags), updatedAt: new Date().toISOString() })
+        .where(eq(knowledge.id, id))
+        .returning()
+        .get();
+      return row && toQaPair(row);
     },
 
     delete(id: string): boolean {
@@ -35,6 +44,6 @@ export function createKnowledgeDao(db: Database) {
   };
 }
 
-function toQaPair(row: typeof knowledge.$inferSelect): QaPair {
+function toQaPair(row: QaPairRow): QaPair {
   return { ...row, tags: parseStoredJson(storedTagsSchema, row.tags, "knowledge tags") };
 }

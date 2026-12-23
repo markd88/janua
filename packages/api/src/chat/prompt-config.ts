@@ -26,7 +26,7 @@ export interface BuiltPromptMessages {
 export function buildPromptMessages(input: BuildPromptMessagesInput): BuiltPromptMessages {
   const { knowledge } = input;
   const variables = {
-    business_name: input.businessInfo.business_name || "this business",
+    business_name: input.businessInfo.businessName || "this business",
     business_info_json: JSON.stringify(input.businessInfo, null, 2),
     knowledge_context: knowledge.promptPart || "No approved knowledge has been configured yet.",
     user_message: input.userMessage,

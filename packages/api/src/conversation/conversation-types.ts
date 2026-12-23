@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { KnowledgeSource } from "../knowledge/knowledge-types.js";
+import { knowledgeSourceSchema } from "../knowledge/knowledge-types.js";
 
 const idSchema = z.string().trim().min(1).max(128);
 
@@ -12,12 +12,16 @@ export const visitorRequestSchema = z.object({
 
 export type VisitorRequest = z.infer<typeof visitorRequestSchema>;
 
-export interface ConversationMessage {
-  role: "user" | "assistant";
-  content: string;
-  sources?: KnowledgeSource[];
-  createdAt: string;
-}
+export const conversationMessageSchema = z
+  .object({
+    role: z.enum(["user", "assistant"]),
+    content: z.string(),
+    sources: z.array(knowledgeSourceSchema).optional(),
+    createdAt: z.iso.datetime(),
+  })
+  .meta({ id: "ConversationMessage" });
+
+export type ConversationMessage = z.infer<typeof conversationMessageSchema>;
 
 export interface ConversationRecord {
   id: string;

@@ -1,21 +1,10 @@
 import { eq } from "drizzle-orm";
-import { z } from "zod";
 import type { Database } from "../db/database.js";
 import { settings } from "../db/schema.js";
 import { parseStoredJson } from "../db/stored-json.js";
-import { DEMO_BUSINESS_INFO, type BusinessInfo } from "./knowledge-types.js";
+import { businessInfoSchema, DEMO_BUSINESS_INFO, type BusinessInfo } from "./knowledge-types.js";
 
 const BUSINESS_INFO_KEY = "business_info";
-
-const storedBusinessInfoSchema: z.ZodType<BusinessInfo> = z.object({
-  business_name: z.string(),
-  phone: z.string(),
-  email: z.string(),
-  address: z.string(),
-  store_hours: z.string(),
-  services: z.string(),
-  custom_fields: z.record(z.string(), z.string()),
-});
 
 export type BusinessInfoDao = ReturnType<typeof createBusinessInfoDao>;
 
@@ -25,7 +14,7 @@ export function createBusinessInfoDao(db: Database) {
     /** The demo business until the merchant saves their own. */
     get(): BusinessInfo {
       const row = db.select().from(settings).where(eq(settings.key, BUSINESS_INFO_KEY)).get();
-      return row ? parseStoredJson(storedBusinessInfoSchema, row.value, BUSINESS_INFO_KEY) : DEMO_BUSINESS_INFO;
+      return row ? parseStoredJson(businessInfoSchema, row.value, BUSINESS_INFO_KEY) : DEMO_BUSINESS_INFO;
     },
 
     set(info: BusinessInfo): void {

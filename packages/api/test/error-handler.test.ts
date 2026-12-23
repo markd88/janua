@@ -104,6 +104,42 @@ describe("API error responses", () => {
     });
   });
 
+  it("names every invalid field of a request body", async () => {
+    const response = await createTestApp().app.request("/api/chat", {
+      method: "POST",
+      body: JSON.stringify({ conversationId: "c", visitorId: 7, siteToken: "dev-site-token" }),
+      headers: { "Content-Type": "application/json" },
+    });
+    const body = await response.json();
+
+    expect(response.status).toBe(400);
+    expect(Object.keys(body)).toEqual(["error"]);
+    expect(body.error.code).toBe("REQUEST_INVALID");
+    expect(body.error.message).toMatch(/visitorId: .+; message: .+/);
+  });
+
+  it("returns REQUEST_INVALID for a body that is not sent as JSON", async () => {
+    const response = await createTestApp().app.request("/api/chat", {
+      method: "POST",
+      body: "{}",
+      headers: { "Content-Type": "text/plain" },
+    });
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({
+      error: { code: "REQUEST_INVALID", message: "Content-Type must be application/json" },
+    });
+  });
+
+  it.each(["page=0", "page=two", "limit=0", "limit=101"])("returns REQUEST_INVALID for %s", async (query) => {
+    const response = await createTestApp().app.request(`/api/admin/leads?${query}`, { headers: adminHeaders() });
+    const body = await response.json();
+
+    expect(response.status).toBe(400);
+    expect(body.error.code).toBe("REQUEST_INVALID");
+    expect(body.error.message).toContain(`${query.split("=")[0]}: `);
+  });
+
   it("does not leak internal errors from lead capture", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     const { app, db } = createTestApp();

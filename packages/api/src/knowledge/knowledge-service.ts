@@ -22,7 +22,7 @@ export function createKnowledgeService({
   return {
     /** Adds the demo FAQ when there are no FAQs, so the demo page has something to answer from. */
     ensureDemoContent(): void {
-      if (knowledgeDao.list().length === 0) knowledgeDao.upsert(DEMO_QA_PAIR);
+      if (knowledgeDao.list().length === 0) knowledgeDao.create(DEMO_QA_PAIR);
     },
 
     getBusinessInfo(): BusinessInfo {
@@ -38,9 +38,14 @@ export function createKnowledgeService({
       return knowledgeDao.list();
     },
 
-    /** Updates the pair with this id, or creates one when there is none. */
-    upsertQaPair(input: QaPairInput & { id?: string }): QaPair {
-      return knowledgeDao.upsert(input);
+    createQaPair(input: QaPairInput): QaPair {
+      return knowledgeDao.create(input);
+    },
+
+    updateQaPair(id: string, input: QaPairInput): QaPair {
+      const pair = knowledgeDao.update(id, input);
+      if (!pair) throw new NotFoundError("FAQ not found");
+      return pair;
     },
 
     deleteQaPair(id: string): void {
@@ -69,13 +74,13 @@ export function buildKnowledgeContext(input: BuildKnowledgeContextInput): Knowle
   const sections: string[] = [];
 
   const businessLines = [
-    ["business_name", input.businessInfo.business_name],
+    ["business_name", input.businessInfo.businessName],
     ["phone", input.businessInfo.phone],
     ["email", input.businessInfo.email],
     ["address", input.businessInfo.address],
-    ["store_hours", input.businessInfo.store_hours],
+    ["store_hours", input.businessInfo.storeHours],
     ["services", input.businessInfo.services],
-    ...Object.entries(input.businessInfo.custom_fields),
+    ...Object.entries(input.businessInfo.customFields),
   ].filter(([, value]) => value.trim().length > 0);
 
   if (businessLines.length > 0) {

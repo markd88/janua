@@ -34,6 +34,14 @@ describe("Site API", () => {
     expect(body.error.code).toBe("SITE_TOKEN_INVALID");
   });
 
+  it("reports a missing site token as an invalid request", async () => {
+    const response = await createTestApp().app.request("/api/widget-config");
+    const body = await response.json();
+
+    expect(response.status).toBe(400);
+    expect(body.error).toMatchObject({ code: "REQUEST_INVALID", message: expect.stringContaining("siteToken") });
+  });
+
   it("serves the Admin SPA for deep links", async () => {
     const { app } = createTestApp();
     const response = await app.request("/admin/knowledge");
@@ -91,7 +99,7 @@ describe("Site API", () => {
 
     expect(response.status).toBe(200);
     expect(body.settings).toMatchObject({
-      businessInfo: { business_name: "Janua Spa" },
+      businessInfo: { businessName: "Janua Spa" },
       site: {},
       runtime: {
         rateLimitEnabled: true,

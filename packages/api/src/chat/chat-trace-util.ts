@@ -63,13 +63,13 @@ export function tracePrompt(
 
 function businessInfoFields(businessInfo: BusinessInfo): string[] {
   return [
-    ["business_name", businessInfo.business_name],
+    ["business_name", businessInfo.businessName],
     ["phone", businessInfo.phone],
     ["email", businessInfo.email],
     ["address", businessInfo.address],
-    ["store_hours", businessInfo.store_hours],
+    ["store_hours", businessInfo.storeHours],
     ["services", businessInfo.services],
-    ...Object.entries(businessInfo.custom_fields),
+    ...Object.entries(businessInfo.customFields),
   ].flatMap(([field, value]) => (value.trim().length > 0 ? [field] : []));
 }
 

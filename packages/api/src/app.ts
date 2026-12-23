@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import type { OpenAPIHono } from "@hono/zod-openapi";
 import { adminRateLimitKey, createAdminAuthApi } from "./admin-auth/admin-auth-api.js";
 import { createAdminAuthDao } from "./admin-auth/admin-auth-dao.js";
 import { createAdminAuthService } from "./admin-auth/admin-auth-service.js";
@@ -7,6 +7,7 @@ import { createChatService } from "./chat/chat-service.js";
 import type { LlmClient } from "./clients/llm/llm-types.js";
 import type { AppConfig } from "./common/config/config-types.js";
 import { registerErrorHandler } from "./common/error/error-handler.js";
+import { createApiRouter } from "./common/http/api-router.js";
 import { createPublicCorsMiddleware } from "./common/http/cors.js";
 import { createRateLimitMiddleware } from "./common/http/rate-limit.js";
 import { createRequestLoggingMiddleware } from "./common/http/request-logging.js";
@@ -65,14 +66,14 @@ export function createServices({ config, db, llm, notify = deliverLeadWebhook }:
 }
 
 /** Pass `services` when the caller also uses them, so that both share one set. */
-export function createApp(dependencies: AppDependencies, services = createServices(dependencies)): Hono {
+export function createApp(dependencies: AppDependencies, services = createServices(dependencies)): OpenAPIHono {
   const { config, requestLogging } = dependencies;
   const { rateLimit, chatRateLimit, adminRateLimit } = config;
   const { adminAuthService, knowledgeService, siteService, conversationService, leadService, chatService } = services;
   adminAuthService.ensureAccount();
   knowledgeService.ensureDemoContent();
 
-  const app = new Hono();
+  const app = createApiRouter();
   registerErrorHandler(app);
   if (requestLogging) app.use("*", createRequestLoggingMiddleware());
   app.use("*", createSecurityHeadersMiddleware({ enabled: config.securityHeadersEnabled }));

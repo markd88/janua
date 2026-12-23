@@ -47,7 +47,7 @@ describe("PromptTemplateBuilder", () => {
 
   it("respects knowledge character budget before prompt rendering", () => {
     const knowledgeService = createDemoKnowledgeService();
-    knowledgeService.upsertQaPair({
+    knowledgeService.createQaPair({
       question: "A very specific long policy question",
       answer: "x".repeat(5_000),
       tags: ["long"],

@@ -10,6 +10,8 @@
     "build": "pnpm -r build",
     "dev": "concurrently -n api,widget,admin -c blue,magenta,cyan \"pnpm --filter @janua/api dev\" \"pnpm --filter @janua/widget dev\" \"pnpm --filter @janua/admin dev\"",
     "db:migrate": "pnpm --filter @janua/api db:migrate",
+    "gen:openapi": "pnpm --filter @janua/api gen:openapi",
+    "check:openapi": "pnpm gen:openapi && git diff --exit-code packages/api/openapi.json",
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
     "test": "pnpm -r test",

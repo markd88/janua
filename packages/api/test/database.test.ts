@@ -43,7 +43,7 @@ describe("openDatabase", () => {
       conversationId: "conv_sqlite",
       message: { role: "user", content: "hello sqlite", createdAt },
     });
-    createKnowledgeDao(first).upsert({ id: "qa_sqlite", question: "Persist?", answer: "Yes.", tags: ["db"] });
+    createKnowledgeDao(first).create({ id: "qa_sqlite", question: "Persist?", answer: "Yes.", tags: ["db"] });
     closeDatabase(first);
 
     const second = open(file);
@@ -79,7 +79,7 @@ describe("openDatabase", () => {
 describe("stored JSON", () => {
   it("reports a corrupt row as an internal error, not as a validation error", () => {
     const db = openDatabase(":memory:");
-    createSettingsDao(db).set("business_info", JSON.stringify({ business_name: 42 }));
+    createSettingsDao(db).set("business_info", JSON.stringify({ businessName: 42 }));
 
     expect(() => createBusinessInfoDao(db).get()).toThrow("Stored business_info is invalid");
   });

@@ -19,19 +19,19 @@ describe("Knowledge API", () => {
     const response = await app.request("/api/admin/business-info", {
       method: "PUT",
       body: JSON.stringify({
-        business_name: "Ada Repairs",
+        businessName: "Ada Repairs",
         phone: "+1-555-0199",
         email: "hello@adarepairs.test",
         address: "42 Analytical Engine Way",
-        store_hours: "Always",
+        storeHours: "Always",
         services: "Ada Repairs fixes analytical engines and related equipment.",
-        custom_fields: { warranty: "90 days" },
+        customFields: { warranty: "90 days" },
       }),
       headers: adminHeaders(),
     });
 
     expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toMatchObject({ businessInfo: { business_name: "Ada Repairs" } });
+    await expect(response.json()).resolves.toMatchObject({ businessInfo: { businessName: "Ada Repairs" } });
 
     const widgetConfig = await app.request("/api/widget-config?siteToken=dev-site-token");
     await expect(widgetConfig.json()).resolves.toMatchObject({ siteName: "Ada Repairs" });
@@ -63,7 +63,24 @@ describe("Knowledge API", () => {
       method: "DELETE",
       headers: adminHeaders(),
     });
-    await expect(remove.json()).resolves.toEqual({ deleted: true });
+    expect(remove.status).toBe(204);
+    await expect(remove.text()).resolves.toBe("");
+
+    const list = await app.request("/api/admin/knowledge", { headers: adminHeaders() });
+    expect((await list.json()).items.map((pair: { id: string }) => pair.id)).toEqual(["qa_demo_1"]);
+  });
+
+  it("returns NOT_FOUND when updating a missing FAQ, without creating it", async () => {
+    const { app, services } = createTestApp();
+    const response = await app.request("/api/admin/knowledge/missing", {
+      method: "PUT",
+      body: JSON.stringify({ question: "Do you repair clocks?", answer: "Yes.", tags: [] }),
+      headers: adminHeaders(),
+    });
+
+    expect(response.status).toBe(404);
+    await expect(response.json()).resolves.toEqual({ error: { code: "NOT_FOUND", message: "FAQ not found" } });
+    expect(services.knowledgeService.listQaPairs().map((pair) => pair.id)).toEqual(["qa_demo_1"]);
   });
 
   it("paginates FAQ pairs", async () => {
@@ -85,7 +102,7 @@ describe("Knowledge API", () => {
     const body = await response.json();
 
     expect(response.status).toBe(200);
-    expect(body.qaPairs).toHaveLength(1);
+    expect(body.items).toHaveLength(1);
     expect(body.pagination).toEqual({ page: 1, limit: 1, total: 3 });
   });
 });
@@ -94,7 +111,7 @@ describe("Demo content", () => {
   it("fills a new database with the demo business info and FAQ", () => {
     const { db } = createTestApp();
 
-    expect(createBusinessInfoDao(db).get().business_name).toBe("Janua Spa");
+    expect(createBusinessInfoDao(db).get().businessName).toBe("Janua Spa");
     expect(
       createKnowledgeDao(db)
         .list()
@@ -105,19 +122,19 @@ describe("Demo content", () => {
   it("keeps customized business info when the app starts again", () => {
     const { db, services } = createTestApp();
     services.knowledgeService.setBusinessInfo({
-      business_name: "Custom Wellness",
+      businessName: "Custom Wellness",
       phone: "+1-555-0199",
       email: "hello@custom.example",
       address: "99 Custom Street",
-      store_hours: "Daily 9am-6pm",
+      storeHours: "Daily 9am-6pm",
       services: "Custom Wellness offers massage services.",
-      custom_fields: {},
+      customFields: {},
     });
-    services.knowledgeService.upsertQaPair({ id: "qa_demo_1", question: "Custom?", answer: "Yes.", tags: [] });
+    services.knowledgeService.updateQaPair("qa_demo_1", { question: "Custom?", answer: "Yes.", tags: [] });
 
     const { knowledgeService } = createTestApp({ db }).services;
 
-    expect(knowledgeService.getBusinessInfo().business_name).toBe("Custom Wellness");
+    expect(knowledgeService.getBusinessInfo().businessName).toBe("Custom Wellness");
     expect(knowledgeService.getBusinessInfo().phone).toBe("+1-555-0199");
     expect(knowledgeService.listQaPairs()).toEqual([expect.objectContaining({ id: "qa_demo_1", answer: "Yes." })]);
   });

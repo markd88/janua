@@ -1,16 +1,54 @@
 import { createHash } from "node:crypto";
-import { Hono, type Context } from "hono";
+import { createRoute, type OpenAPIHono } from "@hono/zod-openapi";
+import type { Context } from "hono";
 import { z } from "zod";
 import type { AppConfig } from "../common/config/config-types.js";
 import { ForbiddenError, UnauthorizedError } from "../common/error/app-error.js";
-import { readJsonBody } from "../common/http/json-body.js";
+import { ADMIN_SECURITY, errorResponses, jsonBody, jsonResponse } from "../common/http/api-contract.js";
+import { createApiRouter } from "../common/http/api-router.js";
 import type { AdminAuthService } from "./admin-auth-service.js";
 import { hashSessionToken } from "./password-util.js";
 
 const ADMIN_SESSION_COOKIE = "janua_admin_session";
 
-const adminLoginSchema = z.object({
-  password: z.string().min(1).max(1_000),
+const adminLoginRoute = createRoute({
+  method: "post",
+  path: "/api/admin/login",
+  operationId: "adminLogin",
+  tags: ["Admin auth"],
+  summary: "Sign in to the Admin",
+  description: `Sets the \`${ADMIN_SESSION_COOKIE}\` cookie.`,
+  request: { body: jsonBody(z.object({ password: z.string().min(1).max(1_000) }).meta({ id: "AdminLoginRequest" })) },
+  responses: {
+    200: jsonResponse(
+      "Signed in.",
+      z.object({ authenticated: z.literal(true), expiresAt: z.iso.datetime() }).meta({ id: "AdminLogin" }),
+    ),
+    ...errorResponses(400, 401, 403),
+  },
+});
+
+const adminLogoutRoute = createRoute({
+  method: "post",
+  path: "/api/admin/logout",
+  operationId: "adminLogout",
+  tags: ["Admin auth"],
+  summary: "Sign out of the Admin",
+  description: "Ends the session, if there is one, and clears its cookie.",
+  responses: { 200: jsonResponse("Signed out.", z.object({ success: z.literal(true) })), ...errorResponses(403) },
+});
+
+const getAdminSessionRoute = createRoute({
+  method: "get",
+  path: "/api/admin/session",
+  operationId: "getAdminSession",
+  tags: ["Admin auth"],
+  summary: "Check that the request is signed in",
+  security: ADMIN_SECURITY,
+  responses: {
+    200: jsonResponse("Signed in.", z.object({ authenticated: z.literal(true) })),
+    ...errorResponses(401, 403),
+  },
 });
 
 /**
@@ -23,26 +61,28 @@ export function createAdminAuthApi({
 }: {
   adminAuthService: AdminAuthService;
   config: AppConfig;
-}): Hono {
-  const api = new Hono();
+}): OpenAPIHono {
+  const api = createApiRouter();
+  registerSecuritySchemes(api);
 
-  api.post("/api/admin/login", async (c) => {
-    assertSameOrigin(c);
-    const { password } = adminLoginSchema.parse(await readJsonBody(c));
-    const { token, expiresAt } = adminAuthService.login(password);
-    c.header("Set-Cookie", buildSessionCookie(token, expiresAt, config.production));
-    return c.json({ authenticated: true, expiresAt });
+  api.use("/api/admin/*", async (c, next) => {
+    if (!isSameOriginRequest(c)) throw new ForbiddenError("Admin API requires a same-origin request");
+    await next();
   });
 
-  api.post("/api/admin/logout", (c) => {
-    assertSameOrigin(c);
+  api.openapi(adminLoginRoute, (c) => {
+    const { token, expiresAt } = adminAuthService.login(c.req.valid("json").password);
+    c.header("Set-Cookie", buildSessionCookie(token, expiresAt, config.production));
+    return c.json({ authenticated: true as const, expiresAt }, 200);
+  });
+
+  api.openapi(adminLogoutRoute, (c) => {
     adminAuthService.logout(readCookie(c, ADMIN_SESSION_COOKIE));
     c.header("Set-Cookie", clearSessionCookie(config.production));
-    return c.json({ success: true });
+    return c.json({ success: true as const }, 200);
   });
 
   api.use("/api/admin/*", async (c, next) => {
-    assertSameOrigin(c);
     const admin = adminAuthService.authenticate({
       sessionToken: readCookie(c, ADMIN_SESSION_COOKIE),
       apiKey: readApiKey(c),
@@ -51,7 +91,7 @@ export function createAdminAuthApi({
     await next();
   });
 
-  api.get("/api/admin/session", (c) => c.json({ authenticated: true }));
+  api.openapi(getAdminSessionRoute, (c) => c.json({ authenticated: true as const }, 200));
 
   return api;
 }
@@ -65,8 +105,25 @@ export function adminRateLimitKey(c: Context): string {
   return `admin:${createHash("sha256").update(apiKey).digest("hex").slice(0, 16)}`;
 }
 
-function assertSameOrigin(c: Context): void {
-  if (!isSameOriginRequest(c)) throw new ForbiddenError("Admin API requires a same-origin request");
+/** The names used by ADMIN_SECURITY. */
+function registerSecuritySchemes({ openAPIRegistry }: OpenAPIHono): void {
+  openAPIRegistry.registerComponent("securitySchemes", "adminSession", {
+    type: "apiKey",
+    in: "cookie",
+    name: ADMIN_SESSION_COOKIE,
+    description: "The session cookie set by adminLogin.",
+  });
+  openAPIRegistry.registerComponent("securitySchemes", "adminApiKey", {
+    type: "apiKey",
+    in: "header",
+    name: "X-API-Key",
+    description: "The Admin API key.",
+  });
+  openAPIRegistry.registerComponent("securitySchemes", "adminBearer", {
+    type: "http",
+    scheme: "bearer",
+    description: "The Admin API key as a bearer token.",
+  });
 }
 
 function isSameOriginRequest(c: Context): boolean {

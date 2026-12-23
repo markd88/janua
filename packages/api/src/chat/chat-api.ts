@@ -1,16 +1,42 @@
-import { Hono, type Context } from "hono";
+import { createRoute, type OpenAPIHono } from "@hono/zod-openapi";
+import type { Context } from "hono";
 import { streamSSE } from "hono/streaming";
-import { readJsonBody } from "../common/http/json-body.js";
+import { z } from "zod";
+import { errorResponses, jsonBody } from "../common/http/api-contract.js";
+import { createApiRouter } from "../common/http/api-router.js";
 import { clientKey, type RateLimitKeyResolver } from "../common/http/rate-limit.js";
 import type { ChatService } from "./chat-service.js";
-import { chatSchema } from "./chat-types.js";
+import { chatRequestSchema } from "./chat-types.js";
 
-export function createChatApi({ chatService }: { chatService: ChatService }): Hono {
-  const api = new Hono();
+const CHAT_DESCRIPTION = `Answers with server-sent events. The data of every event is a JSON object:
 
-  api.post("/api/chat", async (c) => {
-    const body = chatSchema.parse(await readJsonBody(c));
-    const events = await chatService.runTurn(body);
+- \`token\`: \`{ "content": string }\`. The next piece of the answer.
+- \`sources\`: \`{ "sources": KnowledgeSource[] }\`. The approved facts the answer was based on, once the answer is complete.
+- \`lead\`: \`{ "shouldCapture": true, "reason": "trigger_word" | "ai_judgement", "detail"?: string }\`. Sent only when the widget should show the lead form.
+- \`done\`: \`{ "ok": true, "deduplicated"?: true }\`. The last event of a successful turn. \`deduplicated\` marks the replay of an answer to a message repeated within 30 seconds.
+- \`error\`: \`{ "message": string }\`. The last event when the model fails after the stream has started.
+
+Failures before the stream starts are normal JSON error responses.`;
+
+const sendChatMessageRoute = createRoute({
+  method: "post",
+  path: "/api/chat",
+  operationId: "sendChatMessage",
+  tags: ["Chat"],
+  summary: "Send a visitor's message and stream the answer",
+  description: CHAT_DESCRIPTION,
+  request: { body: jsonBody(chatRequestSchema) },
+  responses: {
+    200: { description: "The stream of events.", content: { "text/event-stream": { schema: z.string() } } },
+    ...errorResponses(400, 401),
+  },
+});
+
+export function createChatApi({ chatService }: { chatService: ChatService }): OpenAPIHono {
+  const api = createApiRouter();
+
+  api.openapi(sendChatMessageRoute, async (c) => {
+    const events = await chatService.runTurn(c.req.valid("json"));
     return streamSSE(c, async (stream) => {
       for await (const { type, ...data } of events) {
         await stream.writeSSE({ event: type, data: JSON.stringify(data) });

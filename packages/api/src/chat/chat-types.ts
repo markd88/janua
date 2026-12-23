@@ -2,11 +2,13 @@ import { z } from "zod";
 import { visitorRequestSchema } from "../conversation/conversation-types.js";
 import type { KnowledgeSource } from "../knowledge/knowledge-types.js";
 
-export const chatSchema = visitorRequestSchema.extend({
-  message: z.string().trim().min(1).max(4_000),
-});
+export const chatRequestSchema = visitorRequestSchema
+  .extend({
+    message: z.string().trim().min(1).max(4_000),
+  })
+  .meta({ id: "ChatRequest" });
 
-export type ChatRequest = z.infer<typeof chatSchema>;
+export type ChatRequest = z.infer<typeof chatRequestSchema>;
 
 export interface LeadCaptureDecision {
   shouldCapture: boolean;

@@ -114,7 +114,7 @@ export function parseBusinessIntentResponse(content: string, businessInfo: Busin
 }
 
 export function fallbackRedirectMessage(businessInfo: BusinessInfo): string {
-  const businessName = businessInfo.business_name || "this business";
+  const businessName = businessInfo.businessName || "this business";
   const serviceHint = businessInfo.services.trim()
     ? ` I can help with services like ${businessInfo.services.trim()}, as well as booking, pricing, hours, location, and contact details.`
     : " I can help with services, booking, pricing, hours, location, and contact details.";
@@ -123,13 +123,13 @@ export function fallbackRedirectMessage(businessInfo: BusinessInfo): string {
 
 function formatBusinessProfile(businessInfo: BusinessInfo): string {
   const lines = [
-    ["business_name", businessInfo.business_name],
+    ["business_name", businessInfo.businessName],
     ["phone", businessInfo.phone],
     ["email", businessInfo.email],
     ["address", businessInfo.address],
-    ["store_hours", businessInfo.store_hours],
+    ["store_hours", businessInfo.storeHours],
     ["services", businessInfo.services],
-    ...Object.entries(businessInfo.custom_fields),
+    ...Object.entries(businessInfo.customFields),
   ].filter(([, value]) => value.trim().length > 0);
 
   return lines.length > 0

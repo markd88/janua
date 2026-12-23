@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 export interface LeadFormInput {
   name: string;
   email?: string;
@@ -11,18 +13,31 @@ export const LEAD_STATUSES = ["new", "contacted", "not_interested"] as const;
 
 export type LeadStatus = (typeof LEAD_STATUSES)[number];
 
-export type NotificationStatus = "not_configured" | "sent" | "failed";
+export const NOTIFICATION_STATUSES = ["not_configured", "sent", "failed"] as const;
 
-export interface LeadRecord extends Omit<LeadFormInput, "conversationId"> {
-  id: string;
-  /** Null once the conversation has expired and been deleted. */
-  conversationId: string | null;
-  source: "janua-widget";
-  status: LeadStatus;
-  notificationStatus: NotificationStatus;
-  lastNotifyError?: string;
-  createdAt: string;
-}
+export type NotificationStatus = (typeof NOTIFICATION_STATUSES)[number];
+
+export const leadSchema = z
+  .object({
+    id: z.string(),
+    conversationId: z
+      .string()
+      .nullable()
+      .meta({ description: "Null once the conversation has expired and been deleted." }),
+    name: z.string(),
+    email: z.string().optional(),
+    phone: z.string().optional(),
+    company: z.string().optional(),
+    message: z.string(),
+    source: z.literal("janua-widget"),
+    status: z.enum(LEAD_STATUSES),
+    notificationStatus: z.enum(NOTIFICATION_STATUSES).meta({ description: "Delivery to the lead webhook." }),
+    lastNotifyError: z.string().optional(),
+    createdAt: z.iso.datetime(),
+  })
+  .meta({ id: "Lead" });
+
+export type LeadRecord = z.infer<typeof leadSchema>;
 
 export interface LeadCaptureResult {
   id: string;
@@ -42,14 +57,25 @@ export interface LeadCapturedEvent {
 
 export type LeadFormFieldKey = "name" | "email" | "phone" | "company";
 
-export interface LeadFormFieldConfig {
-  enabled: boolean;
-  required: boolean;
-  label: string;
-  placeholder: string;
-}
+const leadFormFieldConfigSchema = z
+  .object({
+    enabled: z.boolean(),
+    required: z.boolean(),
+    label: z.string(),
+    placeholder: z.string(),
+  })
+  .meta({ id: "LeadFormFieldConfig" });
 
-export type LeadFormConfig = Record<LeadFormFieldKey, LeadFormFieldConfig>;
+export type LeadFormFieldConfig = z.infer<typeof leadFormFieldConfigSchema>;
+
+export const leadFormConfigSchema = z.object({
+  name: leadFormFieldConfigSchema,
+  email: leadFormFieldConfigSchema,
+  phone: leadFormFieldConfigSchema,
+  company: leadFormFieldConfigSchema,
+} satisfies Record<LeadFormFieldKey, typeof leadFormFieldConfigSchema>);
+
+export type LeadFormConfig = z.infer<typeof leadFormConfigSchema>;
 
 export const LEAD_FORM_FIELD_KEYS: LeadFormFieldKey[] = ["name", "phone", "email", "company"];
 

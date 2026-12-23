@@ -72,7 +72,7 @@ export function createSiteService({
         greeting: settingsDao.get("widget.greeting") ?? "Hi! How can I help today?",
         avatarUrl: settingsDao.get("widget.avatar_url") ?? "",
         darkMode: (settingsDao.get("widget.dark_mode") as PublicWidgetConfig["darkMode"]) ?? "auto",
-        siteName: widgetSiteName(knowledgeService.getBusinessInfo().business_name),
+        siteName: widgetSiteName(knowledgeService.getBusinessInfo().businessName),
         leadForm: DEFAULT_LEAD_FORM_CONFIG,
       };
     },
@@ -101,5 +101,5 @@ export function createSiteService({
 /** The widget title: the business name, or a neutral one while the demo business is in place. */
 function widgetSiteName(businessName: string): string {
   const name = businessName.trim();
-  return !name || name === DEMO_BUSINESS_INFO.business_name ? "Chat with us" : name;
+  return !name || name === DEMO_BUSINESS_INFO.businessName ? "Chat with us" : name;
 }

@@ -22,7 +22,7 @@ describe("Lead API", () => {
       headers: { "Content-Type": "application/json" },
     });
 
-    expect(response.status).toBe(200);
+    expect(response.status).toBe(201);
     await expect(response.json()).resolves.toMatchObject({ success: true, notificationStatus: "not_configured" });
   });
 
@@ -45,9 +45,9 @@ describe("Lead API", () => {
     });
     const body = await transcript.json();
 
-    expect(response.status).toBe(200);
+    expect(response.status).toBe(201);
     expect(transcript.status).toBe(200);
-    expect(body.messages).toEqual(
+    expect(body.items).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ role: "user", content: "I just submitted the form." }),
         expect.objectContaining({ role: "assistant", content: "We received your form and will contact you soon." }),
@@ -103,7 +103,7 @@ describe("Lead API", () => {
     const body = await response.json();
 
     expect(response.status).toBe(200);
-    expect(body.leads).toHaveLength(1);
+    expect(body.items).toHaveLength(1);
     expect(body.pagination).toEqual({ page: 2, limit: 2, total: 3 });
   });
 
@@ -130,7 +130,7 @@ describe("Lead API", () => {
     });
     const body = await response.json();
 
-    expect(response.status).toBe(200);
+    expect(response.status).toBe(201);
     expect(body.notificationStatus).toBe("sent");
     expect(delivered).toHaveLength(1);
     expect(delivered[0]).toMatchObject({
@@ -161,7 +161,7 @@ describe("Lead API", () => {
       headers: { "Content-Type": "application/json" },
     });
 
-    expect(response.status).toBe(200);
+    expect(response.status).toBe(201);
     expect(delivered[0]?.url).toBe("https://hooks.example/startup-configured");
   });
 
@@ -189,9 +189,9 @@ describe("Lead API", () => {
     const leadsResponse = await app.request("/api/admin/leads", { headers: adminHeaders() });
     const leadsBody = await leadsResponse.json();
 
-    expect(response.status).toBe(200);
+    expect(response.status).toBe(201);
     expect(body.notificationStatus).toBe("failed");
-    expect(leadsBody.leads[0]).toMatchObject({
+    expect(leadsBody.items[0]).toMatchObject({
       notificationStatus: "failed",
       lastNotifyError: "Webhook returned 500",
     });
@@ -230,7 +230,7 @@ describe("Lead API", () => {
       headers: { "Content-Type": "application/json" },
     });
 
-    expect(optionalContact.status).toBe(200);
+    expect(optionalContact.status).toBe(201);
   });
 
   it("a second submission for the same conversation updates the lead", async () => {
@@ -268,7 +268,7 @@ describe("Lead API", () => {
     await submitLead(app, { conversationId: "conv_private", name: "Ada", message: "Call me" });
 
     const response = await app.request("/api/admin/leads", { headers: adminHeaders() });
-    const [stored] = (await response.json()).leads;
+    const [stored] = (await response.json()).items;
     for (const lead of [stored, notify.mock.calls[0][1]]) {
       expect(lead).toMatchObject({ conversationId: "conv_private", name: "Ada" });
       expect(lead).not.toHaveProperty("siteToken");
@@ -352,7 +352,7 @@ async function submitLead(app: Hono, form: Record<string, string>): Promise<{ le
     body: JSON.stringify({ visitorId: "visitor_1", siteToken: "dev-site-token", ...form }),
     headers: { "Content-Type": "application/json" },
   });
-  expect(response.status).toBe(200);
+  expect(response.status).toBe(201);
   return response.json();
 }
 

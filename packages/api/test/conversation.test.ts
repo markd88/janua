@@ -66,7 +66,13 @@ describe("Conversation API", () => {
     const body = await response.json();
 
     expect(response.status).toBe(200);
-    expect(body.messages.map((message: { role: string }) => message.role)).toEqual(["user", "assistant"]);
+    expect(body.items.map((message: { role: string }) => message.role)).toEqual(["user", "assistant"]);
+    expect(body.pagination).toEqual({ page: 1, limit: 20, total: 2 });
+
+    const secondPage = await app.request("/api/admin/conversations/conv_transcript/messages?page=2&limit=1", {
+      headers: adminHeaders(),
+    });
+    expect((await secondPage.json()).items).toMatchObject([{ role: "assistant" }]);
   });
 });
 
