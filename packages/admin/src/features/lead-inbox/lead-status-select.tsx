@@ -15,7 +15,7 @@ export function LeadStatusSelect({ lead }: { lead: Lead }) {
 
   return (
     <Select value={status} onValueChange={(value) => mutate(value as Lead["status"])}>
-      <SelectTrigger aria-label={`Status of ${lead.name}`} className="min-w-38">
+      <SelectTrigger aria-label={`Status of ${lead.name}`} className="min-w-36">
         <SelectValue>{statusLabels[status]}</SelectValue>
       </SelectTrigger>
       <SelectContent>

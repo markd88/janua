@@ -43,11 +43,12 @@ export function LeadTable({
 
   return (
     <section className="min-w-0 overflow-hidden rounded-2xl border border-border bg-card">
-      <div className="flex min-h-16 items-center justify-between gap-4 px-3">
+      <div className="flex min-h-16 items-center justify-between gap-4 px-2.5">
         <h2 className="text-xl font-semibold">Lead Center</h2>
         <span className="text-sm text-muted-foreground">{pagination.total} total leads</span>
       </div>
-      <Table aria-label="lead center table" className="min-w-200 [&_td]:px-3 [&_th]:px-3">
+      {/* The columns have a minimum width that fits usual words, so that only longer ones are split to keep the table narrow. */}
+      <Table aria-label="lead center table" className="[&_td]:px-2.5 [&_th]:px-2.5">
         <TableHeader>
           <TableRow>
             {sortableColumns.map(({ id, label }) => (
@@ -64,12 +65,16 @@ export function LeadTable({
         <TableBody>
           {sortedLeads.map((lead) => (
             <TableRow key={lead.id}>
-              <TableRowHead className="wrap-break-word">
+              <TableRowHead className="min-w-38 wrap-anywhere">
                 {lead.name}
                 {lead.company ? <div className="text-muted-foreground">{lead.company}</div> : null}
               </TableRowHead>
-              <TableCell>{lead.phone ? <ContactText text={lead.phone} /> : "-"}</TableCell>
-              <TableCell>{lead.email ? <ContactText text={lead.email} /> : "-"}</TableCell>
+              <TableCell className="min-w-27 whitespace-nowrap">
+                {lead.phone ? <ContactText text={lead.phone} /> : "-"}
+              </TableCell>
+              <TableCell className="min-w-54 wrap-anywhere">
+                {lead.email ? <ContactText text={lead.email} /> : "-"}
+              </TableCell>
               {/* Narrow, with the time below the date, which leaves the room to the email address. */}
               <TableCell className="w-28">{formatDate(lead.createdAt)}</TableCell>
               <TableCell>
