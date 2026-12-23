@@ -1,5 +1,5 @@
 import { MutationCache, notifyManager, QueryCache, QueryClient } from "@tanstack/react-query";
-import { isAuthInvalid, toApiError, type ApiError } from "./api-error.js";
+import { isAuthInvalid, toShownError, type ApiError } from "./api-error.js";
 import { isSignedOut, sessionQueryKey, type Session } from "./session.js";
 
 type RequestMeta = {
@@ -65,7 +65,9 @@ export function createQueryClient({
   }
 
   function handleError(cause: unknown, request: object, meta: RequestMeta = {}): void {
-    const error = toApiError(cause);
+    const error = toShownError(cause);
+    // Not a failed request but a mistake in the Admin: the message on the page does not say which.
+    if (error !== cause) console.error(cause);
     const isExpired = isAuthInvalid(error) && !meta.isSignIn;
     // Late answers to requests of a page that is gone must not replace the message on the sign-in page.
     if (!meta.isSignIn && isSignedOut(queryClient)) return;

@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { listConversationMessages, type ConversationMessage } from "../../lib/api.js";
-import { unreadableResponseError } from "../../lib/api-error.js";
+import { toShownError, unreadableResponseError } from "../../lib/api-error.js";
 import { isPage } from "../../lib/use-paged-query.js";
 
 const PAGE_SIZE = 100;
@@ -26,9 +26,11 @@ export function useConversationMessages(conversationId: string) {
   const [lastError, setLastError] = useState(query.error);
   if (query.error && query.error !== lastError) setLastError(query.error);
 
+  const error = query.isPending ? lastError : query.error;
+
   return {
     messages: query.data,
-    error: query.isPending ? lastError : query.error,
+    error: error && toShownError(error),
     updatedAt: query.dataUpdatedAt,
   };
 }

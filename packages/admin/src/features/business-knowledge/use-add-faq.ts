@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { createQaPair } from "../../lib/api.js";
+import { toShownError } from "../../lib/api-error.js";
 import { useToast } from "../../lib/toast.js";
 import type { FaqValues } from "./faq-schema.js";
 import { faqsQueryKey } from "./use-faqs.js";
@@ -31,5 +32,5 @@ export function useAddFaq({ showFirstPage, onAdded }: { showFirstPage: () => Pro
     if (error) reset();
   }
 
-  return { addFaq, isPending, error, clearError };
+  return { addFaq, isPending, error: error && toShownError(error), clearError };
 }

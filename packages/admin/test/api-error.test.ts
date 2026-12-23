@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ApiError, toApiError } from "../src/lib/api-error.js";
+import { ApiError, toApiError, toShownError } from "../src/lib/api-error.js";
 
 const summary = ({ status, code, message }: ApiError) => ({ status, code, message });
 
@@ -52,5 +52,26 @@ describe("toApiError", () => {
     const error = new ApiError(400, "REQUEST_INVALID", "phone: Too big");
 
     expect(toApiError(error, 500)).toBe(error);
+  });
+});
+
+describe("toShownError", () => {
+  it("returns an ApiError unchanged", () => {
+    const error = new ApiError(400, "REQUEST_INVALID", "phone: Too big");
+
+    expect(toShownError(error)).toBe(error);
+  });
+
+  it("does not blame the connection for any other error, and keeps it as the cause", () => {
+    const mistake = new TypeError("Failed to read a property");
+
+    const error = toShownError(mistake);
+
+    expect(summary(error)).toEqual({
+      status: 0,
+      code: undefined,
+      message: "Something went wrong in the Admin. Reload the page and try again.",
+    });
+    expect(error.cause).toBe(mistake);
   });
 });

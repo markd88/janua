@@ -67,7 +67,7 @@ A conversation has pages too, but is shown as a whole. `use-conversation-message
 - **A success that the page does not make obvious gets a toast**: call `showToast` from `useToast()` in the mutation's `onSuccess`.
 - **Features do not handle the 401 of an expired session.** On a 401 `AUTH_INVALID`, the query client brings up the sign-in page and removes the loaded data. Only `features/admin-login/` treats a 401 differently: there it means that nobody is signed in yet, or that the password is wrong. Code that sends a request later, without a click, can ask `isSignedOut` from `lib/session.ts` first: `use-save-business-info.ts` does so to skip a save that would be refused.
 
-`toApiError` in `lib/api-error.ts` is what makes an `ApiError` of anything a request can fail with. The client and the query client already call it, so an `error` from a hook has a `message` that can be shown as it is.
+The client makes an `ApiError` of everything a request can fail with, and its `message` can be shown as it is. Any other error in a query or mutation is a mistake in the Admin's own code. The query client logs it to the browser's console, and the error bar says that something went wrong in the Admin, not that the server cannot be reached. A hook that returns its `error` for a component to show passes it through `toShownError` from `lib/api-error.ts` first, as `use-add-faq.ts` does, so that the component says the same.
 
 ## Forms
 

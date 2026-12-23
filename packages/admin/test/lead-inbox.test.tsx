@@ -636,6 +636,25 @@ describe("a lead's conversation", () => {
     expect(dialog.queryByText("No conversation messages yet.")).not.toBeInTheDocument();
   });
 
+  it("does not show a mistake in the Admin's own code as a connection problem", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    createFakeServer({ leads: [lead], messages: { conversation_9: [makeMessage()] } });
+    const { user } = renderAdmin();
+    const showConversation = await screen.findByRole("button", { name: "Show conversation" });
+    // Stands in for a mistake: the check of the answer uses it.
+    const mistake = new TypeError("Cannot read properties of undefined");
+    vi.spyOn(Number, "isInteger").mockImplementation(() => {
+      throw mistake;
+    });
+
+    await user.click(showConversation);
+
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(await dialog.findByText("Something went wrong in the Admin. Reload the page and try again.")).toBeVisible();
+    expect(screen.queryByText(/Could not reach the server/)).not.toBeInTheDocument();
+    expect(log).toHaveBeenCalledWith(mistake);
+  });
+
   it("says so when the conversation has no messages", async () => {
     createFakeServer({ leads: [lead] });
     const { user } = renderAdmin();

@@ -1,5 +1,5 @@
 import { onlineManager, type QueryClient } from "@tanstack/react-query";
-import { describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { ApiError } from "../src/lib/api-error.js";
 import { createQueryClient } from "../src/lib/query-client.js";
 import { sessionQueryKey } from "../src/lib/session.js";
@@ -202,4 +202,47 @@ it("fails a request at once when the browser is offline, instead of waiting for 
   await startQuery(queryClient, "leads")(new ApiError(0, undefined, "No connection"));
 
   expect(shown()).toBe("No connection");
+});
+
+describe("a mistake in the Admin's own code", () => {
+  const OWN_MISTAKE = "Something went wrong in the Admin. Reload the page and try again.";
+  const mistake = new TypeError("Cannot read properties of undefined");
+  const fail = () => Promise.reject(mistake);
+
+  it("does not read as a connection problem when a query makes it, and is logged", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { queryClient, shown } = setUp();
+
+    await queryClient.fetchQuery({ queryKey: ["leads"], queryFn: fail }).catch(() => undefined);
+    await flush();
+
+    expect(shown()).toBe(OWN_MISTAKE);
+    expect(log).toHaveBeenCalledExactlyOnceWith(mistake);
+  });
+
+  it("does not read as a connection problem when a mutation makes it, and is logged", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { queryClient, shown } = setUp();
+
+    const mutation = queryClient.getMutationCache().build(queryClient, { mutationFn: fail });
+    await mutation.execute(undefined).catch(() => undefined);
+    await flush();
+
+    expect(shown()).toBe(OWN_MISTAKE);
+    expect(log).toHaveBeenCalledExactlyOnceWith(mistake);
+  });
+
+  it("is logged also when the component shows it, and not when a request failed", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { queryClient, shown } = setUp();
+
+    await mutate(queryClient, serverError());
+    expect(log).not.toHaveBeenCalled();
+    const meta = { showsOwnError: true };
+    await queryClient.fetchQuery({ queryKey: ["messages"], queryFn: fail, meta }).catch(() => undefined);
+    await flush();
+
+    expect(shown()).toBe("Internal server error");
+    expect(log).toHaveBeenCalledExactlyOnceWith(mistake);
+  });
 });
