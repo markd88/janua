@@ -9,8 +9,9 @@ import { InMemoryStore } from "../src/db/store.js";
 import { SqliteStore } from "../src/db/sqlite-store.js";
 import { DEFAULT_ADMIN_KEY } from "../src/common/config/config-types.js";
 import { ensureAdminAccount } from "../src/admin-auth.js";
-import { runFirstRunSetup } from "../src/first-run.js";
-import { adminHeaders, createTestApp } from "./test-app.js";
+import { runFirstRunSetup } from "../src/site/first-run-service.js";
+import { createSiteService } from "../src/site/site-service.js";
+import { adminHeaders, createTestApp, testConfig } from "./test-app.js";
 
 describe("Janua API", () => {
   it("returns widget config for a valid site token", async () => {
@@ -1015,11 +1016,13 @@ describe("Janua API", () => {
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => undefined);
 
     try {
-      const result = await runFirstRunSetup(store, {
-        publicBaseUrl: "https://janua.example",
-        llmProvider: "fake",
-        production: true,
-      });
+      const result = await runFirstRunSetup(
+        createSiteService({ store, config: testConfig({ NODE_ENV: "production" }) }),
+        {
+          publicBaseUrl: "https://janua.example",
+          llmProvider: "fake",
+        },
+      );
 
       expect(result.siteToken).toBe("dev-site-token");
       expect(store.getSetting("site_token")).toBe(result.siteToken);
@@ -1042,11 +1045,13 @@ describe("Janua API", () => {
     const logSpy = vi.spyOn(console, "log").mockImplementation(() => undefined);
 
     try {
-      const result = await runFirstRunSetup(store, {
-        publicBaseUrl: "https://janua.example",
-        llmProvider: "fake",
-        production: true,
-      });
+      const result = await runFirstRunSetup(
+        createSiteService({ store, config: testConfig({ NODE_ENV: "production" }) }),
+        {
+          publicBaseUrl: "https://janua.example",
+          llmProvider: "fake",
+        },
+      );
 
       expect(result.siteToken).not.toBe("dev-site-token");
       expect(store.getSetting("site_token")).toBe(result.siteToken);
@@ -1062,11 +1067,13 @@ describe("Janua API", () => {
     const logSpy = vi.spyOn(console, "log").mockImplementation(() => undefined);
 
     try {
-      const result = await runFirstRunSetup(store, {
-        publicBaseUrl: "https://janua.example",
-        llmProvider: "fake",
-        production: true,
-      });
+      const result = await runFirstRunSetup(
+        createSiteService({ store, config: testConfig({ NODE_ENV: "production" }) }),
+        {
+          publicBaseUrl: "https://janua.example",
+          llmProvider: "fake",
+        },
+      );
 
       expect(result.siteToken).not.toBe("dev-site-token");
       expect(store.getSetting("site_token")).toBe(result.siteToken);

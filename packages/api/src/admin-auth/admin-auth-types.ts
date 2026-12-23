@@ -13,3 +13,8 @@ export interface AdminSession {
   expiresAt: string;
   lastSeenAt: string;
 }
+
+export interface AdminAccountSetupResult {
+  username: string;
+  source: "existing" | "password" | "password-hash" | "default";
+}

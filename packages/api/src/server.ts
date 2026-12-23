@@ -11,7 +11,8 @@ import type { LlmClient } from "./clients/llm/llm-types.js";
 import { ensureAdminAccount } from "./admin-auth.js";
 import { createApp } from "./app.js";
 import { ConfigError, loadConfig, type AppConfig } from "./common/config/config.js";
-import { runFirstRunSetup } from "./first-run.js";
+import { runFirstRunSetup } from "./site/first-run-service.js";
+import { createSiteService } from "./site/site-service.js";
 
 const config = loadConfigOrExit();
 const store = await SqliteStore.create({
@@ -24,13 +25,12 @@ const ollamaRuntime = createOllamaRuntime(config.llm);
 const hardwareRecommendation = detectHardwareRecommendation();
 const adminAccount = ensureAdminAccount(store, config.admin);
 
-await runFirstRunSetup(store, {
+await runFirstRunSetup(createSiteService({ store, config }), {
   publicBaseUrl: config.publicBaseUrl || `http://localhost:${config.port}`,
   llmProvider: config.llm.provider,
   ollamaBaseUrl: config.llm.ollamaBaseUrl,
   ollamaModel: config.llm.ollamaModel,
   adminAccount,
-  production: config.production,
 });
 startConversationCleanup(store, config.conversationCleanup);
 

@@ -1,4 +1,4 @@
-import type { AdminSession } from "./admin-auth/admin-auth-types.js";
+import type { AdminAccountSetupResult, AdminSession } from "./admin-auth/admin-auth-types.js";
 import type { JanuaStore } from "./db/store.js";
 import { createHash, randomBytes, randomUUID, scryptSync, timingSafeEqual } from "node:crypto";
 import { DEFAULT_ADMIN_KEY } from "./common/config/config-types.js";
@@ -12,11 +12,6 @@ const SCRYPT_KEY_LENGTH = 64;
 export interface EnsureAdminAccountOptions {
   password?: string;
   passwordHash?: string;
-}
-
-export interface AdminAccountSetupResult {
-  username: string;
-  source: "existing" | "password" | "password-hash" | "default";
 }
 
 export function ensureAdminAccount(store: JanuaStore, options: EnsureAdminAccountOptions): AdminAccountSetupResult {

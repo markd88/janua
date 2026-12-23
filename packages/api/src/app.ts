@@ -9,8 +9,6 @@ import type { BusinessInfo, KnowledgeSource } from "./knowledge/knowledge-types.
 import type { ConversationMessage } from "./conversation/conversation-types.js";
 import type { LlmClient } from "./clients/llm/llm-types.js";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import { Hono, type Context } from "hono";
 import { cors } from "hono/cors";
 import { streamSSE } from "hono/streaming";
@@ -30,6 +28,8 @@ import { readJsonBody } from "./common/http/json-body.js";
 import { createRateLimitMiddleware } from "./common/http/rate-limit.js";
 import { createRequestLoggingMiddleware } from "./common/http/request-logging.js";
 import { createSecurityHeadersMiddleware } from "./common/http/security-headers.js";
+import { createSiteApi } from "./site/site-api.js";
+import { createSiteService } from "./site/site-service.js";
 import {
   adminLoginSchema,
   businessInfoSchema,
@@ -65,6 +65,7 @@ export function createApp(deps: AppDependencies) {
   });
   ensureAdminAccount(store, config.admin);
   registerErrorHandler(app);
+  const siteService = createSiteService({ store, config });
 
   if (deps.requestLogging) {
     app.use("*", createRequestLoggingMiddleware());
@@ -90,32 +91,6 @@ export function createApp(deps: AppDependencies) {
     createRateLimitMiddleware(chatRateLimit, createChatRateLimitKeyResolver(chatRateLimit.trustProxy)),
   );
   app.use("/api/lead", createRateLimitMiddleware(rateLimit));
-
-  app.get("/health", (c) => c.json({ ok: true }));
-
-  app.get("/admin", (c) => c.html(readAsset("admin", "index.html", config.staticDirs.admin)));
-  app.get("/demo", (c) => c.html(demoHtml(store.getSetting("site_token") ?? "dev-site-token")));
-  app.get("/admin/admin.js", (c) => {
-    c.header("Content-Type", "application/javascript; charset=utf-8");
-    return c.body(readAsset("admin", "admin.js", config.staticDirs.admin));
-  });
-  app.get("/admin/*", (c) => c.html(readAsset("admin", "index.html", config.staticDirs.admin)));
-  app.get("/widget.js", (c) => {
-    c.header("Content-Type", "application/javascript; charset=utf-8");
-    return c.body(readAsset("widget", "widget.js", config.staticDirs.widget));
-  });
-  app.get("/api/widget.js", (c) => {
-    c.header("Content-Type", "application/javascript; charset=utf-8");
-    return c.body(readAsset("widget", "widget.js", config.staticDirs.widget));
-  });
-
-  app.get("/api/widget-config", (c) => {
-    store.assertSiteToken(c.req.query("siteToken"));
-    return c.json({
-      ...store.getPublicWidgetConfig(),
-      leadForm: DEFAULT_LEAD_FORM_CONFIG,
-    });
-  });
 
   app.post("/api/conversation/restore", async (c) => {
     const body = restoreConversationSchema.parse(await readJsonBody(c));
@@ -529,10 +504,6 @@ export function createApp(deps: AppDependencies) {
     return c.json({ businessInfo: store.getBusinessInfo() });
   });
 
-  app.get("/api/admin/settings", (c) => c.json({ settings: buildAdminSettings(store, config, c.req.url) }));
-
-  app.get("/api/admin/site", (c) => c.json({ site: buildSiteSettings(store, config, c.req.url) }));
-
   app.get("/api/admin/knowledge", (c) => {
     const pagination = parsePagination(c);
     const page = paginate(store.listQAPairs(), pagination);
@@ -564,6 +535,8 @@ export function createApp(deps: AppDependencies) {
     if (!store.deleteQAPair(c.req.param("id"))) throw new NotFoundError("FAQ not found");
     return c.json({ deleted: true });
   });
+
+  app.route("/", createSiteApi({ siteService, config }));
 
   return app;
 }
@@ -767,38 +740,6 @@ function adminRateLimitKey(c: Context): string {
   return `admin:${createHash("sha256").update(token).digest("hex").slice(0, 16)}`;
 }
 
-function buildAdminSettings(store: JanuaStore, config: AppConfig, requestUrl: string) {
-  return {
-    businessInfo: store.getBusinessInfo(),
-    site: buildSiteSettings(store, config, requestUrl),
-    runtime: {
-      nodeEnv: config.production ? "production" : "development",
-      publicBaseUrl: config.publicBaseUrl,
-      databaseConfigured: Boolean(config.databasePath),
-      rateLimitEnabled: config.rateLimit.enabled,
-      trustProxy: config.rateLimit.trustProxy,
-      securityHeadersEnabled: config.securityHeadersEnabled,
-      conversationCleanupEnabled: config.conversationCleanup.enabled,
-    },
-    secrets: {},
-  };
-}
-
-function buildSiteSettings(store: JanuaStore, config: AppConfig, requestUrl: string) {
-  const baseUrl = config.publicBaseUrl || new URL(requestUrl).origin;
-  const widgetScriptUrl = `${baseUrl}/api/widget.js`;
-  const siteToken = store.getSetting("site_token") ?? "";
-  return {
-    baseUrl,
-    widgetScriptUrl,
-    embedCode: `<script
-  src="${widgetScriptUrl}"
-  data-token="${siteToken}"
-  defer
-></script>`,
-  };
-}
-
 function createChatRateLimitKeyResolver(trustProxy: boolean) {
   return async (c: Context): Promise<string> => {
     const client = requestClientKey(c, trustProxy);
@@ -913,54 +854,4 @@ function appendLeadSubmissionMessages(store: JanuaStore, input: { conversationId
       createdAt: new Date().toISOString(),
     },
   });
-}
-
-function readAsset(packageName: "admin" | "widget", fileName: string, overrideDir?: string): string {
-  const candidates = [
-    overrideDir ? join(overrideDir, fileName) : "",
-    join(process.cwd(), `../${packageName}/dist`, fileName),
-    join(process.cwd(), `packages/${packageName}/dist`, fileName),
-  ].filter(Boolean);
-
-  const asset = candidates.find((candidate) => existsSync(candidate));
-  if (!asset) {
-    throw new Error(`Missing ${packageName} asset ${fileName}. Run pnpm build first.`);
-  }
-  return readFileSync(asset, "utf8");
-}
-
-function demoHtml(siteToken: string): string {
-  const escapedSiteToken = escapeHtmlAttribute(siteToken);
-  return `<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Welcome to Janua Spa</title>
-    <style>
-      body { margin: 0; min-height: 100vh; font-family: Inter, ui-sans-serif, system-ui, sans-serif; background: linear-gradient(135deg, #eef2ff, #f8fafc); color: #111827; }
-      main { max-width: 900px; margin: 0 auto; padding: 80px 24px; }
-      section { padding: 48px; border-radius: 32px; background: rgba(255,255,255,.82); border: 1px solid rgba(15,23,42,.08); box-shadow: 0 24px 80px rgba(15,23,42,.12); }
-      ol { display: grid; gap: 16px; padding-left: 24px; font-size: 18px; line-height: 1.6; }
-      a { color: #4f46e5; font-weight: 800; }
-    </style>
-  </head>
-  <body>
-    <main>
-      <section>
-        <h1>Welcome to Janua Spa</h1>
-        <ol>
-          <li><a href="/admin/knowledge">Open Business Knowledge</a> in Admin and fill in your business info so the AI knows what business it is answering for.</li>
-          <li>Come back to this demo page and use the AI chat in the bottom-right corner.</li>
-          <li>Try asking <strong>What spa services do you offer?</strong> or <strong>I want to book a massage</strong>, then go back to Admin to check the captured lead.</li>
-        </ol>
-      </section>
-    </main>
-    <script src="/widget.js" data-token="${escapedSiteToken}" data-base-url=""></script>
-  </body>
-</html>`;
-}
-
-function escapeHtmlAttribute(value: string): string {
-  return value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }

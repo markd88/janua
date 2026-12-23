@@ -1,6 +1,5 @@
-import { randomUUID } from "node:crypto";
-import type { JanuaStore } from "./db/store.js";
-import type { AdminAccountSetupResult } from "./admin-auth.js";
+import type { AdminAccountSetupResult } from "../admin-auth/admin-auth-types.js";
+import type { SiteService } from "./site-service.js";
 
 export interface FirstRunOptions {
   publicBaseUrl: string;
@@ -8,7 +7,6 @@ export interface FirstRunOptions {
   ollamaBaseUrl?: string;
   ollamaModel?: string;
   adminAccount?: AdminAccountSetupResult;
-  production: boolean;
 }
 
 export interface FirstRunResult {
@@ -16,8 +14,8 @@ export interface FirstRunResult {
   ollamaReachable?: boolean;
 }
 
-export async function runFirstRunSetup(store: JanuaStore, options: FirstRunOptions): Promise<FirstRunResult> {
-  const siteToken = ensureSiteToken(store, options.production);
+export async function runFirstRunSetup(siteService: SiteService, options: FirstRunOptions): Promise<FirstRunResult> {
+  const siteToken = siteService.ensureSiteToken();
   const ollamaReachable =
     options.llmProvider === "ollama" ? await checkOllama(options.ollamaBaseUrl ?? "http://localhost:11434") : undefined;
 
@@ -28,22 +26,6 @@ export async function runFirstRunSetup(store: JanuaStore, options: FirstRunOptio
   });
 
   return { siteToken, ollamaReachable };
-}
-
-function ensureSiteToken(store: JanuaStore, production: boolean): string {
-  const current = store.getSetting("site_token");
-  if (current) {
-    if (production && current === "dev-site-token") {
-      console.warn(
-        "Janua warning: production is using the default dev-site-token. Rotate it from Admin Site Install after updating embedded widgets.",
-      );
-    }
-    return current;
-  }
-
-  const next = production ? randomUUID() : (current ?? "dev-site-token");
-  store.setSetting("site_token", next);
-  return next;
 }
 
 async function checkOllama(baseUrl: string): Promise<boolean> {
