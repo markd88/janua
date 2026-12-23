@@ -184,6 +184,25 @@ describe("loadConfig", () => {
     },
   );
 
+  test("a webhook URL with credentials fails without echoing them", () => {
+    for (const url of ["https://bob:hunter2@hooks.example/lead", "https://hunter2@hooks.example/lead"]) {
+      const path = writeAgentConfig({ leadCapture: { webhookUrl: url } });
+      const issues = issuesOf({ JANUA_LEAD_WEBHOOK_URL: url, JANUA_AGENT_CONFIG_PATH: path });
+
+      expect(issues).toEqual([
+        "JANUA_LEAD_WEBHOOK_URL: Lead webhook URL must not contain a username or password",
+        `${path}: leadCapture.webhookUrl: Lead webhook URL must not contain a username or password`,
+      ]);
+    }
+  });
+
+  test.each(["http://n8n:5678/webhook/lead", "http://host.docker.internal:5678/webhook/lead"])(
+    "accepts the webhook URL %s of a service near the container",
+    (url) => {
+      expect(loadConfig({ JANUA_LEAD_WEBHOOK_URL: url }, { cwd: dir }).leadCapture.webhookUrl).toBe(url);
+    },
+  );
+
   test.each([
     [{ leadcapture: {} }, "leadcapture"],
     [{ admin: { pasword: "x" } }, "pasword"],

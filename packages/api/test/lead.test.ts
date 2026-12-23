@@ -1,5 +1,6 @@
 import type { Hono } from "hono";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { WebhookResponseError } from "../src/clients/webhook/webhook-client.js";
 import { createConversationDao } from "../src/conversation/conversation-dao.js";
 import { openDatabase, type Database } from "../src/db/database.js";
 import { createLeadDao } from "../src/lead/lead-dao.js";
@@ -174,7 +175,7 @@ describe("Lead API", () => {
     const { app } = createTestApp({
       env: { JANUA_LEAD_WEBHOOK_URL: "https://hooks.example/leads" },
       notify: async () => {
-        throw new Error("Webhook returned 500");
+        throw new WebhookResponseError(500);
       },
     });
 
@@ -198,7 +199,7 @@ describe("Lead API", () => {
     expect(body.notificationStatus).toBe("failed");
     expect(leadsBody.items[0]).toMatchObject({
       notificationStatus: "failed",
-      lastNotifyError: "Webhook returned 500",
+      lastNotifyError: "Webhook delivery failed: HTTP 500",
     });
     expect(errorLog).toHaveBeenCalledTimes(1);
     expect(JSON.parse(errorLog.mock.calls[0][0])).toEqual({
@@ -206,8 +207,32 @@ describe("Lead API", () => {
       level: "error",
       event: "lead.webhook_failed",
       leadId: body.leadId,
-      error: "Webhook returned 500",
-      errorType: "Error",
+      error: "Webhook delivery failed: HTTP 500",
+      errorType: "WebhookResponseError",
+      status: 500,
+    });
+  });
+
+  it("keeps the webhook URL out of the log and the stored lead, whatever the delivery error says", async () => {
+    const errorLog = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const url = "https://bob:hunter2@hooks.example/secret-path";
+    const { app, db } = createTestApp({
+      env: { JANUA_LEAD_WEBHOOK_URL: "https://hooks.example/secret-path" },
+      notify: async () => {
+        const cause = Object.assign(new Error(`connect failed for ${url}`), { code: `failed ${url}` });
+        throw new TypeError(`Request cannot be constructed from ${url}`, { cause });
+      },
+    });
+    await submitLead(app, { conversationId: "conv_webhook_secret", name: "Ada", message: "Call me" });
+
+    const [lead] = createLeadDao(db).list();
+    expect(errorLog).toHaveBeenCalledTimes(1);
+    for (const output of [JSON.stringify(lead), String(errorLog.mock.calls[0][0])]) {
+      for (const part of ["hooks.example", "bob", "hunter2", "secret-path"]) expect(output).not.toContain(part);
+    }
+    expect(lead).toMatchObject({
+      notificationStatus: "failed",
+      lastNotifyError: "Webhook delivery failed: TypeError",
     });
   });
 

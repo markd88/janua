@@ -1,6 +1,6 @@
 import { deliverWebhook } from "../clients/webhook/webhook-client.js";
 import { BadRequestError, NotFoundError } from "../common/error/app-error.js";
-import { logFailure } from "../common/error/log-failure.js";
+import { failureDetails, logFailure } from "../common/error/log-failure.js";
 import type { ConversationService } from "../conversation/conversation-service.js";
 import type { SiteService } from "../site/site-service.js";
 import type { LeadDao } from "./lead-dao.js";
@@ -57,7 +57,9 @@ export function createLeadService({
       leadDao.updateNotification(result.id, "sent");
       return { ...result, notificationStatus: "sent" };
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Unknown notification error";
+      // Not error.message: it can hold the webhook URL, which may contain a secret.
+      const { errorType, status, code } = failureDetails(error);
+      const message = `Webhook delivery failed: ${status ? `HTTP ${status}` : (code ?? errorType)}`;
       logFailure("lead.webhook_failed", error, { leadId: result.id, error: message });
       leadDao.updateNotification(result.id, "failed", message);
       return { ...result, notificationStatus: "failed" };

@@ -3,6 +3,14 @@ export interface DeliverWebhookOptions {
   allowPrivateNetwork?: boolean;
 }
 
+/** The receiver answered, but not with a 2xx. */
+export class WebhookResponseError extends Error {
+  constructor(readonly status: number) {
+    super(`Lead webhook failed with HTTP ${status}`);
+    this.name = "WebhookResponseError";
+  }
+}
+
 /** Posts `payload` as JSON. Throws when the URL is unsafe or the receiver does not answer with a 2xx. */
 export async function deliverWebhook(
   url: string,
@@ -25,7 +33,7 @@ export async function deliverWebhook(
   });
 
   if (!response.ok) {
-    throw new Error(`Lead webhook failed with HTTP ${response.status}`);
+    throw new WebhookResponseError(response.status);
   }
 }
 
@@ -36,6 +44,11 @@ export function assertSafeWebhookUrl(
   const parsed = new URL(url);
   if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
     throw new Error("Lead webhook URL must use http or https");
+  }
+
+  // fetch refuses such a URL, and quotes all of it in the error.
+  if (parsed.username || parsed.password) {
+    throw new Error("Lead webhook URL must not contain a username or password");
   }
 
   const hostname = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
