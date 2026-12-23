@@ -57,7 +57,7 @@ export function LegacyLeadsPage() {
   return (
     <LegacyTheme>
       <LeadCenter
-        leads={leads.data?.items ?? []}
+        leads={leads.data?.items}
         pagination={leads.data?.pagination ?? { page, limit: PAGE_SIZE, total: 0 }}
         onRefresh={() => void refresh()}
         onPageChange={setPage}

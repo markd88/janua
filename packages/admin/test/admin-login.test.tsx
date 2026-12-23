@@ -1,4 +1,5 @@
 import { screen, waitFor } from "@testing-library/react";
+import { http, HttpResponse } from "msw/http";
 import { describe, expect, it, vi } from "vitest";
 import { createFakeServer, makeLead, makeMessage } from "./fake-server.js";
 import { renderAdmin } from "./render-admin.js";
@@ -83,6 +84,16 @@ describe("signing in", () => {
     await waitFor(() => expect(screen.queryByText("The database is unavailable")).not.toBeInTheDocument());
   });
 
+  it("stays on the sign-in page with an error when the session check is answered with a web page", async () => {
+    const { server } = createFakeServer();
+    server.use(http.get("/api/admin/session", () => HttpResponse.html("<html><body>Proxy sign-in</body></html>")));
+    renderAdmin();
+
+    expect(await screen.findByText("The server sent a response the Admin could not read.")).toBeVisible();
+    expect(screen.getByLabelText("Admin password")).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Lead Inbox" })).not.toBeInTheDocument();
+  });
+
   it("goes straight in when a session exists", async () => {
     const { requests } = createFakeServer();
     renderAdmin();
@@ -110,6 +121,32 @@ describe("a session that ends while the Admin UI is open", () => {
     expect(screen.queryByText("Session expired. Please sign in again.")).not.toBeInTheDocument();
   });
 
+  it("shows nothing loaded before it ended after signing in again", async () => {
+    const { server, state } = createFakeServer({ leads: [makeLead({ name: "Ada Park" })] });
+    const { user } = renderAdmin();
+    await screen.findByText("Ada Park");
+    state.authenticated = false;
+    await user.click(screen.getByRole("button", { name: "Refresh Leads" }));
+    await screen.findByText("Session expired. Please sign in again.");
+
+    state.leads = [makeLead({ name: "Ben Ortiz" })];
+    let release: () => void = () => undefined;
+    const isReleased = new Promise<void>((resolve) => (release = resolve));
+    // Returns nothing, so the fake server's own handler answers, only later.
+    server.use(http.get("/api/admin/leads", () => isReleased));
+    await user.type(screen.getByLabelText("Admin password"), state.password);
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+
+    try {
+      expect(await screen.findByRole("button", { name: "Refresh Leads" })).toBeVisible();
+      expect(screen.queryByText("Ada Park")).not.toBeInTheDocument();
+    } finally {
+      release();
+    }
+    expect(await screen.findByText("Ben Ortiz")).toBeVisible();
+    expect(screen.queryByText("Ada Park")).not.toBeInTheDocument();
+  });
+
   it("returns to the sign-in page when saving is refused", async () => {
     const { state } = createFakeServer();
     const { user } = renderAdmin({ route: "/knowledge" });
@@ -121,6 +158,23 @@ describe("a session that ends while the Admin UI is open", () => {
     expect(await screen.findByText("Session expired. Please sign in again.")).toBeVisible();
     expect(screen.getByLabelText("Admin password")).toBeVisible();
     expect(screen.queryByText("Business info saved")).not.toBeInTheDocument();
+  });
+
+  it("requests nothing more once the session has expired", async () => {
+    const { state, requests } = createFakeServer();
+    const { user } = renderAdmin({ route: "/knowledge" });
+    await screen.findByDisplayValue(state.businessInfo.businessName);
+    await screen.findByText("Add your first customer question");
+    await waitFor(() => expect(requests.some((request) => request.path === "/api/admin/knowledge")).toBe(true));
+    const countBefore = requests.length;
+
+    state.authenticated = false;
+    await user.click(screen.getByRole("button", { name: "Save Business Info" }));
+    await screen.findByText("Session expired. Please sign in again.");
+    // Long enough for a request that the page would have sent on its way out.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(requests.slice(countBefore).map((request) => request.method)).toEqual(["PUT"]);
   });
 
   it("returns to the sign-in page when loading a conversation is refused", async () => {

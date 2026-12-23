@@ -29,6 +29,21 @@ describe("toApiError", () => {
     });
   });
 
+  it("explains a successful response that is not JSON, without the parser's own message", () => {
+    let parserError: unknown;
+    try {
+      JSON.parse("<html>");
+    } catch (error) {
+      parserError = error;
+    }
+
+    expect(summary(toApiError(parserError, 200))).toEqual({
+      status: 0,
+      code: undefined,
+      message: "The server sent a response the Admin could not read.",
+    });
+  });
+
   it("has a message even when nothing is known", () => {
     expect(summary(toApiError(undefined))).toEqual({ status: 0, code: undefined, message: "Failed to load admin" });
   });

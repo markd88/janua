@@ -35,6 +35,24 @@ function startQuery(queryClient: QueryClient, key: string, meta?: Meta) {
   };
 }
 
+/** Sends a mutation that ends when the returned function is called. */
+function startMutation(queryClient: QueryClient) {
+  let end: (error?: ApiError) => void = () => undefined;
+  const response = new Promise<string>((resolve, reject) => {
+    end = (error) => (error ? reject(error) : resolve("data"));
+  });
+  const done = queryClient
+    .getMutationCache()
+    .build(queryClient, { mutationFn: () => response })
+    .execute(undefined)
+    .catch(() => undefined);
+  return async (error?: ApiError) => {
+    end(error);
+    await done;
+    await flush();
+  };
+}
+
 async function mutate(queryClient: QueryClient, error?: ApiError, meta?: Meta) {
   const mutationFn = () => (error ? Promise.reject(error) : Promise.resolve("data"));
   await queryClient
@@ -96,6 +114,48 @@ describe("an expired session", () => {
     await mutate(queryClient, new ApiError(401, "AUTH_INVALID", "Invalid admin password"), { isSignIn: true });
 
     expect(shown()).toBe("Invalid admin password");
+  });
+});
+
+describe("signing in again", () => {
+  const signIn = (queryClient: QueryClient) => mutate(queryClient, undefined, { isSignIn: true });
+
+  it("forgets everything loaded in the session before", async () => {
+    const { queryClient, session } = setUp();
+    await startQuery(queryClient, "faqs")();
+
+    await startQuery(queryClient, "leads")(authInvalid());
+    expect(queryClient.getQueryData(["faqs"])).toBeUndefined();
+    queryClient.setQueryData(["info"], "arrived while signed out");
+    await signIn(queryClient);
+
+    expect(session()).toBe("signed-in");
+    expect(queryClient.getQueryData(["info"])).toBeUndefined();
+  });
+
+  it("is not undone by a late 401 for a request of the session before", async () => {
+    const { queryClient, shown, session } = setUp();
+    const endSlowSave = startMutation(queryClient);
+    const endSlowQuery = startQuery(queryClient, "faqs");
+    await mutate(queryClient, authInvalid());
+    await signIn(queryClient);
+
+    await endSlowSave(authInvalid());
+    await endSlowQuery(authInvalid());
+
+    expect(session()).toBe("signed-in");
+    expect(shown()).toBeNull();
+  });
+
+  it("still ends when a request of the new session is refused", async () => {
+    const { queryClient, shown, session } = setUp();
+    await mutate(queryClient, authInvalid());
+    await signIn(queryClient);
+
+    await mutate(queryClient, authInvalid());
+
+    expect(session()).toBe("signed-out");
+    expect(shown()).toBe(EXPIRED);
   });
 });
 

@@ -2,6 +2,7 @@ import type { ComponentProps } from "react";
 import { cn } from "../../lib/cn.js";
 
 export function Button({ className, type = "button", ...props }: ComponentProps<"button">) {
+  // Temporary, only undoes legacy.css: border-0 hover:transform-none hover:shadow-sm
   return (
     <button
       type={type}

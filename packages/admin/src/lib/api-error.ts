@@ -13,6 +13,10 @@ export class ApiError extends Error {
 /** Turns whatever a request failed with into an `ApiError`. `status` is that of the response, if there was one. */
 export function toApiError(error: unknown, status = 0): ApiError {
   if (error instanceof ApiError) return error;
+  // Thrown by JSON.parse, for a successful response.
+  if (error instanceof SyntaxError) {
+    return new ApiError(0, undefined, "The server sent a response the Admin could not read.");
+  }
   if (error instanceof Error) return new ApiError(0, undefined, error.message);
   const { code, message } = readErrorBody(error);
   if (message) return new ApiError(status, code, message);

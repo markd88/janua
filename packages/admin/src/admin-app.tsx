@@ -106,14 +106,15 @@ export const adminTheme = createTheme({
 });
 
 export function LeadCenter({
-  leads,
+  leads: loadedLeads,
   pagination,
   onRefresh,
   onPageChange,
   onOpenTranscript,
   onUpdateStatus,
 }: {
-  leads: LeadRecord[];
+  /** Undefined until they are loaded. */
+  leads: LeadRecord[] | undefined;
   pagination: PaginationState;
   onRefresh: () => void;
   onPageChange: (page: number) => void;
@@ -122,7 +123,7 @@ export function LeadCenter({
 }) {
   const [order, setOrder] = useState<SortOrder>("desc");
   const [orderBy, setOrderBy] = useState<LeadColumnId>("createdAt");
-  const sortedLeads = useMemo(() => sortLeads(leads, order, orderBy), [leads, order, orderBy]);
+  const sortedLeads = useMemo(() => sortLeads(loadedLeads ?? [], order, orderBy), [loadedLeads, order, orderBy]);
 
   function handleSort(columnId: LeadColumnId): void {
     const isAsc = orderBy === columnId && order === "asc";
@@ -137,7 +138,7 @@ export function LeadCenter({
           Refresh Leads
         </Button>
       </div>
-      {leads.length > 0 ? (
+      {sortedLeads.length > 0 ? (
         <Paper elevation={0} sx={{ overflow: "hidden", border: "1px solid", borderColor: "divider" }}>
           <Toolbar
             sx={{
@@ -228,14 +229,14 @@ export function LeadCenter({
             onPageChange={(_, page) => onPageChange(page + 1)}
           />
         </Paper>
-      ) : (
+      ) : loadedLeads ? (
         <EmptyState
           title="Your lead inbox is empty"
           detail="Install the widget on your site, then test with a message like 'Can someone call me?' to make sure capture works."
           actionLabel="Install the widget"
           to="/site"
         />
-      )}
+      ) : null}
     </section>
   );
 }

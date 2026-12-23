@@ -2,6 +2,7 @@ import type { ComponentProps } from "react";
 import { cn } from "../../lib/cn.js";
 
 export function Input({ className, ...props }: ComponentProps<"input">) {
+  // Temporary, only undoes legacy.css: shadow-none
   return (
     <input
       className={cn(

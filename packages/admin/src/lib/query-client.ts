@@ -22,6 +22,8 @@ export const SESSION_EXPIRED_MESSAGE = "Session expired. Please sign in again.";
 /**
  * Creates the query client, which handles the failures of every query and mutation in one place:
  * - A 401 `AUTH_INVALID` ends the session, which brings up the sign-in page.
+ * - A successful sign-in starts one. Both remove all other data from the cache, so that nothing of one session is
+ *   shown in the next.
  * - Any other failure goes to `showError`.
  * - `clearError` is called once a request succeeds that was sent after the failure. One sent before it, such as
  *   another part of the same page, says nothing about whether the problem is over.
@@ -36,34 +38,50 @@ export function createQueryClient({
   // Counts events, to tell which came first.
   let clock = 0;
   let lastErrorAt = 0;
+  let signedInAt = 0;
   const sentAt = new WeakMap<object, number>();
 
   function handleStart(request: object): void {
     sentAt.set(request, ++clock);
   }
 
+  /** Call it inside `notifyManager.batch`. */
+  function setSession(session: Session): void {
+    queryClient.setQueryData<Session>(sessionQueryKey, session);
+    // Together with the change of page. Earlier, a page that is about to go could load its data once more.
+    notifyManager.schedule(() =>
+      queryClient.removeQueries({ predicate: ({ queryKey }) => queryKey[0] !== sessionQueryKey[0] }),
+    );
+  }
+
   function handleSuccess(request: object, meta: RequestMeta = {}): void {
     if (!meta.showsOwnError && (sentAt.get(request) ?? 0) > lastErrorAt) {
       notifyManager.schedule(clearError);
     }
+    if (meta.isSignIn) {
+      signedInAt = ++clock;
+      notifyManager.batch(() => setSession("signed-in"));
+    }
   }
 
-  function handleError(cause: unknown, meta: RequestMeta = {}): void {
+  function handleError(cause: unknown, request: object, meta: RequestMeta = {}): void {
     const error = toApiError(cause);
     const isExpired = isAuthInvalid(error) && !meta.isSignIn;
     // Late answers to requests of a page that is gone must not replace the message on the sign-in page.
     if (!meta.isSignIn && queryClient.getQueryData<Session>(sessionQueryKey) === "signed-out") return;
+    // A slow request of the session before says nothing about the current one.
+    if (isExpired && (sentAt.get(request) ?? 0) < signedInAt) return;
     if (meta.showsOwnError && !isExpired) return;
     lastErrorAt = ++clock;
     // Together, or the page that is about to go would show the message for a moment.
     notifyManager.batch(() => {
-      if (isExpired) queryClient.setQueryData<Session>(sessionQueryKey, "signed-out");
+      if (isExpired) setSession("signed-out");
       notifyManager.schedule(() => showError(isExpired ? SESSION_EXPIRED_MESSAGE : error.message));
     });
   }
 
   const queryCache = new QueryCache({
-    onError: (error, query) => handleError(error, query.meta),
+    onError: (error, query) => handleError(error, query, query.meta),
     onSuccess: (_data, query) => handleSuccess(query, query.meta),
   });
   queryCache.subscribe((event) => {
@@ -74,7 +92,7 @@ export function createQueryClient({
     queryCache,
     mutationCache: new MutationCache({
       onMutate: (_variables, mutation) => handleStart(mutation),
-      onError: (error, _variables, _result, mutation) => handleError(error, mutation.meta),
+      onError: (error, _variables, _result, mutation) => handleError(error, mutation, mutation.meta),
       onSuccess: (_data, _variables, _result, mutation) => handleSuccess(mutation, mutation.meta),
     }),
     defaultOptions: {

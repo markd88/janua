@@ -5,6 +5,8 @@ client.setConfig({
   // The Admin is served by the API's own server.
   baseUrl: window.location.origin,
   credentials: "include",
+  // Not by the type of the response: a web page, for example from a proxy, would then count as data.
+  parseAs: "json",
 });
 client.interceptors.error.use((error, response) => toApiError(error, response?.status));
 

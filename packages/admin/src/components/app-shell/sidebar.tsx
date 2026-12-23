@@ -54,6 +54,7 @@ export function Sidebar() {
         </ul>
       </nav>
       <div className="mt-auto border-t border-border pt-3">
+        {/* Temporary, only undoes legacy.css: border-0 bg-transparent p-1 shadow-none hover:transform-none hover:shadow-none */}
         <button
           type="button"
           aria-label={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}

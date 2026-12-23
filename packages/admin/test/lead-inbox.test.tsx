@@ -1,4 +1,5 @@
 import { screen, waitFor, within } from "@testing-library/react";
+import { http, HttpResponse } from "msw/http";
 import { describe, expect, it, vi } from "vitest";
 import { advanceClockTo } from "./fake-clock.js";
 import { createFakeServer, makeLead, makeMessage } from "./fake-server.js";
@@ -108,6 +109,15 @@ describe("the lead table", () => {
     renderAdmin();
 
     expect(await screen.findByText("The database is unavailable")).toBeVisible();
+  });
+
+  it("shows an error, not an empty inbox, when the answer is a web page", async () => {
+    const { server } = createFakeServer({ leads: [makeLead()] });
+    server.use(http.get("/api/admin/leads", () => HttpResponse.html("<html><body>Proxy sign-in</body></html>")));
+    renderAdmin();
+
+    expect(await screen.findByText("The server sent a response the Admin could not read.")).toBeVisible();
+    expect(screen.queryByText("Your lead inbox is empty")).not.toBeInTheDocument();
   });
 
   it("saves a new status and says so", async () => {
