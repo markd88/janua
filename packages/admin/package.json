@@ -8,7 +8,7 @@
     "build": "vite build",
     "dev": "vite build --watch",
     "typecheck": "tsc -p tsconfig.typecheck.json",
-    "test": "vitest run --passWithNoTests"
+    "test": "vitest run"
   },
   "dependencies": {
     "@emotion/react": "^11.14.0",
@@ -21,8 +21,14 @@
     "vite": "^8.4.5"
   },
   "devDependencies": {
+    "@testing-library/dom": "10.4.2",
+    "@testing-library/jest-dom": "8.0.0",
+    "@testing-library/react": "16.3.3",
+    "@testing-library/user-event": "14.6.15",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
+    "jsdom": "31.3.0",
+    "msw": "3.0.13",
     "typescript": "^7.1.2",
     "vitest": "^5.1.2"
   }

@@ -47,6 +47,8 @@ To add a setting: extend `envSchema` and the result of `loadConfig` in `common/c
 
 Tests are in `packages/api/test/`, one file per domain or shared concern. `createTestApp()` in `test-app.ts` returns a complete app with an in-memory database and the fake model. Most tests send it a request and check the response.
 
+Admin UI tests are in `packages/admin/test/`, one file per feature. `renderAdmin()` renders the whole Admin UI, and `createFakeServer()` answers its requests from memory. Find controls by role, label or visible text, as a user would, and check what the page shows or which request it sent. Do not mock components or hooks.
+
 Write tests for:
 
 - **Behaviour a caller can see**: `captures leads`.

@@ -1,0 +1,242 @@
+import type { BusinessInfo, ConversationMessage, LeadRecord, QaPair } from "@janua/api/admin-contract";
+import { http, HttpResponse } from "msw/http";
+import { setupServer, type SetupServer } from "msw/node";
+
+/** What the fake server stores. Tests may change it at any time. */
+export type FakeState = {
+  authenticated: boolean;
+  password: string;
+  leads: LeadRecord[];
+  knowledge: QaPair[];
+  businessInfo: BusinessInfo;
+  /** Messages by conversation id, oldest first. */
+  messages: Record<string, ConversationMessage[]>;
+  embedCode: string;
+};
+
+export type RecordedRequest = {
+  method: string;
+  path: string;
+  query: Record<string, string>;
+  body: unknown;
+};
+
+type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+
+type Failure = { method: Method; path: string; status: number; code: string; message: string };
+
+type RouteInput = { id: string; query: Record<string, string>; body: unknown };
+
+/** The one msw server of a test file. `setup.ts` starts it, and resets it after each test. */
+export const server: SetupServer = setupServer();
+
+/** Answers every `/api/admin/*` route from memory, in the shapes of `packages/api/openapi.json`. */
+export function createFakeServer(seed: Partial<FakeState> = {}): {
+  server: SetupServer;
+  state: FakeState;
+  requests: RecordedRequest[];
+  /** Makes the next request with this method and path fail, once. */
+  failNext: (method: Method, path: string, status: number, code: string, message: string) => void;
+} {
+  const state: FakeState = {
+    authenticated: true,
+    password: "correct-password",
+    leads: [],
+    knowledge: [],
+    businessInfo: makeBusinessInfo(),
+    messages: {},
+    embedCode: `<script\n  src="https://janua.example/widget.js"\n  data-token="site-token-1"\n  defer\n></script>`,
+    ...seed,
+  };
+  const requests: RecordedRequest[] = [];
+  const failures: Failure[] = [];
+  let nextFaqNumber = 1;
+
+  function route(
+    method: Method,
+    path: string,
+    respond: (input: RouteInput) => Response,
+    { isPublic = false }: { isPublic?: boolean } = {},
+  ) {
+    const register = { GET: http.get, POST: http.post, PUT: http.put, PATCH: http.patch, DELETE: http.delete }[method];
+    return register(path, async ({ request, params }) => {
+      const url = new URL(request.url);
+      const query = Object.fromEntries(url.searchParams);
+      const text = await request.text();
+      const body: unknown = text ? JSON.parse(text) : undefined;
+      requests.push({ method, path: url.pathname, query, body });
+
+      const failureIndex = failures.findIndex((item) => item.method === method && item.path === url.pathname);
+      const [failure] = failureIndex >= 0 ? failures.splice(failureIndex, 1) : [];
+      if (failure) return errorResponse(failure.status, failure.code, failure.message);
+      if (!isPublic && !state.authenticated) return errorResponse(401, "AUTH_INVALID", "Admin login required");
+      return respond({ id: String(params.id ?? ""), query, body });
+    });
+  }
+
+  server.use(
+    route(
+      "POST",
+      "/api/admin/login",
+      ({ body }) => {
+        if ((body as { password: string }).password !== state.password) {
+          return errorResponse(401, "AUTH_INVALID", "Invalid admin password");
+        }
+        state.authenticated = true;
+        return HttpResponse.json({ authenticated: true, expiresAt: "2099-01-01T00:00:00.000Z" });
+      },
+      { isPublic: true },
+    ),
+    route(
+      "POST",
+      "/api/admin/logout",
+      () => {
+        state.authenticated = false;
+        return HttpResponse.json({ success: true });
+      },
+      { isPublic: true },
+    ),
+    route("GET", "/api/admin/session", () => HttpResponse.json({ authenticated: true })),
+    route("GET", "/api/admin/settings", () =>
+      HttpResponse.json({
+        settings: {
+          businessInfo: state.businessInfo,
+          site: siteSettings(state),
+          runtime: {
+            nodeEnv: "production",
+            publicBaseUrl: "https://janua.example",
+            databaseConfigured: true,
+            rateLimitEnabled: true,
+            trustProxy: false,
+            securityHeadersEnabled: true,
+            conversationCleanupEnabled: true,
+          },
+          secrets: {},
+        },
+      }),
+    ),
+    route("GET", "/api/admin/site", () => HttpResponse.json({ site: siteSettings(state) })),
+    route("GET", "/api/admin/business-info", () => HttpResponse.json({ businessInfo: state.businessInfo })),
+    route("PUT", "/api/admin/business-info", ({ body }) => {
+      const input = body as Omit<BusinessInfo, "customFields"> & Partial<Pick<BusinessInfo, "customFields">>;
+      state.businessInfo = { ...input, customFields: input.customFields ?? {} };
+      return HttpResponse.json({ businessInfo: state.businessInfo });
+    }),
+    route("GET", "/api/admin/leads", ({ query }) =>
+      pageResponse(
+        [...state.leads].sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+        query,
+      ),
+    ),
+    route("PATCH", "/api/admin/leads/:id/status", ({ id, body }) => {
+      const lead = state.leads.find((item) => item.id === id);
+      if (!lead) return errorResponse(404, "NOT_FOUND", "Lead not found");
+      const updated = { ...lead, status: (body as Pick<LeadRecord, "status">).status };
+      state.leads = state.leads.map((item) => (item.id === id ? updated : item));
+      return HttpResponse.json({ lead: updated });
+    }),
+    route("GET", "/api/admin/conversations/:id/messages", ({ id, query }) =>
+      pageResponse(state.messages[id] ?? [], query),
+    ),
+    route("GET", "/api/admin/knowledge", ({ query }) =>
+      pageResponse(
+        [...state.knowledge].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+        query,
+      ),
+    ),
+    route("POST", "/api/admin/knowledge", ({ body }) => {
+      const now = new Date().toISOString();
+      const input = body as Pick<QaPair, "question" | "answer"> & { tags?: string[] };
+      const qaPair = { tags: [], ...input, id: `qa_created_${nextFaqNumber++}`, createdAt: now, updatedAt: now };
+      state.knowledge = [...state.knowledge, qaPair];
+      return HttpResponse.json({ qaPair }, { status: 201 });
+    }),
+    route("PUT", "/api/admin/knowledge/:id", ({ id, body }) => {
+      const pair = state.knowledge.find((item) => item.id === id);
+      if (!pair) return errorResponse(404, "NOT_FOUND", "FAQ not found");
+      const input = body as Pick<QaPair, "question" | "answer"> & { tags?: string[] };
+      const qaPair = { ...pair, tags: [], ...input, updatedAt: new Date().toISOString() };
+      state.knowledge = state.knowledge.map((item) => (item.id === id ? qaPair : item));
+      return HttpResponse.json({ qaPair });
+    }),
+    route("DELETE", "/api/admin/knowledge/:id", ({ id }) => {
+      if (!state.knowledge.some((item) => item.id === id)) return errorResponse(404, "NOT_FOUND", "FAQ not found");
+      state.knowledge = state.knowledge.filter((item) => item.id !== id);
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+
+  return {
+    server,
+    state,
+    requests,
+    failNext: (method, path, status, code, message) => void failures.push({ method, path, status, code, message }),
+  };
+}
+
+export function makeLead(overrides: Partial<LeadRecord> = {}): LeadRecord {
+  return {
+    id: "lead_1",
+    conversationId: "conversation_1",
+    name: "Ada Park",
+    phone: "+1-555-0101",
+    email: "ada@example.com",
+    message: "Please call me about a booking.",
+    source: "janua-widget",
+    status: "new",
+    notificationStatus: "not_configured",
+    createdAt: "2026-01-02T09:00:00.000Z",
+    ...overrides,
+  };
+}
+
+export function makeMessage(overrides: Partial<ConversationMessage> = {}): ConversationMessage {
+  return { role: "user", content: "Can someone call me?", createdAt: "2026-01-02T09:00:00.000Z", ...overrides };
+}
+
+export function makeQaPair(overrides: Partial<QaPair> = {}): QaPair {
+  return {
+    id: "qa_1",
+    question: "Do you take walk-ins?",
+    answer: "Yes, on weekdays before noon.",
+    tags: [],
+    createdAt: "2026-01-01T09:00:00.000Z",
+    updatedAt: "2026-01-01T09:00:00.000Z",
+    ...overrides,
+  };
+}
+
+export function makeBusinessInfo(overrides: Partial<BusinessInfo> = {}): BusinessInfo {
+  return {
+    businessName: "Harbor Dental",
+    phone: "+1-555-0177",
+    email: "front-desk@harbor.example",
+    address: "9 Pier Road",
+    storeHours: "Mon-Fri 8am-5pm",
+    services: "Checkups, cleaning and emergency dental care.",
+    customFields: {},
+    ...overrides,
+  };
+}
+
+function siteSettings(state: FakeState) {
+  return {
+    baseUrl: "https://janua.example",
+    widgetScriptUrl: "https://janua.example/widget.js",
+    embedCode: state.embedCode,
+  };
+}
+
+function pageResponse<T>(all: T[], query: Record<string, string>): Response {
+  const page = Number(query.page ?? 1);
+  const limit = Number(query.limit ?? 20);
+  const start = (page - 1) * limit;
+  return Response.json({
+    items: all.slice(start, start + limit),
+    pagination: { page, limit, total: all.length },
+  });
+}
+
+function errorResponse(status: number, code: string, message: string): Response {
+  return Response.json({ error: { code, message } }, { status });
+}
