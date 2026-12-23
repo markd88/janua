@@ -485,7 +485,7 @@ function App() {
                     {!isCollapsed ? (
                       <ListItemText
                         primary={pageMeta[page].label}
-                        primaryTypographyProps={{ fontWeight: 700, fontSize: 14 }}
+                        slotProps={{ primary: { sx: { fontWeight: 700, fontSize: 14 } } }}
                       />
                     ) : null}
                   </ListItemButton>

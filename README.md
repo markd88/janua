@@ -131,6 +131,8 @@ Janua reads this file at startup. Restart the API after changing it.
 
 ## Development
 
+Requires Node.js 26 or newer and pnpm 12. With fnm or nvm, the included `.nvmrc` selects the right Node version.
+
 Install dependencies:
 
 ```bash
