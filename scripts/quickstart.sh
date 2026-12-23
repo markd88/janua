@@ -447,7 +447,6 @@ write_env JANUA_PORT "$JANUA_PORT"
 write_env_url JANUA_PUBLIC_BASE_URL "$local_url" "$previous_local_url" "$local_url"
 JANUA_PUBLIC_BASE_URL=$(_existing JANUA_PUBLIC_BASE_URL)
 write_env_url JANUA_ALLOWED_ORIGINS "$JANUA_PUBLIC_BASE_URL" "$previous_local_url" "$local_url"
-write_env_default JANUA_ADMIN_API_KEY "admin-key"
 write_env_default JANUA_DATA_DIR "data"
 write_env_default JANUA_DB_PATH "data/janua.db"
 write_env_default JANUA_CONFIG_DIR "config"

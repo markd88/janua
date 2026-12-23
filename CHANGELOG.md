@@ -10,7 +10,7 @@ Janua has no compatibility guarantees yet. Check these before upgrading.
 - **Renamed** `LEAD_WEBHOOK_URL` to `JANUA_LEAD_WEBHOOK_URL`. The old name is ignored.
 - Invalid configuration now stops startup instead of being silently replaced by a default. This covers environment variables (non-numeric numbers, booleans other than `true`, `false`, `1` or `0`, unknown LLM providers, `openai` without `OPENAI_API_KEY`) and malformed or wrongly typed `agent-config.json`.
 - Boolean environment variables now accept `0` and `1`. Before, `JANUA_SECURITY_HEADERS_ENABLED=0` and `JANUA_RATE_LIMIT_ENABLED=0` left the feature on, and `JANUA_TRUST_PROXY=1` left it off.
-- These mistakes now also stop startup: a `JANUA_ADMIN_PASSWORD_HASH` that is not `scrypt:<salt>:<hash>`, an unknown key anywhere in `agent-config.json`, a `JANUA_PUBLIC_BASE_URL` that is not an `http` or `https` URL, and a lead webhook URL that is invalid or points to `localhost` or a private IP address (those deliveries already failed). Remove leftover keys from `agent-config.json` before upgrading.
+- These mistakes now also stop startup: a `JANUA_ADMIN_PASSWORD_HASH` that is not `scrypt:<salt>:<hash>`, an unknown key anywhere in `agent-config.json`, a `JANUA_PUBLIC_BASE_URL` that is not an `http` or `https` URL, and a lead webhook URL that is invalid, contains a username or password, or points to `localhost` or a private IP address (those deliveries already failed). Remove leftover keys from `agent-config.json` before upgrading.
 - An empty environment variable or an empty string in `agent-config.json` now counts as unset. For example, `"webhookUrl": ""` no longer hides `JANUA_LEAD_WEBHOOK_URL`, and an empty `JANUA_ALLOWED_ORIGINS` allows every origin.
 - Every failed request now answers with `{ "error": { "code", "message" } }`, including unmatched routes (404 `NOT_FOUND`, previously plain text) and unexpected failures (500 `SERVER_ERROR` with the fixed message `Internal server error`; details only go to the server log).
 - `PATCH /api/admin/leads/:id/status` for a missing lead now returns 404 `NOT_FOUND` instead of 400 `REQUEST_INVALID`.
@@ -40,9 +40,10 @@ Janua has no compatibility guarantees yet. Check these before upgrading.
 - The startup log no longer prints the Admin API key source, and reports the Admin password source as `password` or `password-hash`.
 - The `error` event of `POST /api/chat` now has a fixed message instead of the model provider's error text.
 - The demo FAQ is now added once, to a new installation. It no longer comes back after a restart when every FAQ is deleted.
+- `lastNotifyError` on a lead is now a fixed text with an HTTP status or error code, such as `Webhook delivery failed: HTTP 500`. It no longer holds the raw error, which could contain the webhook URL.
 - A malformed Admin session cookie now returns 401 `AUTH_INVALID` instead of 500.
 - The agent trace now records the reason for an intent decision only with `JANUA_AGENT_TRACE_RAW`, because it can repeat the visitor's message.
-- `scripts/quickstart.sh` now keeps the values already set in `.env` when it runs again, including the Admin API key, the public URL and the allowed origins. Local URLs still follow a change of port.
+- `scripts/quickstart.sh` now keeps the values already set in `.env` when it runs again, including the Admin API key, the public URL and the allowed origins. It no longer writes `JANUA_ADMIN_API_KEY` itself, and `.env.example` leaves it commented out, so that a key in `data/admin-key` is used. Local URLs still follow a change of port.
 
 ### Added
 
