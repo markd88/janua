@@ -1,8 +1,14 @@
-import { describe, expect, it } from "vitest";
+import type { Hono } from "hono";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChatChunk, LlmClient, Message } from "../src/clients/llm/llm-types.js";
 import { DEFAULT_PROMPT_TEMPLATES } from "../src/common/config/prompt-templates.js";
+import { AgentTraceTurn } from "../src/common/trace/agent-trace.js";
 import { InMemoryStore } from "../src/db/store.js";
 import { createTestApp } from "./test-app.js";
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe("Chat API", () => {
   it("streams chat events and restores messages for the same visitor", async () => {
@@ -274,7 +280,77 @@ describe("Chat API", () => {
     expect(response.status).toBe(400);
     expect(body.error.code).toBe("REQUEST_INVALID");
   });
+
+  it("ends the stream with an error event when the model fails mid-stream", async () => {
+    const llm: LlmClient = {
+      async *chat(messages) {
+        if (messages[0]?.content.includes("You classify whether a visitor message is related")) {
+          yield { content: JSON.stringify({ related: true, confidence: 0.9, reason: "Opening hours." }), done: false };
+          return;
+        }
+        yield { content: "Hel", done: false };
+        throw new Error("upstream reset");
+      },
+    };
+    const { app, store } = createTestApp({ llm });
+    const body = {
+      conversationId: "conv_model_failure",
+      visitorId: "visitor_model_failure",
+      siteToken: "dev-site-token",
+      message: "What are your hours?",
+    };
+
+    const events = await postChatAndCollect(app, body);
+
+    expect(events).toEqual([
+      { event: "token", data: { content: "Hel" } },
+      { event: "error", data: { message: "upstream reset" } },
+    ]);
+    expect(store.loadConversationMessages(body.conversationId)).toMatchObject([
+      { role: "user", content: body.message },
+    ]);
+  });
+
+  it("traces chat.auth_failed for a rejected visitor but not for a storage failure", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const traceError = vi.spyOn(AgentTraceTurn.prototype, "error");
+    const { app, store } = createTestApp();
+    const send = (siteToken: string) =>
+      app.request("/api/chat", {
+        method: "POST",
+        body: JSON.stringify({ conversationId: "conv_trace", visitorId: "visitor_trace", siteToken, message: "hello" }),
+        headers: { "Content-Type": "application/json" },
+      });
+
+    const rejected = await send("wrong-token");
+    expect(rejected.status).toBe(401);
+    expect(traceError.mock.calls.map(([event]) => event)).toEqual(["chat.auth_failed"]);
+
+    traceError.mockClear();
+    store.ensureConversation = () => {
+      throw new Error("disk I/O error");
+    };
+    const failed = await send("dev-site-token");
+    expect(failed.status).toBe(500);
+    expect(traceError).not.toHaveBeenCalled();
+  });
 });
+
+async function postChatAndCollect(app: Hono, body: Record<string, string>) {
+  const response = await app.request("/api/chat", {
+    method: "POST",
+    body: JSON.stringify(body),
+    headers: { "Content-Type": "application/json" },
+  });
+  const text = await response.text();
+  return text
+    .split("\n\n")
+    .filter(Boolean)
+    .map((block) => ({
+      event: /^event: (.*)$/m.exec(block)?.[1],
+      data: JSON.parse(/^data: (.*)$/m.exec(block)?.[1] ?? "null"),
+    }));
+}
 
 class CapturingLLMProvider implements LlmClient {
   lastMessages: Message[] = [];

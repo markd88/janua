@@ -25,6 +25,15 @@ describe("Site API", () => {
     });
   });
 
+  it("rejects a bad site token", async () => {
+    const { app } = createTestApp();
+    const response = await app.request("/api/widget-config?siteToken=wrong-token");
+    const body = await response.json();
+
+    expect(response.status).toBe(401);
+    expect(body.error.code).toBe("SITE_TOKEN_INVALID");
+  });
+
   it("serves the Admin SPA for deep links", async () => {
     const { app } = createTestApp();
     const response = await app.request("/admin/knowledge");

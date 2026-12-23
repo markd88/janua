@@ -27,6 +27,23 @@ describe("Conversation API", () => {
     expect(response.status).toBe(401);
   });
 
+  it("reports a visitor mismatch as SITE_TOKEN_INVALID", async () => {
+    const { app } = createTestApp();
+    const restore = (visitorId: string) =>
+      app.request("/api/conversation/restore", {
+        method: "POST",
+        body: JSON.stringify({ conversationId: "conv_mismatch", visitorId, siteToken: "dev-site-token" }),
+        headers: { "Content-Type": "application/json" },
+      });
+    await restore("visitor_owner");
+
+    const response = await restore("visitor_other");
+    const body = await response.json();
+
+    expect(response.status).toBe(401);
+    expect(body.error.code).toBe("SITE_TOKEN_INVALID");
+  });
+
   it("returns conversation transcript for admin", async () => {
     const { app } = createTestApp();
     const chat = await app.request("/api/chat", {
