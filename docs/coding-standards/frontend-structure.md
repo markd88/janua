@@ -4,21 +4,25 @@ How code in `packages/admin` is organised, and where new code goes. Paths are re
 
 ## Folders
 
-| Folder                  | Holds                                                                                                           |
-| ----------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `routes/`               | Which address shows which page, and the check for a session around them                                         |
-| `features/<name>/`      | One area of the Admin, with its page, components, hooks and schemas: `lead-inbox`, `business-knowledge`         |
-| `components/ui/`        | Basic controls in the style of shadcn/ui, built on Radix where one needs behaviour: `button`, `dialog`, `table` |
-| `components/app-shell/` | The frame around every page: providers, sidebar, error bar, toast                                               |
-| `components/`           | Other components that several features use: `card.tsx`, `table-pagination.tsx`                                  |
-| `lib/`                  | Shared code that renders nothing: the configured API client, the query client, `use-paged-query.ts`             |
-| `api-client/`           | The generated API client. Never edit it                                                                         |
-| `app.tsx` / `main.tsx`  | `app.tsx` is the whole Admin without a router, which tests render; `main.tsx` puts it on the page               |
-| `styles.css`            | The theme. Its colours have the names that shadcn/ui components use, so a component added from there fits in    |
+| Folder                  | Holds                                                                                                                                    |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `routes/`               | Which address shows which page, and the check for a session around them                                                                  |
+| `features/<name>/`      | One area of the Admin, with its page, components, hooks and schemas: `admin-login`, `lead-inbox`, `business-knowledge`, `website-widget` |
+| `components/ui/`        | Basic controls in the style of shadcn/ui, built on Radix where one needs behaviour: `button`, `dialog`, `table`                          |
+| `components/app-shell/` | The frame around every page: providers, sidebar, error bar, toast                                                                        |
+| `components/`           | Other components that several features use: `card.tsx`, `table-pagination.tsx`                                                           |
+| `lib/`                  | Shared code that renders nothing: the configured API client, the query client, `use-paged-query.ts`, `use-table-sort.ts`                 |
+| `api-client/`           | The generated API client. Never edit it                                                                                                  |
+| `app.tsx` / `main.tsx`  | `app.tsx` is the whole Admin without a router, which tests render; `main.tsx` puts it on the page                                        |
+| `styles.css`            | The theme. Its colours have the names that shadcn/ui components use, so a component added from there fits in                             |
 
 **A feature has one exit, its `index.ts`.** It exports only what `routes/` needs, usually the page. Everything else in the folder can then change without looking for users elsewhere.
 
+**Do not add other folders to `src/`, or files directly in `features/`.** Lint has no rules for the imports of code in such places, so it refuses imports from them.
+
 **Move code to `components/` or `lib/`** only when a second feature needs it, or when it is part of the foundation that every page stands on, such as the controls in `components/ui/`. Until then, keep it in its feature. `use-auto-save.ts` could serve any form, but only one form saves by itself, so it is in `features/business-knowledge/`.
+
+**To add a control from shadcn/ui**, copy its code into `components/ui/` by hand. The repository has no `components.json` for the shadcn command and no import aliases, so change the imports to relative paths that end in `.js`, and take `cn` from `lib/cn.js`.
 
 **Export one component per file.** Small helpers that only this component uses can stay in its file. The files in `components/ui/` are the exception: as in shadcn/ui, one file exports all parts of a control, such as `Dialog`, `DialogContent` and `DialogTitle`.
 
@@ -26,13 +30,14 @@ How code in `packages/admin` is organised, and where new code goes. Paths are re
 
 These rules are `adminPolicies` in [`eslint.config.mjs`](../../eslint.config.mjs). They apply to `import type` too.
 
-| Code in                    | Must not import                            | Why                                                                          |
-| -------------------------- | ------------------------------------------ | ---------------------------------------------------------------------------- |
-| any file outside a feature | a file of a feature besides its `index.ts` | The feature's own files stay private                                         |
-| a feature                  | another feature, `routes/`                 | A feature can be changed or removed without breaking another                 |
-| `components/`              | a feature, `routes/`                       | Shared code that depends on one feature drags it into all the others         |
-| `lib/`                     | a feature, `routes/`, `components/`        | The same, and `components/` builds on `lib/`                                 |
-| any file                   | `api-client/`, except in `lib/api.ts`      | Only `lib/api.ts` sets the client up. Elsewhere it might be used before that |
+| Code in                    | Must not import                                             | Why                                                                          |
+| -------------------------- | ----------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| any file outside a feature | a file of a feature besides its `index.ts`                  | The feature's own files stay private                                         |
+| a feature                  | another feature, `routes/`                                  | A feature can be changed or removed without breaking another                 |
+| `components/`              | a feature, `routes/`                                        | Shared code that depends on one feature drags it into all the others         |
+| `lib/`                     | a feature, `routes/`, `components/`                         | The same, and `components/` builds on `lib/`                                 |
+| any file                   | `api-client/`, except in `lib/api.ts`                       | Only `lib/api.ts` sets the client up. Elsewhere it might be used before that |
+| any file                   | another folder in `src/`, or a file directly in `features/` | Lint does not know what such code may import                                 |
 
 The other rules in this document are for review to catch.
 
@@ -40,24 +45,27 @@ The other rules in this document are for review to catch.
 
 **Import API functions and types from `lib/api.ts`**, and do not call `fetch`. The client sends the session cookie, turns every failure into an `ApiError`, and refuses a successful answer that is not a JSON object, for example a web page from a proxy.
 
-**Call them only inside `useQuery` or `useMutation`**, in a hook with a file of its own: `use-leads.ts`, `use-update-lead-status.ts`. The query client in `lib/query-client.ts` handles the outcome of every query and mutation. A request sent past it has no error message and does not notice that the session has ended.
+**Call them only inside `useQuery`, `usePagedQuery` or `useMutation`**, in a hook with a file of its own: `use-leads.ts`, `use-update-lead-status.ts`. The query client in `lib/query-client.ts` handles the outcome of every query and mutation. A request sent past it has no error message and does not notice that the session has ended.
 
-**The types say what the server should send, not what arrived.** If a page would crash or lose data without a field, check it in the query function and throw `unreadableResponseError()`. `use-business-info.ts` does this because the form sends every field back, so a missing one would be erased. Lists loaded with `usePagedQuery` are already checked.
+**The types say what the server should send, not what arrived.** If a page would crash or lose data without a field, check it in the query function and throw `unreadableResponseError()`. `use-business-info.ts` does this because the form sends every field back, so a missing one would be erased. `usePagedQuery` checks that an answer has a list and its pagination, but not the fields of the entries.
 
 **After a mutation, invalidate the queries it affects.** The hook that loads a list exports the start of its query key, such as `leadsQueryKey`, and the mutations of that list use it. The business info form is the exception, see [Forms](#forms).
 
-**Load lists that have pages with `usePagedQuery`** from `lib/use-paged-query.ts`. It handles what is easy to get wrong:
+**Load lists whose pages the user turns with `usePagedQuery`** from `lib/use-paged-query.ts`. It handles what is easy to get wrong:
 
 - If the next page fails to load, the current one stays on screen and can be used.
 - If the page on screen no longer exists, because its last entry was deleted, the last existing page takes its place.
 - If several pages are asked for in a row, the last one asked for is shown, whichever answer arrives first.
 
+A conversation has pages too, but is shown as a whole. `use-conversation-messages.ts` therefore loads all its pages in one `useQuery`, and checks each with `isPage` from the same file.
+
 ## Errors and the session
 
 - **A failed request shows its message in the error bar**, without any code in the feature. The message goes away when a request sent later succeeds. Do not add `onError` to repeat it.
-- **If the component shows the failure itself**, set `meta: { showsOwnError: true }`, as `use-conversation-messages.ts` does. The error bar then leaves it out. A dialog covers the error bar, so it has to show its own failures.
+- **A dialog covers the error bar, so it has to show its own failures.** Render the `error` of its hook in the dialog, as `add-faq-dialog.tsx` does. The error bar may show the message as well.
+- **If a failure should stay out of the error bar**, set `meta: { showsOwnError: true }`, as `use-conversation-messages.ts` does. The component then has to show it, because nothing else will.
 - **A success that the page does not make obvious gets a toast**: call `showToast` from `useToast()` in the mutation's `onSuccess`.
-- **Features do not handle an expired session.** On a 401 `AUTH_INVALID`, the query client brings up the sign-in page and removes the loaded data. Only `features/admin-login/` treats a 401 differently: there it means that nobody is signed in yet, or that the password is wrong.
+- **Features do not handle the 401 of an expired session.** On a 401 `AUTH_INVALID`, the query client brings up the sign-in page and removes the loaded data. Only `features/admin-login/` treats a 401 differently: there it means that nobody is signed in yet, or that the password is wrong. Code that sends a request later, without a click, can ask `isSignedOut` from `lib/session.ts` first: `use-save-business-info.ts` does so to skip a save that would be refused.
 
 `toApiError` in `lib/api-error.ts` is what makes an `ApiError` of anything a request can fail with. The client and the query client already call it, so an `error` from a hook has a `message` that can be shown as it is.
 
@@ -73,13 +81,14 @@ Forms use React Hook Form with a zod schema.
 
 - One save runs at a time. Of the edits made meanwhile, only the latest is sent, because every save contains the whole form.
 - The server's answer is never written into the fields. It is trimmed and may be older than what has been typed since.
+- The stored info is not loaded while a save is running. A merchant who leaves the page and comes back at once would otherwise see the info from before that save.
 - An edit that is still waiting is sent when the merchant leaves the page or closes the browser. It is lost if that save fails or the session has ended. When the browser closes, it can also be lost if an earlier save is still running or the text is very long (over 20,000 characters).
 
 No other form saves by itself. Leaving the page discards what was typed there.
 
 ## Tests
 
-Tests are in `packages/admin/test/`, one file per feature. Call `createFakeServer()` with the data it should hold, then `renderAdmin({ route })`, which renders the whole Admin.
+Tests are in `packages/admin/test/`: one file per feature, one for the navigation, and a few for `lib/`. Call `createFakeServer()` with the data it should hold, then `renderAdmin({ route })`, which renders the whole Admin.
 
 ```ts
 const { requests } = createFakeServer({ leads: [makeLead({ name: "Ada Park" })] });
@@ -113,12 +122,12 @@ A request that the fake server has no route for fails the test.
 
 1. **Hook.** Create `use-<what>.ts` in the feature, with `useQuery`, or `usePagedQuery` for a list with pages.
 2. **Query key.** Export it if a mutation has to invalidate it.
-3. **States.** Decide what the page shows while loading, after a failure and when there is nothing. "Nothing yet" may only appear after a successful answer, as in `lead-inbox-page.tsx`.
+3. **States.** Decide what the page shows while loading, after a failure and when there is nothing. "Nothing yet" may only appear after a successful answer, and "Loading..." has to go away after a failure, as in `lead-inbox-page.tsx`.
 4. **Tests.** Cover the data, an empty answer and a failure.
 
 ## Checklist: add a form
 
 1. **Schema.** Put it in `<what>-schema.ts` if several files use it, otherwise in the form's file.
 2. **Mutation.** Create `use-<action>.ts`, which invalidates the affected queries and shows a toast.
-3. **Form.** Use `useForm` with `zodResolver`, give every field a label, and disable the submit button while the mutation runs.
+3. **Form.** Use `useForm` with `zodResolver`, give every field a label, and disable the submit button while the mutation runs. A second click can come before the button is disabled, so also check `isMutating` before sending, as `use-add-faq.ts` does.
 4. **Tests.** Check the request that is sent, and that a failed save shows the server's message and keeps the text.

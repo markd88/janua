@@ -83,6 +83,11 @@ const adminPolicies = [
     disallow: { to: { element: { type: ["routes", "feature", "components"] } } },
     message: "lib/ must not import routes/, a feature or components/",
   },
+  // The rules above say nothing about code in other places, so there must be none.
+  {
+    disallow: { to: { element: { type: "unlisted" } } },
+    message: "put this file in routes/, features/<name>/, components/ or lib/",
+  },
   // Elsewhere the client may not be set up yet.
   {
     disallow: { to: { element: { type: "api-client" } } },
@@ -148,6 +153,8 @@ export default tseslint.config(
         { type: "components", pattern: "packages/admin/src/components" },
         { type: "lib", pattern: "packages/admin/src/lib" },
         { type: "api-client", pattern: "packages/admin/src/api-client" },
+        // Any other folder, and files directly in features/ (first match wins).
+        { type: "unlisted", pattern: "packages/admin/src/*" },
       ],
       // The plugin skips files it cannot classify: without this, app.tsx and any new folder could import anything.
       "boundaries/files": [{ category: "admin", pattern: "packages/admin/src/**" }],
