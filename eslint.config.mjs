@@ -51,6 +51,49 @@ const layerPolicies = [
   },
 ];
 
+const feature = { element: { type: "feature" } };
+
+// The same for the Admin (default: allowed). Of several policies that match an import, the last one decides.
+const adminPolicies = [
+  // Without `from`, a policy applies to every file, also to app.tsx.
+  {
+    disallow: { to: { element: { type: "feature", fileInternalPath: "!index.ts" } } },
+    message: "import a feature through its index.ts",
+  },
+  {
+    from: feature,
+    disallow: {
+      to: { element: { type: "feature", captured: { feature: "!{{from.element.captured.feature}}" } } },
+    },
+    message: "a feature must not import another feature",
+  },
+  // Dependencies point one way: routes, then features, then components, then lib.
+  {
+    from: feature,
+    disallow: { to: { element: { type: "routes" } } },
+    message: "a feature must not import routes/",
+  },
+  {
+    from: { element: { type: "components" } },
+    disallow: { to: { element: { type: ["routes", "feature"] } } },
+    message: "components/ must not import routes/ or a feature",
+  },
+  {
+    from: { element: { type: "lib" } },
+    disallow: { to: { element: { type: ["routes", "feature", "components"] } } },
+    message: "lib/ must not import routes/, a feature or components/",
+  },
+  // Elsewhere the client may not be set up yet.
+  {
+    disallow: { to: { element: { type: "api-client" } } },
+    message: "import the API client from lib/api.ts, not from api-client/",
+  },
+  {
+    from: { element: { type: "lib", fileInternalPath: "api.ts" } },
+    allow: { to: { element: { type: "api-client" } } },
+  },
+];
+
 const namingRules = {
   // One file-naming style; ignoreMiddleExtensions lets x.test.ts and x.d.ts through.
   "check-file/filename-naming-convention": ["error", { "**/*": "KEBAB_CASE" }, { ignoreMiddleExtensions: true }],
@@ -89,6 +132,29 @@ export default tseslint.config(
         "error",
         { default: "allow", checkAllOrigins: true, checkInternals: true, policies: layerPolicies },
       ],
+    },
+  },
+  {
+    files: ["packages/admin/src/**/*.{ts,tsx}"],
+    plugins: { boundaries },
+    settings: {
+      "boundaries/root-path": import.meta.dirname,
+      // Needed for the same reason as in the API package.
+      "import/resolver": { typescript: { project: join(import.meta.dirname, "packages/admin/tsconfig.json") } },
+      "boundaries/dependency-nodes": ["import", "export", "dynamic-import"],
+      "boundaries/elements": [
+        { type: "routes", pattern: "packages/admin/src/routes" },
+        { type: "feature", pattern: "packages/admin/src/features/*", capture: ["feature"] },
+        { type: "components", pattern: "packages/admin/src/components" },
+        { type: "lib", pattern: "packages/admin/src/lib" },
+        { type: "api-client", pattern: "packages/admin/src/api-client" },
+      ],
+      // The plugin skips files it cannot classify: without this, app.tsx and any new folder could import anything.
+      "boundaries/files": [{ category: "admin", pattern: "packages/admin/src/**" }],
+    },
+    rules: {
+      // Imports within one feature or folder are not checked, so a feature may use its own files freely.
+      "boundaries/dependencies": ["error", { default: "allow", policies: adminPolicies }],
     },
   },
   {
