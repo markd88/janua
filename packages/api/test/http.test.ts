@@ -1,5 +1,7 @@
+import { serve } from "@hono/node-server";
 import { Hono } from "hono";
-import { describe, expect, it } from "vitest";
+import type { AddressInfo } from "node:net";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { clientAddress, clientAddressKey } from "../src/common/http/rate-limit.js";
 import { adminHeaders, createTestApp } from "./test-app.js";
 
@@ -261,6 +263,33 @@ describe("Request body limit", () => {
 
     await expectTooLarge(await createTestApp().app.request(path, { ...init, duplex: "half" } as RequestInit));
     expect(chunksSent).toBeLessThan(110);
+  });
+
+  it.each([
+    ["/api/chat", chat, 200],
+    ["/api/lead", lead, 201],
+  ])("accepts a small chunked body on %s from a real connection", async (path, body, accepted) => {
+    let headers = new Headers();
+    const { app } = createTestApp();
+    const server = serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch: (request, env) => {
+        headers = request.headers;
+        return app.fetch(request, env);
+      },
+    });
+    onTestFinished(() => void server.close());
+    await new Promise((resolve) => server.once("listening", resolve));
+    const { port } = server.address() as AddressInfo;
+
+    const { init } = post(path, new Blob([JSON.stringify(body)]).stream());
+    const response = await fetch(`http://127.0.0.1:${port}${path}`, { ...init, duplex: "half" } as RequestInit);
+    await response.text();
+
+    expect(headers.get("transfer-encoding")).toBe("chunked");
+    expect(headers.get("content-length")).toBeNull();
+    expect(response.status).toBe(accepted);
   });
 
   it("reports a chunked body that breaks off as the client's error", async () => {
