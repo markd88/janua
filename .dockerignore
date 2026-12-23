@@ -1,11 +1,31 @@
-node_modules
+# Keep local state and anything secret out of the build context.
+.git
+.github
+.superpowers
+.claude
+.agents
+.trae
+
 **/node_modules
 **/dist
+**/coverage
 **/*.tsbuildinfo
-data
+
+**/data
+**/logs
+**/*.log
+**/*.db
+**/*.db-*
+**/*.sqlite
+**/*.sqlite3
+
+**/.env
+**/.env.*
 config/agent-config.json
+
+# Not part of the image
 docs
+assets
+remotion
 feasibility-assessment.md
-.env
-.git
-.DS_Store
+**/.DS_Store

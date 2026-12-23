@@ -16,6 +16,7 @@ Janua has no compatibility guarantees yet. Check these before upgrading.
 - A `REQUEST_INVALID` message for a body that fails validation now lists every invalid field as `field: reason`. A body that is not JSON gets `Request body must be valid JSON`.
 - `POST /api/lead` no longer returns internal error messages in a 500 response.
 - Storage failures in `GET /api/widget-config`, `POST /api/conversation/restore`, `POST /api/chat` and `POST /api/lead` are no longer reported as 401 `SITE_TOKEN_INVALID`; they return 500 `SERVER_ERROR`.
+- The Docker image now holds only the server's production dependencies, so development tools such as `drizzle-kit` are no longer available inside the container.
 - The default migrations directory is now `packages/api/src/db/migrations`.
 - In `GET /api/admin/settings`, `runtime.nodeEnv` is now `production` or `development`, `runtime.publicBaseUrl` has no trailing slash, and `runtime.databaseConfigured` is always `true`.
 - The database schema is now created only by a new initial migration. A database from an earlier version cannot be opened: delete `data/janua.db` (or the file at `JANUA_DB_PATH`) before upgrading.
@@ -41,3 +42,5 @@ Janua has no compatibility guarantees yet. Check these before upgrading.
 - An OpenAPI 3.1 contract of the JSON API in `packages/api/openapi.json`, generated from the route schemas with `pnpm gen:openapi`.
 - A startup warning (`admin.default_credentials`) while the default Admin password or API key is in use.
 - Docker Compose now passes `JANUA_ADMIN_PASSWORD` and `JANUA_ADMIN_PASSWORD_HASH` to the app.
+- Docker Compose now passes `JANUA_ADMIN_RATE_LIMIT_MAX`, `JANUA_SECURITY_HEADERS_ENABLED`, `JANUA_CONVERSATION_CLEANUP_ENABLED` and `JANUA_CONVERSATION_CLEANUP_INTERVAL_MS` to the app.
+- A CI workflow that lints, builds, tests and checks the OpenAPI contract, then builds the Docker image and smoke-tests it.

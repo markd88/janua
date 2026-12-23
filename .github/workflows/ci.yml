@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      # Node 26 ships without corepack. Keep the version in step with packageManager in package.json.
+      - name: Install pnpm
+        run: npm install -g pnpm@12.30.1
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Lint and check formatting
+        run: pnpm lint
+      - name: Build, type-check and test
+        run: pnpm check
+      - name: Check that the OpenAPI contract is up to date
+        run: pnpm check:openapi
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the image
+        run: docker build -t janua-ci .
+      - name: Smoke-test the container
+        run: ./scripts/docker-smoke-test.sh janua-ci
