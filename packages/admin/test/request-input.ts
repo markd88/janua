@@ -1,0 +1,98 @@
+import type { BusinessInfo, LeadRecord, QaPair } from "@janua/api/admin-contract";
+
+/**
+ * The rules for request bodies, copied by hand from the schemas in the `*-api.ts` files of `packages/api/src`.
+ * Like the API, each function returns the input trimmed and without unknown fields, or throws `InvalidInput`
+ * with a message that names every invalid field.
+ */
+export class InvalidInput extends Error {}
+
+type Fields = Record<string, unknown>;
+
+// The pattern zod uses for `.email()`.
+const EMAIL = /^(?:[A-Za-z0-9_'+-]+\.)*[A-Za-z0-9_'+-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9-]*\.)+[A-Za-z]{2,}$/;
+
+const LEAD_STATUSES = ["new", "contacted", "not_interested"] as const;
+
+export function parseLogin(body: unknown): { password: string } {
+  return parse(body, (fields, issues) => ({
+    // The one text the API does not trim.
+    password: text(fields.password, "password", { min: 1, max: 1_000, isTrimmed: false }, issues),
+  }));
+}
+
+export function parseBusinessInfo(body: unknown): BusinessInfo {
+  return parse(body, (fields, issues) => ({
+    businessName: text(fields.businessName, "businessName", { min: 1, max: 160 }, issues),
+    phone: text(fields.phone, "phone", { max: 256 }, issues),
+    email: email(fields.email, issues),
+    address: text(fields.address, "address", { max: 500 }, issues),
+    storeHours: text(fields.storeHours, "storeHours", { max: 500 }, issues),
+    services: text(fields.services, "services", { max: 4_000 }, issues),
+    customFields: Object.fromEntries(
+      Object.entries((fields.customFields ?? {}) as Fields).map(([key, value]) => {
+        if (key.trim().length > 120) issues.push(`customFields.${key}: Invalid key in record`);
+        return [key.trim(), text(value, `customFields.${key}`, { max: 1_000 }, issues)];
+      }),
+    ),
+  }));
+}
+
+export function parseQaPair(body: unknown): Pick<QaPair, "question" | "answer" | "tags"> {
+  return parse(body, (fields, issues) => {
+    const question = text(fields.question, "question", { min: 1, max: 1_000 }, issues);
+    const answer = text(fields.answer, "answer", { min: 1, max: 8_000 }, issues);
+    const tags = (fields.tags ?? []) as unknown[];
+    if (tags.length > 20) issues.push("tags: Too big: expected array to have <=20 items");
+    return {
+      question,
+      answer,
+      tags: tags.map((tag, index) => text(tag, `tags.${index}`, { min: 1, max: 64 }, issues)),
+    };
+  });
+}
+
+export function parseLeadStatus(body: unknown): Pick<LeadRecord, "status"> {
+  return parse(body, (fields, issues) => {
+    const status = LEAD_STATUSES.find((item) => item === fields.status);
+    if (!status) {
+      const options = LEAD_STATUSES.map((item) => `"${item}"`).join("|");
+      issues.push(`status: Invalid option: expected one of ${options}`);
+    }
+    return { status: status ?? "new" };
+  });
+}
+
+function parse<T>(body: unknown, read: (fields: Fields, issues: string[]) => T): T {
+  const issues: string[] = [];
+  const input = read((body ?? {}) as Fields, issues);
+  if (issues.length > 0) throw new InvalidInput(issues.join("; "));
+  return input;
+}
+
+function text(
+  value: unknown,
+  path: string,
+  { min = 0, max, isTrimmed = true }: { min?: number; max: number; isTrimmed?: boolean },
+  issues: string[],
+): string {
+  if (typeof value !== "string") {
+    issues.push(`${path}: Invalid input: expected string, received ${typeof value}`);
+    return "";
+  }
+  const result = isTrimmed ? value.trim() : value;
+  if (result.length < min) issues.push(`${path}: Too small: expected string to have >=${min} characters`);
+  if (result.length > max) issues.push(`${path}: Too big: expected string to have <=${max} characters`);
+  return result;
+}
+
+/** An address or exactly "": the API refuses an email of only spaces. */
+function email(value: unknown, issues: string[]): string {
+  if (value === "") return "";
+  if (typeof value !== "string") {
+    issues.push("email: Invalid input");
+    return "";
+  }
+  if (!EMAIL.test(value.trim())) issues.push("email: Invalid email address");
+  return text(value, "email", { max: 254 }, issues);
+}

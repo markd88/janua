@@ -1,10 +1,22 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { advanceClockTo } from "./fake-clock.js";
 import { createFakeServer, makeBusinessInfo, makeQaPair, type RecordedRequest } from "./fake-server.js";
 import { renderAdmin } from "./render-admin.js";
 
 const saves = (requests: RecordedRequest[]) =>
   requests.filter((request) => request.method === "PUT" && request.path === "/api/admin/business-info");
+
+/** Makes one edit, and checks that it is sent 800 ms later: not before, and not much after. */
+async function expectAutoSave(requests: RecordedRequest[], edit: () => Promise<void>): Promise<void> {
+  const beforeEdit = Date.now();
+  await edit();
+  const afterEdit = Date.now();
+  await advanceClockTo(beforeEdit + 750);
+  expect(saves(requests)).toHaveLength(0);
+  await advanceClockTo(afterEdit + 800);
+  await waitFor(() => expect(saves(requests)).toHaveLength(1), { timeout: 100 });
+}
 
 describe("business info", () => {
   const businessInfo = makeBusinessInfo({
@@ -37,20 +49,28 @@ describe("business info", () => {
     const { user } = renderAdmin({ route: "/knowledge" });
     const name = await screen.findByDisplayValue("Harbor Dental");
 
-    await user.type(name, " Clinic");
-    // Well short of 800, because real time passes too.
-    await vi.advanceTimersByTimeAsync(400);
-    expect(saves(requests)).toEqual([]);
-    await vi.advanceTimersByTimeAsync(400);
+    await expectAutoSave(requests, () => user.type(name, "s"));
 
     expect(await screen.findByText("Business info saved")).toBeVisible();
     expect(saves(requests).map((request) => request.body)).toEqual([
-      { ...businessInfo, businessName: "Harbor Dental Clinic" },
+      { ...businessInfo, businessName: "Harbor Dentals" },
     ]);
-    expect(name).toHaveValue("Harbor Dental Clinic");
+    expect(name).toHaveValue("Harbor Dentals");
   });
 
-  it("saves at once when Save Business Info is clicked", async () => {
+  it("keeps a space at the end of what is typed after auto-save, although the server trims it", async () => {
+    const { requests, state } = createFakeServer({ businessInfo });
+    const { user } = renderAdmin({ route: "/knowledge" });
+    const name = await screen.findByDisplayValue("Harbor Dental");
+
+    await expectAutoSave(requests, () => user.type(name, " "));
+
+    expect(await screen.findByText("Business info saved")).toBeVisible();
+    expect(state.businessInfo.businessName).toBe("Harbor Dental");
+    expect(name).toHaveValue("Harbor Dental ");
+  });
+
+  it("saves at once, and only once, when Save Business Info is clicked", async () => {
     const { requests } = createFakeServer({ businessInfo });
     const { user } = renderAdmin({ route: "/knowledge" });
 
@@ -59,27 +79,41 @@ describe("business info", () => {
 
     // Sooner than auto-save would.
     expect(await screen.findByText("Business info saved", {}, { timeout: 400 })).toBeVisible();
-    expect(saves(requests)[0]?.body).toEqual({ ...businessInfo, businessName: "Harbor Dental Clinic" });
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(saves(requests).map((request) => request.body)).toEqual([
+      { ...businessInfo, businessName: "Harbor Dental Clinic" },
+    ]);
   });
 
-  it("shows the server's message and keeps the edit when saving fails", async () => {
-    const { failNext, state } = createFakeServer({ businessInfo });
+  it("shows the server's message when the business name is empty", async () => {
+    const { state } = createFakeServer({ businessInfo });
+    const { user } = renderAdmin({ route: "/knowledge" });
+
+    await user.clear(await screen.findByDisplayValue("Harbor Dental"));
+    await user.click(screen.getByRole("button", { name: "Save Business Info" }));
+
+    expect(await screen.findByText(/^businessName: Too small/)).toBeVisible();
+    expect(screen.queryByText("Business info saved")).not.toBeInTheDocument();
+    expect(state.businessInfo.businessName).toBe("Harbor Dental");
+  });
+
+  it("shows the server's message and keeps the edit when auto-save fails", async () => {
+    const { failNext, requests, state } = createFakeServer({ businessInfo });
     const { user } = renderAdmin({ route: "/knowledge" });
     const name = await screen.findByDisplayValue("Harbor Dental");
     failNext("PUT", "/api/admin/business-info", 500, "SERVER_ERROR", "The database is read-only");
 
-    await user.type(name, " Clinic");
-    await vi.advanceTimersByTimeAsync(800);
+    await expectAutoSave(requests, () => user.type(name, "s"));
 
     expect(await screen.findByText("The database is read-only")).toBeVisible();
-    expect(name).toHaveValue("Harbor Dental Clinic");
+    expect(name).toHaveValue("Harbor Dentals");
     expect(screen.queryByText("Business info saved")).not.toBeInTheDocument();
     expect(state.businessInfo.businessName).toBe("Harbor Dental");
   });
 
   it.todo("keeps what is typed while a save is in progress, and saves that too");
   it.todo("saves an edit when the merchant leaves the page before auto-save runs");
-  it.todo("saves once when Save Business Info is clicked before auto-save runs");
+  it.todo("saves once when Save Business Info is clicked and that save takes longer than the auto-save delay");
   it.todo("does not offer an empty form that would overwrite the stored info when loading failed");
   it.todo("saves nothing on load when a custom field has spaces around its value");
 });
@@ -135,7 +169,12 @@ describe("the FAQ", () => {
 
     expect(await screen.findByText("Question 21")).toBeVisible();
     expect(screen.queryByText("Question 1")).not.toBeInTheDocument();
-    expect(requests.at(-1)).toMatchObject({ path: "/api/admin/knowledge", query: { page: "2", limit: "20" } });
+    expect(requests).toContainEqual({
+      method: "GET",
+      path: "/api/admin/knowledge",
+      query: { page: "2", limit: "20" },
+      body: undefined,
+    });
   });
 
   it("adds a question from the Add FAQ dialog", async () => {
@@ -172,6 +211,22 @@ describe("the FAQ", () => {
     expect(requests.some((request) => request.method === "POST")).toBe(false);
   });
 
+  it("shows the server's message when adding a question fails", async () => {
+    const { failNext } = createFakeServer({ knowledge: [walkIns] });
+    const { user } = renderAdmin({ route: "/knowledge" });
+    await screen.findByText("Do you take walk-ins?");
+    failNext("POST", "/api/admin/knowledge", 500, "SERVER_ERROR", "The database is read-only");
+
+    await user.click(screen.getByRole("button", { name: "Add FAQ" }));
+    const dialog = within(screen.getByRole("dialog"));
+    await user.type(dialog.getByRole("textbox", { name: "Question" }), "Do you offer refunds?");
+    await user.type(dialog.getByRole("textbox", { name: "Answer" }), "Within 30 days.");
+    await user.click(dialog.getByRole("button", { name: "Add FAQ" }));
+
+    expect(await screen.findByText("The database is read-only")).toBeVisible();
+    expect(screen.queryByText("Q&A added")).not.toBeInTheDocument();
+  });
+
   // Saves the text as it was: changing it does not work yet, see the first todo below.
   it("saves a question from the editor and keeps its tags", async () => {
     const { requests } = createFakeServer({ knowledge: [walkIns, parking] });
@@ -192,6 +247,19 @@ describe("the FAQ", () => {
       query: {},
       body: { question: "Do you take walk-ins?", answer: "Yes, on weekdays.", tags: ["visit"] },
     });
+  });
+
+  it("changes nothing when editing a question is cancelled", async () => {
+    const { requests } = createFakeServer({ knowledge: [walkIns] });
+    const { user } = renderAdmin({ route: "/knowledge" });
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    const countBefore = requests.length;
+
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+
+    expect(screen.getByRole("row", { name: /Do you take walk-ins\?.*Yes, on weekdays\./ })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+    expect(requests).toHaveLength(countBefore);
   });
 
   it("deletes a question", async () => {

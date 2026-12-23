@@ -1,6 +1,7 @@
 import type { BusinessInfo, ConversationMessage, LeadRecord, QaPair } from "@janua/api/admin-contract";
 import { http, HttpResponse } from "msw/http";
 import { setupServer, type SetupServer } from "msw/node";
+import { InvalidInput, parseBusinessInfo, parseLeadStatus, parseLogin, parseQaPair } from "./request-input.js";
 
 /** What the fake server stores. Tests may change it at any time. */
 export type FakeState = {
@@ -30,7 +31,10 @@ type RouteInput = { id: string; query: Record<string, string>; body: unknown };
 /** The one msw server of a test file. `setup.ts` starts it, and resets it after each test. */
 export const server: SetupServer = setupServer();
 
-/** Answers every `/api/admin/*` route from memory, in the shapes of `packages/api/openapi.json`. */
+/**
+ * Answers every `/api/admin/*` route from memory, in the shapes of `packages/api/openapi.json`.
+ * It trims and refuses input as the API does.
+ */
 export function createFakeServer(seed: Partial<FakeState> = {}): {
   server: SetupServer;
   state: FakeState;
@@ -70,7 +74,12 @@ export function createFakeServer(seed: Partial<FakeState> = {}): {
       const [failure] = failureIndex >= 0 ? failures.splice(failureIndex, 1) : [];
       if (failure) return errorResponse(failure.status, failure.code, failure.message);
       if (!isPublic && !state.authenticated) return errorResponse(401, "AUTH_INVALID", "Admin login required");
-      return respond({ id: String(params.id ?? ""), query, body });
+      try {
+        return respond({ id: String(params.id ?? ""), query, body });
+      } catch (error) {
+        if (error instanceof InvalidInput) return errorResponse(400, "REQUEST_INVALID", error.message);
+        throw error;
+      }
     });
   }
 
@@ -79,7 +88,7 @@ export function createFakeServer(seed: Partial<FakeState> = {}): {
       "POST",
       "/api/admin/login",
       ({ body }) => {
-        if ((body as { password: string }).password !== state.password) {
+        if (parseLogin(body).password !== state.password) {
           return errorResponse(401, "AUTH_INVALID", "Invalid admin password");
         }
         state.authenticated = true;
@@ -118,8 +127,7 @@ export function createFakeServer(seed: Partial<FakeState> = {}): {
     route("GET", "/api/admin/site", () => HttpResponse.json({ site: siteSettings(state) })),
     route("GET", "/api/admin/business-info", () => HttpResponse.json({ businessInfo: state.businessInfo })),
     route("PUT", "/api/admin/business-info", ({ body }) => {
-      const input = body as Omit<BusinessInfo, "customFields"> & Partial<Pick<BusinessInfo, "customFields">>;
-      state.businessInfo = { ...input, customFields: input.customFields ?? {} };
+      state.businessInfo = parseBusinessInfo(body);
       return HttpResponse.json({ businessInfo: state.businessInfo });
     }),
     route("GET", "/api/admin/leads", ({ query }) =>
@@ -129,9 +137,10 @@ export function createFakeServer(seed: Partial<FakeState> = {}): {
       ),
     ),
     route("PATCH", "/api/admin/leads/:id/status", ({ id, body }) => {
+      const { status } = parseLeadStatus(body);
       const lead = state.leads.find((item) => item.id === id);
       if (!lead) return errorResponse(404, "NOT_FOUND", "Lead not found");
-      const updated = { ...lead, status: (body as Pick<LeadRecord, "status">).status };
+      const updated = { ...lead, status };
       state.leads = state.leads.map((item) => (item.id === id ? updated : item));
       return HttpResponse.json({ lead: updated });
     }),
@@ -146,16 +155,15 @@ export function createFakeServer(seed: Partial<FakeState> = {}): {
     ),
     route("POST", "/api/admin/knowledge", ({ body }) => {
       const now = new Date().toISOString();
-      const input = body as Pick<QaPair, "question" | "answer"> & { tags?: string[] };
-      const qaPair = { tags: [], ...input, id: `qa_created_${nextFaqNumber++}`, createdAt: now, updatedAt: now };
+      const qaPair = { ...parseQaPair(body), id: `qa_created_${nextFaqNumber++}`, createdAt: now, updatedAt: now };
       state.knowledge = [...state.knowledge, qaPair];
       return HttpResponse.json({ qaPair }, { status: 201 });
     }),
     route("PUT", "/api/admin/knowledge/:id", ({ id, body }) => {
+      const input = parseQaPair(body);
       const pair = state.knowledge.find((item) => item.id === id);
       if (!pair) return errorResponse(404, "NOT_FOUND", "FAQ not found");
-      const input = body as Pick<QaPair, "question" | "answer"> & { tags?: string[] };
-      const qaPair = { ...pair, tags: [], ...input, updatedAt: new Date().toISOString() };
+      const qaPair = { ...pair, ...input, updatedAt: new Date().toISOString() };
       state.knowledge = state.knowledge.map((item) => (item.id === id ? qaPair : item));
       return HttpResponse.json({ qaPair });
     }),

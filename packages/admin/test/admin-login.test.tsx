@@ -96,5 +96,17 @@ describe("a session that ends while the Admin UI is open", () => {
     expect(screen.queryByText("Business info saved")).not.toBeInTheDocument();
   });
 
+  it("returns to the sign-in page when loading a conversation is refused", async () => {
+    const { state } = createFakeServer({ leads: [makeLead()] });
+    const { user } = renderAdmin();
+    const showConversation = await screen.findByRole("button", { name: "Show conversation" });
+
+    state.authenticated = false;
+    await user.click(showConversation);
+
+    expect(await screen.findByText("Session expired. Please sign in again.")).toBeVisible();
+    expect(screen.getByLabelText("Admin password")).toBeVisible();
+  });
+
   it.todo("stops requesting an open conversation once the session has expired");
 });

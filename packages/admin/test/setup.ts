@@ -13,15 +13,23 @@ server.events.on("request:unhandled", ({ request }) => void unhandled.push(`${re
 beforeAll(() => server.listen({ onUnhandledFrame: "error" }));
 
 afterEach(async () => {
-  cleanup();
-  vi.useRealTimers();
-  // A request the page had just sent must not reach the next test's handlers.
-  await vi.waitUntil(() => inFlight.size === 0);
-  server.resetHandlers();
-  localStorage.clear();
+  let requests: string[];
+  try {
+    cleanup();
+    vi.useRealTimers();
+    // A request the page had just sent must not reach the next test's handlers.
+    // msw reports it a moment after fetch is called, hence the pause.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await vi.waitUntil(() => inFlight.size === 0);
+  } finally {
+    // Also after a timeout, which must fail this test and not the next one.
+    server.resetHandlers();
+    localStorage.clear();
+    inFlight.clear();
+    requests = unhandled.splice(0);
+  }
 
   // The page shows a failed request as an error message, so the test itself might still pass.
-  const requests = unhandled.splice(0);
   if (requests.length > 0) throw new Error(`Requests the fake server does not handle: ${requests.join(", ")}`);
 });
 

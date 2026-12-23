@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { createFakeServer } from "./fake-server.js";
 import { renderAdmin } from "./render-admin.js";
@@ -11,16 +11,20 @@ describe("the install code", () => {
     renderAdmin({ route: "/site" });
 
     expect(await screen.findByRole("heading", { name: "Install widget" })).toBeVisible();
-    expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual(
-      expect.arrayContaining([
-        "Copy the install code.",
-        "Paste it onto your website before the closing body tag.",
-        "Publish your website changes.",
-        "Open your website and test the chat widget.",
-      ]),
-    );
-    // toHaveTextContent compares with every run of whitespace collapsed to one space.
-    await waitFor(() => expect(screen.getByRole("main")).toHaveTextContent(embedCode.replace(/\s+/g, " ")));
+    // The navigation is a list too; the steps are the one in the page itself.
+    const steps = within(screen.getByRole("main")).getByRole("list");
+    expect(
+      within(steps)
+        .getAllByRole("listitem")
+        .map((item) => item.textContent),
+    ).toEqual([
+      "Copy the install code.",
+      "Paste it onto your website before the closing body tag.",
+      "Publish your website changes.",
+      "Open your website and test the chat widget.",
+    ]);
+    // textContent rather than toHaveTextContent, which ignores line breaks.
+    await waitFor(() => expect(screen.getByRole("main").textContent).toContain(embedCode));
   });
 
   it("copies the code to the clipboard", async () => {

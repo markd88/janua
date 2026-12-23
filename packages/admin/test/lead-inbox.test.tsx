@@ -1,9 +1,19 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { advanceClockTo } from "./fake-clock.js";
 import { createFakeServer, makeLead, makeMessage } from "./fake-server.js";
 import { renderAdmin } from "./render-admin.js";
 
 const leadNames = () => screen.getAllByRole("rowheader").map((cell) => cell.textContent);
+
+/** Newest first: "Visitor 21" is alone on the second page. */
+const twentyOneLeads = Array.from({ length: 21 }, (_, index) =>
+  makeLead({
+    id: `lead_${index + 1}`,
+    name: `Visitor ${index + 1}`,
+    createdAt: new Date(Date.UTC(2026, 0, 31 - index)).toISOString(),
+  }),
+);
 
 describe("the lead table", () => {
   it("shows each lead's name, company, phone and email under the column headings", async () => {
@@ -59,14 +69,7 @@ describe("the lead table", () => {
   });
 
   it("loads the second page when there are 21 leads", async () => {
-    const leads = Array.from({ length: 21 }, (_, index) =>
-      makeLead({
-        id: `lead_${index + 1}`,
-        name: `Visitor ${index + 1}`,
-        createdAt: new Date(Date.UTC(2026, 0, 31 - index)).toISOString(),
-      }),
-    );
-    const { requests } = createFakeServer({ leads });
+    const { requests } = createFakeServer({ leads: twentyOneLeads });
     const { user } = renderAdmin();
     await screen.findByText("Visitor 1");
     expect(leadNames()).toHaveLength(20);
@@ -75,11 +78,36 @@ describe("the lead table", () => {
 
     expect(await screen.findByText("Visitor 21")).toBeVisible();
     expect(leadNames()).toEqual(["Visitor 21"]);
-    expect(requests.at(-1)).toMatchObject({
+    expect(requests).toContainEqual({
       method: "GET",
       path: "/api/admin/leads",
       query: { page: "2", limit: "20" },
+      body: undefined,
     });
+  });
+
+  it("stays on the second page when Refresh Leads is clicked there", async () => {
+    const { state } = createFakeServer({ leads: twentyOneLeads });
+    const { user } = renderAdmin();
+    await user.click(await screen.findByRole("button", { name: "Go to next page" }));
+    await screen.findByText("Visitor 21");
+    state.leads = [
+      ...state.leads,
+      makeLead({ id: "lead_22", name: "Visitor 22", createdAt: "2025-12-01T09:00:00.000Z" }),
+    ];
+
+    await user.click(screen.getByRole("button", { name: "Refresh Leads" }));
+
+    expect(await screen.findByText("Visitor 22")).toBeVisible();
+    expect(leadNames()).toEqual(["Visitor 21", "Visitor 22"]);
+  });
+
+  it("shows the server's message when the first load fails", async () => {
+    const { failNext } = createFakeServer();
+    failNext("GET", "/api/admin/leads", 500, "SERVER_ERROR", "The database is unavailable");
+    renderAdmin();
+
+    expect(await screen.findByText("The database is unavailable")).toBeVisible();
   });
 
   it("saves a new status and says so", async () => {
@@ -166,6 +194,43 @@ describe("a lead's conversation", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
+  it("shows who said each message", async () => {
+    createFakeServer({
+      leads: [lead],
+      messages: {
+        conversation_9: [
+          makeMessage({ role: "user", content: "Do you have time on Friday?" }),
+          makeMessage({ role: "assistant", content: "Yes, at 3pm." }),
+        ],
+      },
+    });
+    const { user } = renderAdmin();
+
+    await user.click(await screen.findByRole("button", { name: "Show conversation" }));
+    await screen.findByText("Yes, at 3pm.");
+
+    expect(screen.getByRole("dialog")).toHaveTextContent(
+      /user\s*Do you have time on Friday\?.*assistant\s*Yes, at 3pm\./,
+    );
+  });
+
+  it("shows the server's message in the dialog when the messages cannot be loaded", async () => {
+    const { failNext } = createFakeServer({ leads: [lead] });
+    const { user } = renderAdmin();
+    failNext(
+      "GET",
+      "/api/admin/conversations/conversation_9/messages",
+      500,
+      "SERVER_ERROR",
+      "The database is unavailable",
+    );
+
+    await user.click(await screen.findByRole("button", { name: "Show conversation" }));
+
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(await dialog.findByText("The database is unavailable")).toBeVisible();
+  });
+
   it("says so when the conversation has no messages", async () => {
     createFakeServer({ leads: [lead] });
     const { user } = renderAdmin();
@@ -193,19 +258,26 @@ describe("a lead's conversation", () => {
     expect(screen.getAllByText(/^Message \d+$/)).toHaveLength(101);
   });
 
-  it("shows a new message within 2 seconds while open, and stops asking once closed", async () => {
+  it("asks for new messages every 2 seconds while open, and stops once closed", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const { state, requests } = createFakeServer({
       leads: [lead],
       messages: { conversation_9: [makeMessage({ content: "First message" })] },
     });
     const { user } = renderAdmin();
-    await user.click(await screen.findByRole("button", { name: "Show conversation" }));
-    await screen.findByText("First message");
+    const showConversation = await screen.findByRole("button", { name: "Show conversation" });
+    const loads = () => requests.filter((request) => request.path.endsWith("/conversation_9/messages"));
 
+    const beforeOpening = Date.now();
+    await user.click(showConversation);
+    const afterOpening = Date.now();
+    await screen.findByText("First message");
     state.messages.conversation_9?.push(makeMessage({ content: "Second message" }));
-    expect(screen.queryByText("Second message")).not.toBeInTheDocument();
-    await vi.advanceTimersByTimeAsync(2_000);
+
+    await advanceClockTo(beforeOpening + 1_950);
+    expect(loads()).toHaveLength(1);
+    await advanceClockTo(afterOpening + 2_000);
+    await waitFor(() => expect(loads()).toHaveLength(2), { timeout: 100 });
     expect(await screen.findByText("Second message")).toBeVisible();
 
     await user.click(screen.getByRole("button", { name: "Close" }));
