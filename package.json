@@ -12,6 +12,8 @@
     "db:migrate": "pnpm --filter @janua/api db:migrate",
     "gen:openapi": "pnpm --filter @janua/api gen:openapi",
     "check:openapi": "pnpm gen:openapi && git diff --exit-code packages/api/openapi.json",
+    "gen:api-client": "pnpm --filter @janua/api-client-generator generate",
+    "check:api-client": "pnpm gen:api-client && git diff --exit-code packages/admin/src/api-client",
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
     "test": "pnpm -r test",

@@ -32,6 +32,8 @@ jobs:
         run: pnpm check
       - name: Check that the OpenAPI contract is up to date
         run: pnpm check:openapi
+      - name: Check that the Admin's API client is up to date
+        run: pnpm check:api-client
 
   docker:
     runs-on: ubuntu-latest

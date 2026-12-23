@@ -1,6 +1,7 @@
 packages/widget
 pnpm-lock.yaml
 **/dist
+packages/admin/src/api-client
 packages/api/openapi.json
 packages/api/src/db/migrations
 .superpowers

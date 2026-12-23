@@ -12,6 +12,7 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc .pnpmfile.mjs ./
 COPY packages/api/package.json packages/api/package.json
 COPY packages/widget/package.json packages/widget/package.json
 COPY packages/admin/package.json packages/admin/package.json
+COPY packages/api-client-generator/package.json packages/api-client-generator/package.json
 
 FROM manifests AS deps
 RUN pnpm install --frozen-lockfile

@@ -80,7 +80,7 @@ Add a parameter, an option or an abstraction when a second caller needs it, not 
 
 - **Only add versions published at least 24 hours ago.** Malicious releases are often found and removed within a day. pnpm 12 prefers older versions by default, but falls back to a newer one when nothing else matches, so check the publish date when you pin an exact version. Never add `minimumReleaseAgeExclude`.
 - **Commit `pnpm-lock.yaml`** with the `package.json` change. CI installs with `--frozen-lockfile`.
-- **The project builds with TypeScript 7, and lint uses TypeScript 6.** `typescript-eslint` needs a compiler API that 7 does not have, so `.pnpmfile.mjs` gives the lint packages a private copy of 6. Do not downgrade the project's `typescript` to fix a lint problem.
+- **The project builds with TypeScript 7, and lint uses TypeScript 6.** `typescript-eslint` needs a compiler API that 7 does not have, so `.pnpmfile.mjs` gives the lint packages a private copy of 6. Do not downgrade the project's `typescript` to fix a lint problem. The generator of the Admin's API client has the same limit, so it is installed in a package of its own, `packages/api-client-generator`.
 
 ## Before you commit
 
@@ -88,8 +88,9 @@ Add a parameter, an option or an abstraction when a second caller needs it, not 
 pnpm lint           # ESLint and Prettier
 pnpm check          # build, type-check and test
 pnpm check:openapi  # after staging openapi.json, if a route or schema changed
+pnpm check:api-client  # after staging packages/admin/src/api-client, if openapi.json changed
 ```
 
-`pnpm check` does not run lint, so run both. `pnpm format` fixes formatting. CI has two independent jobs: one runs all three, the other builds the Docker image and smoke-tests it. Either can fail without stopping the other.
+`pnpm check` does not run lint, so run both. `pnpm format` fixes formatting. CI has two independent jobs: one runs all four, the other builds the Docker image and smoke-tests it. Either can fail without stopping the other.
 
 Record every change to the HTTP API, environment variables, `agent-config.json` or the database schema in [`CHANGELOG.md`](../../CHANGELOG.md): people who host Janua read it before upgrading.

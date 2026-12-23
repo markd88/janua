@@ -1,0 +1,14 @@
+{
+  "name": "@janua/api-client-generator",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Generates the Admin's API client. A package of its own because the generator needs TypeScript 6, and the project uses 7.",
+  "type": "module",
+  "scripts": {
+    "generate": "cd ../admin && openapi-ts"
+  },
+  "devDependencies": {
+    "@hey-api/openapi-ts": "0.99.0",
+    "typescript": "~6.0.3"
+  }
+}
