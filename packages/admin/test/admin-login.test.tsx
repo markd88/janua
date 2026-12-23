@@ -94,6 +94,29 @@ describe("signing in", () => {
     expect(screen.queryByRole("link", { name: "Lead Inbox" })).not.toBeInTheDocument();
   });
 
+  it("stays on the sign-in page with an error when the answer to the session check is empty", async () => {
+    const { server } = createFakeServer();
+    server.use(http.get("/api/admin/session", () => new HttpResponse(null, { status: 200 })));
+    renderAdmin();
+
+    expect(await screen.findByText("The server sent a response the Admin could not read.")).toBeVisible();
+    expect(screen.getByLabelText("Admin password")).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Lead Inbox" })).not.toBeInTheDocument();
+  });
+
+  it("stays on the sign-in page with an error when the answer to the password is empty", async () => {
+    const { server, state } = createFakeServer({ authenticated: false });
+    server.use(http.post("/api/admin/login", () => new HttpResponse(null, { status: 200 })));
+    const { user } = renderAdmin();
+
+    await user.type(await screen.findByLabelText("Admin password"), state.password);
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+
+    expect(await screen.findByText("The server sent a response the Admin could not read.")).toBeVisible();
+    expect(screen.getByLabelText("Admin password")).toBeVisible();
+    expect(screen.queryByText("Signed in")).not.toBeInTheDocument();
+  });
+
   it("goes straight in when a session exists", async () => {
     const { requests } = createFakeServer();
     renderAdmin();

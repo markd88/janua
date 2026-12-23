@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { getAdminSession } from "../../lib/api.js";
-import { toApiError } from "../../lib/api-error.js";
+import { toApiError, unreadableResponseError } from "../../lib/api-error.js";
 import { sessionQueryKey, type Session } from "../../lib/session.js";
 
 /**
@@ -14,7 +14,8 @@ export function useSession(): Session | "checking" {
 
 async function fetchSession(): Promise<Session> {
   try {
-    await getAdminSession();
+    const { authenticated } = await getAdminSession();
+    if (authenticated !== true) throw unreadableResponseError();
     return "signed-in";
   } catch (error) {
     // Not signed in yet, which is no reason for an error message.

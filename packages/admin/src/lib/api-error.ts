@@ -14,13 +14,16 @@ export class ApiError extends Error {
 export function toApiError(error: unknown, status = 0): ApiError {
   if (error instanceof ApiError) return error;
   // Thrown by JSON.parse, for a successful response.
-  if (error instanceof SyntaxError) {
-    return new ApiError(0, undefined, "The server sent a response the Admin could not read.");
-  }
+  if (error instanceof SyntaxError) return unreadableResponseError();
   if (error instanceof Error) return new ApiError(0, undefined, error.message);
   const { code, message } = readErrorBody(error);
   if (message) return new ApiError(status, code, message);
   return new ApiError(status, code, status ? `Admin request failed: ${status}` : "Failed to load admin");
+}
+
+/** For a successful response without the expected content, for example from a proxy. */
+export function unreadableResponseError(): ApiError {
+  return new ApiError(0, undefined, "The server sent a response the Admin could not read.");
 }
 
 /** Whether the server refused the request because it is not signed in, or because the password is wrong. */
