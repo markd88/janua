@@ -1,15 +1,9 @@
-import { Fragment, useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+// Temporary: the old pages, which legacy-pages.tsx connects to the server. Features replace them one by one.
+import { Fragment, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import {
   Box,
   Button,
-  CssBaseline,
-  Divider,
-  Drawer,
   FormControl,
-  List,
-  ListItemButton,
-  ListItemIcon,
-  ListItemText,
   MenuItem,
   Paper,
   Select,
@@ -23,41 +17,20 @@ import {
   TableSortLabel,
   Toolbar,
   Tooltip,
-  ThemeProvider,
   Typography,
   createTheme,
 } from "@mui/material";
 import type { BusinessInfo, ConversationMessage, LeadRecord, QaPair } from "@janua/api/admin-contract";
-import { Link, Navigate, NavLink, Route, Routes } from "react-router-dom";
+import { Link } from "react-router-dom";
 
 type BusinessInfoDraft = Omit<BusinessInfo, "customFields"> & {
   customFields: Array<{ key: string; value: string }>;
 };
 
-type KnowledgeInput = Pick<QaPair, "question" | "answer" | "tags">;
+export type KnowledgeInput = Pick<QaPair, "question" | "answer" | "tags">;
 
 type SiteSettings = {
   embedCode: string;
-};
-
-type AdminSettingsPayload = {
-  businessInfo: BusinessInfo;
-  site: SiteSettings;
-  runtime: {
-    nodeEnv: string;
-    publicBaseUrl: string;
-    databaseConfigured: boolean;
-    rateLimitEnabled: boolean;
-    trustProxy: boolean;
-    securityHeadersEnabled: boolean;
-    conversationCleanupEnabled: boolean;
-  };
-  secrets: Record<string, { configured: boolean; masked: string }>;
-};
-
-type AdminSessionPayload = {
-  authenticated: boolean;
-  expiresAt?: string;
 };
 
 type PaginationState = {
@@ -65,13 +38,6 @@ type PaginationState = {
   limit: number;
   total: number;
 };
-
-type ListPage<T> = {
-  items: T[];
-  pagination: PaginationState;
-};
-
-type AdminPage = "leads" | "knowledge" | "site";
 
 type SortOrder = "asc" | "desc";
 
@@ -90,38 +56,6 @@ type FaqColumn = {
   label: string;
 };
 
-const pageMeta: Record<AdminPage, { label: string }> = {
-  leads: {
-    label: "Lead Inbox",
-  },
-  knowledge: {
-    label: "Business Knowledge",
-  },
-  site: {
-    label: "Website Widget",
-  },
-};
-
-const emptyBusinessInfo: BusinessInfo = {
-  businessName: "",
-  phone: "",
-  email: "",
-  address: "",
-  storeHours: "",
-  services: "",
-  customFields: {},
-};
-
-const emptySiteSettings: SiteSettings = {
-  embedCode: "",
-};
-
-const defaultPagination: PaginationState = {
-  page: 1,
-  limit: 20,
-  total: 0,
-};
-
 const leadColumns: LeadColumn[] = [
   { id: "name", label: "Name" },
   { id: "phone", label: "Phone" },
@@ -135,10 +69,7 @@ const faqColumns: FaqColumn[] = [
   { id: "answer", label: "Answer" },
 ];
 
-const drawerWidth = 292;
-const collapsedDrawerWidth = 88;
-
-const adminTheme = createTheme({
+export const adminTheme = createTheme({
   palette: {
     mode: "light",
     background: {
@@ -171,528 +102,10 @@ const adminTheme = createTheme({
         },
       },
     },
-    MuiDrawer: {
-      styleOverrides: {
-        paper: {
-          background: "rgba(255, 255, 255, 0.74)",
-          backdropFilter: "saturate(180%) blur(24px)",
-          borderColor: "rgba(29, 29, 31, 0.1)",
-        },
-      },
-    },
   },
 });
 
-/** The whole Admin UI. The caller provides the router. */
-export function AdminApp() {
-  return (
-    <ThemeProvider theme={adminTheme}>
-      <CssBaseline />
-      <App />
-    </ThemeProvider>
-  );
-}
-
-function App() {
-  const [sidebarCollapsed, setSidebarCollapsed] = useLocalStorage("janua:sidebarCollapsed", "false");
-  const [authState, setAuthState] = useState<"checking" | "authenticated" | "unauthenticated">("checking");
-  const [businessInfo, setBusinessInfo] = useState<BusinessInfo>(emptyBusinessInfo);
-  const [qaPairs, setQaPairs] = useState<QaPair[]>([]);
-  const [leads, setLeads] = useState<LeadRecord[]>([]);
-  const [leadPagination, setLeadPagination] = useState<PaginationState>(defaultPagination);
-  const [knowledgePagination, setKnowledgePagination] = useState<PaginationState>(defaultPagination);
-  const [siteSettings, setSiteSettings] = useState<SiteSettings>(emptySiteSettings);
-  const [status, setStatus] = useState<{ message: string; isError: boolean } | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
-  const [transcript, setTranscript] = useState<{
-    conversationId: string;
-    messages: ConversationMessage[];
-    loading: boolean;
-    error?: string;
-    lastUpdatedAt?: string;
-  } | null>(null);
-
-  const api = useMemo(() => createAdminApi(), []);
-  const isCollapsed = sidebarCollapsed === "true";
-
-  useEffect(() => {
-    void checkSession();
-  }, [api]);
-
-  useEffect(() => {
-    if (authState !== "authenticated") return;
-    void reloadAll();
-  }, [authState, api]);
-
-  useEffect(() => {
-    if (!toast) return;
-    const timer = window.setTimeout(() => setToast(null), 2_000);
-    return () => window.clearTimeout(timer);
-  }, [toast]);
-
-  useEffect(() => {
-    if (!transcript?.conversationId) return;
-    const conversationId = transcript.conversationId;
-    const timer = window.setInterval(() => {
-      void loadTranscript(conversationId, { background: true });
-    }, 2_000);
-    return () => window.clearInterval(timer);
-  }, [transcript?.conversationId]);
-
-  async function reloadAll(): Promise<void> {
-    try {
-      const [settingsBody, knowledge, leadBody] = await Promise.all([
-        api.get<{ settings: AdminSettingsPayload }>("/api/admin/settings"),
-        api.get<ListPage<QaPair>>(adminListPath("/api/admin/knowledge", knowledgePagination)),
-        api.get<ListPage<LeadRecord>>(adminListPath("/api/admin/leads", leadPagination)),
-      ]);
-      setBusinessInfo(settingsBody.settings.businessInfo);
-      setQaPairs(knowledge.items);
-      setLeads(leadBody.items);
-      setKnowledgePagination(knowledge.pagination);
-      setLeadPagination(leadBody.pagination);
-      setSiteSettings(settingsBody.settings.site);
-      setStatus(null);
-    } catch (error) {
-      if (handleAuthError(error)) return;
-      setStatus({ message: errorMessage(error), isError: true });
-    }
-  }
-
-  const handleAuthError = useCallback((error: unknown): boolean => {
-    if (error instanceof AdminApiError && error.status === 401 && error.code === "AUTH_INVALID") {
-      setAuthState("unauthenticated");
-      setStatus({ message: "Session expired. Please sign in again.", isError: true });
-      return true;
-    }
-    return false;
-  }, []);
-
-  async function checkSession(): Promise<void> {
-    try {
-      await api.get<AdminSessionPayload>("/api/admin/session");
-      setAuthState("authenticated");
-      setStatus(null);
-    } catch (error) {
-      if (error instanceof AdminApiError && error.status === 401) {
-        setAuthState("unauthenticated");
-        return;
-      }
-      setAuthState("unauthenticated");
-      setStatus({ message: errorMessage(error), isError: true });
-    }
-  }
-
-  async function login(input: { password: string }): Promise<void> {
-    try {
-      await api.login(input);
-      setAuthState("authenticated");
-      setStatus(null);
-      setToast("Signed in");
-    } catch (error) {
-      setAuthState("unauthenticated");
-      setStatus({ message: errorMessage(error), isError: true });
-    }
-  }
-
-  async function refreshLeads(page = leadPagination.page): Promise<void> {
-    try {
-      const body = await api.get<ListPage<LeadRecord>>(adminListPath("/api/admin/leads", { ...leadPagination, page }));
-      setLeads(body.items);
-      setLeadPagination(body.pagination);
-      setToast("Leads refreshed");
-    } catch (error) {
-      if (handleAuthError(error)) return;
-      setStatus({ message: errorMessage(error), isError: true });
-    }
-  }
-
-  async function refreshKnowledge(page = knowledgePagination.page): Promise<void> {
-    try {
-      const body = await api.get<ListPage<QaPair>>(
-        adminListPath("/api/admin/knowledge", { ...knowledgePagination, page }),
-      );
-      setQaPairs(body.items);
-      setKnowledgePagination(body.pagination);
-    } catch (error) {
-      if (handleAuthError(error)) return;
-      setStatus({ message: errorMessage(error), isError: true });
-    }
-  }
-
-  async function loadTranscript(conversationId: string, options: { background?: boolean } = {}): Promise<void> {
-    if (!options.background) {
-      setTranscript({ conversationId, messages: [], loading: true });
-    }
-    try {
-      const path = `/api/admin/conversations/${encodeURIComponent(conversationId)}/messages`;
-      const messages: ConversationMessage[] = [];
-      for (let page = 1, total = 1; messages.length < total; page += 1) {
-        const body = await api.get<ListPage<ConversationMessage>>(adminListPath(path, { page, limit: 100 }));
-        if (body.items.length === 0) break;
-        messages.push(...body.items);
-        total = body.pagination.total;
-      }
-      setTranscript({
-        conversationId,
-        messages,
-        loading: false,
-        lastUpdatedAt: new Date().toISOString(),
-      });
-    } catch (error) {
-      if (handleAuthError(error)) return;
-      setTranscript((current) => ({
-        conversationId,
-        messages: options.background && current?.conversationId === conversationId ? current.messages : [],
-        loading: false,
-        error: errorMessage(error),
-        lastUpdatedAt: current?.conversationId === conversationId ? current.lastUpdatedAt : undefined,
-      }));
-    }
-  }
-
-  async function openTranscript(conversationId: string): Promise<void> {
-    await loadTranscript(conversationId);
-  }
-
-  const saveBusinessInfo = useCallback(
-    async (next: BusinessInfo): Promise<void> => {
-      try {
-        await api.put("/api/admin/business-info", next);
-        setBusinessInfo(next);
-        setToast("Business info saved");
-      } catch (error) {
-        if (handleAuthError(error)) return;
-        setStatus({ message: errorMessage(error), isError: true });
-      }
-    },
-    [api, handleAuthError],
-  );
-
-  async function createKnowledge(input: KnowledgeInput): Promise<void> {
-    try {
-      await api.post("/api/admin/knowledge", input);
-      await refreshKnowledge(1);
-      setToast("Q&A added");
-    } catch (error) {
-      if (handleAuthError(error)) return;
-      setStatus({ message: errorMessage(error), isError: true });
-    }
-  }
-
-  async function updateKnowledge(id: string, input: KnowledgeInput): Promise<void> {
-    try {
-      await api.put(`/api/admin/knowledge/${encodeURIComponent(id)}`, input);
-      await refreshKnowledge();
-      setToast("Q&A updated");
-    } catch (error) {
-      if (handleAuthError(error)) return;
-      setStatus({ message: errorMessage(error), isError: true });
-    }
-  }
-
-  async function deleteKnowledge(id: string): Promise<void> {
-    try {
-      await api.delete(`/api/admin/knowledge/${encodeURIComponent(id)}`);
-      await refreshKnowledge();
-      setToast("Q&A deleted");
-    } catch (error) {
-      if (handleAuthError(error)) return;
-      setStatus({ message: errorMessage(error), isError: true });
-    }
-  }
-
-  async function updateLeadStatus(id: string, nextStatus: LeadRecord["status"]): Promise<void> {
-    try {
-      const body = await api.patch<{ lead: LeadRecord }>(`/api/admin/leads/${encodeURIComponent(id)}/status`, {
-        status: nextStatus,
-      });
-      setLeads((items) => items.map((lead) => (lead.id === id ? body.lead : lead)));
-      setToast("Lead status updated");
-    } catch (error) {
-      if (handleAuthError(error)) return;
-      setStatus({ message: errorMessage(error), isError: true });
-    }
-  }
-
-  if (authState === "checking") {
-    return (
-      <main className="login-page">
-        <section className="login-card">
-          <h1>Janua Admin</h1>
-          <p>Checking your session...</p>
-        </section>
-      </main>
-    );
-  }
-
-  if (authState === "unauthenticated") {
-    return <AdminLogin status={status} onSubmit={(input) => void login(input)} />;
-  }
-
-  return (
-    <>
-      <Box sx={{ display: "flex", minHeight: "100vh", bgcolor: "background.default" }}>
-        <Drawer
-          variant="permanent"
-          sx={{
-            width: isCollapsed ? collapsedDrawerWidth : drawerWidth,
-            flexShrink: 0,
-            "& .MuiDrawer-paper": {
-              boxSizing: "border-box",
-              width: isCollapsed ? collapsedDrawerWidth : drawerWidth,
-              px: 2.5,
-              py: 3.5,
-              transition: "width 180ms ease",
-              overflowX: "hidden",
-              display: "flex",
-              flexDirection: "column",
-            },
-          }}
-        >
-          <Box
-            sx={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: isCollapsed ? "center" : "space-between",
-              gap: 1.5,
-            }}
-          >
-            <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, minWidth: 0 }}>
-              <Box className="brand__mark" component="span">
-                J
-              </Box>
-              {!isCollapsed ? (
-                <Box sx={{ minWidth: 0 }}>
-                  <Typography
-                    variant="h5"
-                    component="h1"
-                    sx={{ fontWeight: 760, letterSpacing: "-0.03em", lineHeight: 1 }}
-                  >
-                    Janua
-                  </Typography>
-                </Box>
-              ) : null}
-            </Box>
-          </Box>
-          <Divider sx={{ my: 3 }} />
-          <List aria-label="Admin sections" sx={{ display: "grid", gap: 0.75 }}>
-            {(["leads", "knowledge", "site"] as AdminPage[]).map((page) => (
-              <NavLink className="mui-nav-link" to={adminPagePath(page)} title={pageMeta[page].label} key={page}>
-                {({ isActive }) => (
-                  <ListItemButton
-                    selected={isActive}
-                    sx={{
-                      minHeight: 52,
-                      justifyContent: isCollapsed ? "center" : "flex-start",
-                      borderRadius: 2,
-                      px: isCollapsed ? 1 : 1.5,
-                      "&.Mui-selected": {
-                        bgcolor: "rgba(0, 122, 255, 0.1)",
-                        color: "text.primary",
-                      },
-                      "&.Mui-selected:hover": {
-                        bgcolor: "rgba(0, 122, 255, 0.14)",
-                      },
-                    }}
-                  >
-                    <ListItemIcon
-                      sx={{
-                        minWidth: isCollapsed ? 0 : 42,
-                        color: isActive ? "primary.main" : "text.secondary",
-                        justifyContent: "center",
-                      }}
-                    >
-                      <Box className="mui-nav-icon" component="span">
-                        <NavGlyph page={page} />
-                      </Box>
-                    </ListItemIcon>
-                    {!isCollapsed ? (
-                      <ListItemText
-                        primary={pageMeta[page].label}
-                        slotProps={{ primary: { sx: { fontWeight: 700, fontSize: 14 } } }}
-                      />
-                    ) : null}
-                  </ListItemButton>
-                )}
-              </NavLink>
-            ))}
-          </List>
-          <Box sx={{ mt: "auto", pt: 2 }}>
-            <Divider sx={{ mb: 1.5 }} />
-            <ListItemButton
-              aria-label={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-              aria-expanded={!isCollapsed}
-              onClick={() => setSidebarCollapsed(isCollapsed ? "false" : "true")}
-              sx={{
-                minHeight: 48,
-                justifyContent: "center",
-                borderRadius: 2,
-                px: 1,
-                color: "text.secondary",
-              }}
-            >
-              <ListItemIcon
-                sx={{
-                  minWidth: 0,
-                  color: "text.secondary",
-                  justifyContent: "center",
-                }}
-              >
-                <Box className="mui-nav-icon" component="span">
-                  <ChevronGlyph direction={isCollapsed ? "right" : "left"} />
-                </Box>
-              </ListItemIcon>
-            </ListItemButton>
-          </Box>
-        </Drawer>
-        <Box component="main" sx={{ flexGrow: 1, minWidth: 0 }}>
-          <Box className="content">
-            {status ? <div className={`status ${status.isError ? "status--error" : ""}`}>{status.message}</div> : null}
-            <Routes>
-              <Route index element={<Navigate to="leads" replace />} />
-              <Route
-                path="leads"
-                element={
-                  <LeadCenter
-                    leads={leads}
-                    pagination={leadPagination}
-                    onRefresh={() => void refreshLeads()}
-                    onPageChange={(page) => void refreshLeads(page)}
-                    onOpenTranscript={openTranscript}
-                    onUpdateStatus={(id, nextStatus) => void updateLeadStatus(id, nextStatus)}
-                  />
-                }
-              />
-              <Route
-                path="knowledge"
-                element={
-                  <KnowledgeBase
-                    businessInfo={businessInfo}
-                    qaPairs={qaPairs}
-                    pagination={knowledgePagination}
-                    onPageChange={(page) => void refreshKnowledge(page)}
-                    onSaveBusinessInfo={saveBusinessInfo}
-                    onCreateKnowledge={createKnowledge}
-                    onUpdateKnowledge={updateKnowledge}
-                    onDeleteKnowledge={deleteKnowledge}
-                  />
-                }
-              />
-              <Route path="site" element={<SiteInstallPage settings={siteSettings} />} />
-              <Route path="*" element={<Navigate to="/leads" replace />} />
-            </Routes>
-          </Box>
-        </Box>
-      </Box>
-      {transcript ? <ConversationModal transcript={transcript} onClose={() => setTranscript(null)} /> : null}
-      {toast ? <div className="toast">{toast}</div> : null}
-    </>
-  );
-}
-
-function AdminLogin({
-  status,
-  onSubmit,
-}: {
-  status: { message: string; isError: boolean } | null;
-  onSubmit: (value: { password: string }) => void;
-}) {
-  const [password, setPassword] = useState("");
-
-  function submit(event: FormEvent<HTMLFormElement>): void {
-    event.preventDefault();
-    if (password) onSubmit({ password });
-  }
-
-  return (
-    <main className="login-page">
-      <form className="login-card" onSubmit={submit}>
-        <h1>Janua Admin</h1>
-        <p>
-          Enter your Admin password. The default is <code>admin-key</code>.
-        </p>
-        <p>
-          For production, set a stronger password in <code>config/agent-config.json</code> under{" "}
-          <code>admin.password</code>.
-        </p>
-        {status ? <div className={`status ${status.isError ? "status--error" : ""}`}>{status.message}</div> : null}
-        <label>
-          Admin password
-          <input
-            autoFocus
-            autoComplete="current-password"
-            type="password"
-            value={password}
-            onChange={(event) => setPassword(event.currentTarget.value)}
-          />
-        </label>
-        <button type="submit">Sign in</button>
-      </form>
-    </main>
-  );
-}
-
-function NavGlyph({ page }: { page: AdminPage }) {
-  if (page === "leads") {
-    return (
-      <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none">
-        <path d="M6 7.5a4 4 0 1 1 8 0 4 4 0 0 1-8 0Z" stroke="currentColor" strokeWidth="1.8" />
-        <path
-          d="M3.75 20.25c.7-3.55 3.05-5.4 6.25-5.4 2.18 0 3.96.86 5.08 2.52"
-          stroke="currentColor"
-          strokeLinecap="round"
-          strokeWidth="1.8"
-        />
-        <path
-          d="M16.25 10.25h3.5a1.5 1.5 0 0 1 1.5 1.5v5.5a1.5 1.5 0 0 1-1.5 1.5h-4.2l-2.3 2v-9a1.5 1.5 0 0 1 1.5-1.5h1.5Z"
-          stroke="currentColor"
-          strokeLinejoin="round"
-          strokeWidth="1.8"
-        />
-      </svg>
-    );
-  }
-
-  if (page === "knowledge") {
-    return (
-      <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none">
-        <path
-          d="M5.75 4.75h5.1c1.1 0 1.9.8 1.9 1.9v12.6c0-1.1-.8-1.9-1.9-1.9h-5.1v-12.6Z"
-          stroke="currentColor"
-          strokeLinejoin="round"
-          strokeWidth="1.8"
-        />
-        <path
-          d="M18.25 4.75h-5.1c-1.1 0-1.9.8-1.9 1.9v12.6c0-1.1.8-1.9 1.9-1.9h5.1v-12.6Z"
-          stroke="currentColor"
-          strokeLinejoin="round"
-          strokeWidth="1.8"
-        />
-        <path d="M8.25 8h2M8.25 11h2M14 8h2M14 11h2" stroke="currentColor" strokeLinecap="round" strokeWidth="1.6" />
-      </svg>
-    );
-  }
-
-  return (
-    <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none">
-      <rect x="4.25" y="5.25" width="15.5" height="13.5" rx="2.25" stroke="currentColor" strokeWidth="1.8" />
-      <path d="M4.75 9.25h14.5" stroke="currentColor" strokeLinecap="round" strokeWidth="1.8" />
-      <path d="M8 15.25h4.5" stroke="currentColor" strokeLinecap="round" strokeWidth="1.8" />
-    </svg>
-  );
-}
-
-function ChevronGlyph({ direction }: { direction: "left" | "right" }) {
-  const points = direction === "left" ? "14.5 6.5 9 12 14.5 17.5" : "9.5 6.5 15 12 9.5 17.5";
-  return (
-    <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none">
-      <path d={`M${points}`} stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" />
-    </svg>
-  );
-}
-
-function LeadCenter({
+export function LeadCenter({
   leads,
   pagination,
   onRefresh,
@@ -851,7 +264,7 @@ function EmptyState({
   );
 }
 
-function KnowledgeBase({
+export function KnowledgeBase({
   businessInfo,
   qaPairs,
   pagination,
@@ -1180,7 +593,7 @@ function FaqModal({
   );
 }
 
-function SiteInstallPage({ settings }: { settings: SiteSettings }) {
+export function SiteInstallPage({ settings }: { settings: SiteSettings }) {
   const hasEmbedCode = settings.embedCode.trim().length > 0;
 
   async function copyEmbedCode(): Promise<void> {
@@ -1272,7 +685,7 @@ function highlightHtmlLine(line: string): ReactNode {
   );
 }
 
-function ConversationModal({
+export function ConversationModal({
   transcript,
   onClose,
 }: {
@@ -1411,80 +824,10 @@ function compareLeadValues(a: string | number, b: string | number): number {
   return String(a).localeCompare(String(b));
 }
 
-function createAdminApi() {
-  async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-    const response = await fetch(path, {
-      ...init,
-      credentials: "include",
-      headers: {
-        "Content-Type": "application/json",
-        ...init.headers,
-      },
-    });
-    if (!response.ok) {
-      const body = await response.json().catch(() => undefined);
-      throw new AdminApiError(
-        response.status,
-        body?.error?.code,
-        body?.error?.message ?? `Admin request failed: ${response.status}`,
-      );
-    }
-    return (response.status === 204 ? undefined : await response.json()) as T;
-  }
-
-  return {
-    get: <T,>(path: string) => request<T>(path),
-    post: <T,>(path: string, body: unknown) => request<T>(path, { method: "POST", body: JSON.stringify(body) }),
-    put: <T,>(path: string, body: unknown) => request<T>(path, { method: "PUT", body: JSON.stringify(body) }),
-    patch: <T,>(path: string, body: unknown) => request<T>(path, { method: "PATCH", body: JSON.stringify(body) }),
-    delete: <T,>(path: string) => request<T>(path, { method: "DELETE" }),
-    login: (body: { password: string }) =>
-      request<AdminSessionPayload>("/api/admin/login", { method: "POST", body: JSON.stringify(body) }),
-    logout: () => request<{ success: boolean }>("/api/admin/logout", { method: "POST", body: JSON.stringify({}) }),
-  };
-}
-
-class AdminApiError extends Error {
-  constructor(
-    readonly status: number,
-    readonly code: string | undefined,
-    message: string,
-  ) {
-    super(message);
-  }
-}
-
-function useLocalStorage(key: string, initialValue: string): [string, (value: string) => void] {
-  const [value, setValue] = useState(() => localStorage.getItem(key) ?? initialValue);
-
-  function update(next: string): void {
-    setValue(next);
-    if (next) {
-      localStorage.setItem(key, next);
-    } else {
-      localStorage.removeItem(key);
-    }
-  }
-
-  return [value, update];
-}
-
-function adminPagePath(page: AdminPage): string {
-  return `/${page}`;
-}
-
 function formatDate(value: string): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
   return date.toLocaleString();
-}
-
-function adminListPath(path: string, pagination: Pick<PaginationState, "page" | "limit">): string {
-  const params = new URLSearchParams({
-    page: String(pagination.page),
-    limit: String(pagination.limit),
-  });
-  return `${path}?${params.toString()}`;
 }
 
 function scheduleDebouncedSave(save: () => Promise<void>): () => void {
@@ -1515,8 +858,4 @@ function draftToBusinessInfo(draft: BusinessInfoDraft): BusinessInfo {
         .filter(([key]) => Boolean(key)),
     ),
   };
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : "Failed to load admin";
 }

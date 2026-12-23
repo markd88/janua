@@ -1,6 +1,6 @@
-import { screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
-import { createFakeServer, makeLead } from "./fake-server.js";
+import { screen, waitFor } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { createFakeServer, makeLead, makeMessage } from "./fake-server.js";
 import { renderAdmin } from "./render-admin.js";
 
 describe("signing in", () => {
@@ -56,6 +56,33 @@ describe("signing in", () => {
     expect(requests.filter((request) => request.path === "/api/admin/login")).toHaveLength(1);
   });
 
+  it("removes the confirmation after 2 seconds", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { state } = createFakeServer({ authenticated: false });
+    const { user } = renderAdmin();
+    await user.type(await screen.findByLabelText("Admin password"), state.password);
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    await screen.findByText("Signed in");
+
+    await vi.advanceTimersByTimeAsync(1_500);
+    expect(screen.getByText("Signed in")).toBeVisible();
+    await vi.advanceTimersByTimeAsync(500);
+    await waitFor(() => expect(screen.queryByText("Signed in")).not.toBeInTheDocument(), { timeout: 100 });
+  });
+
+  it("shows the server's message when it cannot check the session, and can still sign in", async () => {
+    const { state, failNext } = createFakeServer();
+    failNext("GET", "/api/admin/session", 500, "SERVER_ERROR", "The database is unavailable");
+    const { user } = renderAdmin();
+
+    expect(await screen.findByText("The database is unavailable")).toBeVisible();
+    await user.type(screen.getByLabelText("Admin password"), state.password);
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+
+    expect(await screen.findByRole("link", { name: "Lead Inbox" })).toBeVisible();
+    await waitFor(() => expect(screen.queryByText("The database is unavailable")).not.toBeInTheDocument());
+  });
+
   it("goes straight in when a session exists", async () => {
     const { requests } = createFakeServer();
     renderAdmin();
@@ -108,5 +135,23 @@ describe("a session that ends while the Admin UI is open", () => {
     expect(screen.getByLabelText("Admin password")).toBeVisible();
   });
 
-  it.todo("stops requesting an open conversation once the session has expired");
+  it("stops requesting an open conversation once the session has expired", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { state, requests } = createFakeServer({
+      leads: [makeLead({ conversationId: "conversation_9" })],
+      messages: { conversation_9: [makeMessage({ content: "First message" })] },
+    });
+    const { user } = renderAdmin();
+    await user.click(await screen.findByRole("button", { name: "Show conversation" }));
+    await screen.findByText("First message");
+
+    state.authenticated = false;
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(await screen.findByText("Session expired. Please sign in again.")).toBeVisible();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    const countBefore = requests.length;
+    await vi.advanceTimersByTimeAsync(6_000);
+
+    expect(requests).toHaveLength(countBefore);
+  });
 });

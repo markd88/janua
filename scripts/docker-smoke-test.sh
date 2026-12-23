@@ -45,3 +45,10 @@ for path in /admin /admin/admin.js /api/widget.js; do
   [[ "$status" == "200" ]] || fail "$path answered $status instead of 200"
   echo "OK $path"
 done
+
+# The stylesheet's name changes with its content, so take it from the page.
+stylesheet=$(curl --silent --fail --max-time 10 "$base_url/admin" | grep -o '/admin/[^"]*\.css' | head -n 1 || true)
+[[ -n "$stylesheet" ]] || fail "/admin references no stylesheet"
+result=$(curl --silent --output /dev/null --max-time 10 --write-out '%{http_code} %{content_type}' "$base_url$stylesheet" || true)
+[[ "$result" == "200 text/css"* ]] || fail "$stylesheet answered '$result' instead of 200 text/css"
+echo "OK $stylesheet"

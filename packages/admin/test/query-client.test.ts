@@ -1,0 +1,145 @@
+import { onlineManager, type QueryClient } from "@tanstack/react-query";
+import { describe, expect, it, onTestFinished } from "vitest";
+import { ApiError } from "../src/lib/api-error.js";
+import { createQueryClient } from "../src/lib/query-client.js";
+import { sessionQueryKey } from "../src/lib/session.js";
+
+const EXPIRED = "Session expired. Please sign in again.";
+const authInvalid = () => new ApiError(401, "AUTH_INVALID", "Admin login required");
+const serverError = () => new ApiError(500, "SERVER_ERROR", "Internal server error");
+
+/** A signed-in query client. `shown()` is what the error bar would say. */
+function setUp() {
+  let message: string | null = null;
+  const queryClient = createQueryClient({
+    showError: (next) => (message = next),
+    clearError: () => (message = null),
+  });
+  queryClient.setQueryData(sessionQueryKey, "signed-in");
+  return { queryClient, shown: () => message, session: () => queryClient.getQueryData(sessionQueryKey) };
+}
+
+type Meta = { showsOwnError?: boolean; isSignIn?: boolean };
+
+/** Sends a query that ends when the returned function is called. */
+function startQuery(queryClient: QueryClient, key: string, meta?: Meta) {
+  let end: (error?: ApiError) => void = () => undefined;
+  const response = new Promise<string>((resolve, reject) => {
+    end = (error) => (error ? reject(error) : resolve("data"));
+  });
+  const done = queryClient.fetchQuery({ queryKey: [key], queryFn: () => response, meta }).catch(() => undefined);
+  return async (error?: ApiError) => {
+    end(error);
+    await done;
+    await flush();
+  };
+}
+
+async function mutate(queryClient: QueryClient, error?: ApiError, meta?: Meta) {
+  const mutationFn = () => (error ? Promise.reject(error) : Promise.resolve("data"));
+  await queryClient
+    .getMutationCache()
+    .build(queryClient, { mutationFn, meta })
+    .execute(undefined)
+    .catch(() => undefined);
+  await flush();
+}
+
+/** Notifications are sent in a timer of 0 ms. */
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe("an expired session", () => {
+  it.each([[undefined], [{ showsOwnError: true }]])("is noticed by a query with meta %j", async (meta) => {
+    const { queryClient, shown, session } = setUp();
+
+    await startQuery(queryClient, "leads", meta)(authInvalid());
+
+    expect(session()).toBe("signed-out");
+    expect(shown()).toBe(EXPIRED);
+  });
+
+  it("is noticed by a mutation", async () => {
+    const { queryClient, shown, session } = setUp();
+
+    await mutate(queryClient, authInvalid());
+
+    expect(session()).toBe("signed-out");
+    expect(shown()).toBe(EXPIRED);
+  });
+
+  it("is not assumed for a 401 with another code", async () => {
+    const { queryClient, shown, session } = setUp();
+
+    await mutate(queryClient, new ApiError(401, "SITE_TOKEN_INVALID", "Bad token"));
+
+    expect(session()).toBe("signed-in");
+    expect(shown()).toBe("Bad token");
+  });
+
+  it("keeps its message when other requests of the same page fail later", async () => {
+    const { queryClient, shown } = setUp();
+    const endFaqs = startQuery(queryClient, "faqs");
+    const endInfo = startQuery(queryClient, "info");
+
+    await startQuery(queryClient, "leads")(authInvalid());
+    await endInfo(authInvalid());
+    expect(shown()).toBe(EXPIRED);
+    await endFaqs(serverError());
+
+    expect(shown()).toBe(EXPIRED);
+  });
+
+  it("is not what a wrong password means", async () => {
+    const { queryClient, shown } = setUp();
+    queryClient.setQueryData(sessionQueryKey, "signed-out");
+
+    await mutate(queryClient, new ApiError(401, "AUTH_INVALID", "Invalid admin password"), { isSignIn: true });
+
+    expect(shown()).toBe("Invalid admin password");
+  });
+});
+
+describe("the error message", () => {
+  it("goes away once a request sent after the failure succeeds", async () => {
+    const { queryClient, shown } = setUp();
+    await mutate(queryClient, serverError());
+    expect(shown()).toBe("Internal server error");
+
+    await startQuery(queryClient, "leads")();
+
+    expect(shown()).toBeNull();
+  });
+
+  it("stays when a request sent before the failure succeeds", async () => {
+    const { queryClient, shown } = setUp();
+    const endFaqs = startQuery(queryClient, "faqs");
+
+    await startQuery(queryClient, "info")(serverError());
+    await endFaqs();
+
+    expect(shown()).toBe("Internal server error");
+  });
+
+  it("ignores requests whose component shows its own error", async () => {
+    const { queryClient, shown } = setUp();
+    await startQuery(queryClient, "transcript", { showsOwnError: true })(serverError());
+    expect(shown()).toBeNull();
+
+    await mutate(queryClient, serverError());
+    await startQuery(queryClient, "transcript", { showsOwnError: true })();
+
+    expect(shown()).toBe("Internal server error");
+  });
+});
+
+it("fails a request at once when the browser is offline, instead of waiting for a connection", async () => {
+  onlineManager.setOnline(false);
+  onTestFinished(() => onlineManager.setOnline(true));
+  const { queryClient, shown } = setUp();
+
+  await mutate(queryClient, new ApiError(0, undefined, "Failed to fetch"));
+  expect(shown()).toBe("Failed to fetch");
+  await startQuery(queryClient, "leads")(new ApiError(0, undefined, "No connection"));
+
+  expect(shown()).toBe("No connection");
+});

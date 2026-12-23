@@ -1,0 +1,24 @@
+import { useQuery } from "@tanstack/react-query";
+import { getAdminSession } from "../../lib/api.js";
+import { toApiError } from "../../lib/api-error.js";
+import { sessionQueryKey, type Session } from "../../lib/session.js";
+
+/**
+ * Whether the browser is signed in. Asks the server once; after that, signing in and the query client keep it current.
+ * If the server cannot say, the result is "signed-out" and the error bar shows why.
+ */
+export function useSession(): Session | "checking" {
+  const { data, isPending } = useQuery({ queryKey: sessionQueryKey, queryFn: fetchSession, staleTime: Infinity });
+  return isPending ? "checking" : (data ?? "signed-out");
+}
+
+async function fetchSession(): Promise<Session> {
+  try {
+    await getAdminSession();
+    return "signed-in";
+  } catch (error) {
+    // Not signed in yet, which is no reason for an error message.
+    if (toApiError(error).status === 401) return "signed-out";
+    throw error;
+  }
+}

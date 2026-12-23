@@ -75,5 +75,16 @@ describe("the sidebar", () => {
     expect(localStorage.getItem("janua:sidebarCollapsed")).toBe("false");
   });
 
-  it.todo("reaches each navigation item with a single press of Tab");
+  it("reaches each navigation item with a single press of Tab", async () => {
+    createFakeServer();
+    const { user } = renderAdmin();
+    await pageMarkers.leads();
+
+    for (const name of ["Lead Inbox", "Business Knowledge", "Website Widget"]) {
+      await user.tab();
+      expect(screen.getByRole("link", { name })).toHaveFocus();
+    }
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Collapse sidebar" })).toHaveFocus();
+  });
 });

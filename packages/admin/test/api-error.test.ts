@@ -1,0 +1,41 @@
+import { describe, expect, it } from "vitest";
+import { ApiError, toApiError } from "../src/lib/api-error.js";
+
+const summary = ({ status, code, message }: ApiError) => ({ status, code, message });
+
+describe("toApiError", () => {
+  it("takes the code and message from the API's error body", () => {
+    const body = { error: { code: "NOT_FOUND", message: "Lead not found" } };
+
+    expect(summary(toApiError(body, 404))).toEqual({ status: 404, code: "NOT_FOUND", message: "Lead not found" });
+  });
+
+  it.each([["<html>Bad Gateway</html>"], [""], [undefined], [{ error: "nope" }], [{ error: null }]])(
+    "names the status when the body is %j",
+    (body) => {
+      expect(summary(toApiError(body, 502))).toEqual({
+        status: 502,
+        code: undefined,
+        message: "Admin request failed: 502",
+      });
+    },
+  );
+
+  it("keeps the message of a request that got no response", () => {
+    expect(summary(toApiError(new TypeError("Failed to fetch")))).toEqual({
+      status: 0,
+      code: undefined,
+      message: "Failed to fetch",
+    });
+  });
+
+  it("has a message even when nothing is known", () => {
+    expect(summary(toApiError(undefined))).toEqual({ status: 0, code: undefined, message: "Failed to load admin" });
+  });
+
+  it("returns an ApiError unchanged", () => {
+    const error = new ApiError(400, "REQUEST_INVALID", "phone: Too big");
+
+    expect(toApiError(error, 500)).toBe(error);
+  });
+});
