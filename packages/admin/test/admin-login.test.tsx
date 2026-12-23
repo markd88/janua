@@ -94,9 +94,12 @@ describe("signing in", () => {
     expect(screen.queryByRole("link", { name: "Lead Inbox" })).not.toBeInTheDocument();
   });
 
-  it("stays on the sign-in page with an error when the answer to the session check is empty", async () => {
+  it.each([
+    ["empty", null],
+    ["something else", "{}"],
+  ])("stays on the sign-in page with an error when the answer to the session check is %s", async (_name, body) => {
     const { server } = createFakeServer();
-    server.use(http.get("/api/admin/session", () => new HttpResponse(null, { status: 200 })));
+    server.use(http.get("/api/admin/session", () => new HttpResponse(body, { status: 200 })));
     renderAdmin();
 
     expect(await screen.findByText("The server sent a response the Admin could not read.")).toBeVisible();
@@ -104,9 +107,12 @@ describe("signing in", () => {
     expect(screen.queryByRole("link", { name: "Lead Inbox" })).not.toBeInTheDocument();
   });
 
-  it("stays on the sign-in page with an error when the answer to the password is empty", async () => {
+  it.each([
+    ["empty", null],
+    ["something else", "{}"],
+  ])("stays on the sign-in page with an error when the answer to the password is %s", async (_name, body) => {
     const { server, state } = createFakeServer({ authenticated: false });
-    server.use(http.post("/api/admin/login", () => new HttpResponse(null, { status: 200 })));
+    server.use(http.post("/api/admin/login", () => new HttpResponse(body, { status: 200 })));
     const { user } = renderAdmin();
 
     await user.type(await screen.findByLabelText("Admin password"), state.password);
@@ -181,6 +187,20 @@ describe("a session that ends while the Admin UI is open", () => {
     expect(await screen.findByText("Session expired. Please sign in again.")).toBeVisible();
     expect(screen.getByLabelText("Admin password")).toBeVisible();
     expect(screen.queryByText("Business info saved")).not.toBeInTheDocument();
+  });
+
+  it("returns to the sign-in page when a new lead status is refused", async () => {
+    const { state } = createFakeServer({ leads: [makeLead()] });
+    const { user } = renderAdmin();
+    const status = await screen.findByRole("combobox");
+
+    state.authenticated = false;
+    await user.click(status);
+    await user.click(await screen.findByRole("option", { name: "Contacted" }));
+
+    expect(await screen.findByText("Session expired. Please sign in again.")).toBeVisible();
+    expect(screen.getByLabelText("Admin password")).toBeVisible();
+    expect(screen.queryByText("Lead status updated")).not.toBeInTheDocument();
   });
 
   it("requests nothing more once the session has expired", async () => {
