@@ -355,7 +355,7 @@ describe("buildContext with the demo business", () => {
 
     const result = await knowledgeService.buildContext("What services do you offer?");
 
-    expect(result.usesDemoBusinessInfo).toBe(false);
+    expect(result.demoLeftOut).toBe(false);
     expect(result.matched).toBe(true);
     expect(result.businessInfo).toEqual(DEMO_BUSINESS_INFO);
     expect(result.context.promptPart).toContain(DEMO_BUSINESS_INFO.phone);
@@ -365,14 +365,14 @@ describe("buildContext with the demo business", () => {
   it.each([
     ["none is stored", false],
     ["the demo was saved unchanged", true],
-  ])("leaves the demo out once a source is ready, when %s", async (_, saved) => {
+  ])("leaves the demo out once a source has passages, when %s", async (_, saved) => {
     const demo = setUpDemo();
     if (saved) demo.knowledgeService.setBusinessInfo(DEMO_BUSINESS_INFO);
     addNotes(demo);
 
     const result = await demo.knowledgeService.buildContext("What services do you offer?");
 
-    expect(result.usesDemoBusinessInfo).toBe(true);
+    expect(result.demoLeftOut).toBe(true);
     // Only the demo FAQ matches the message, and it is left out, so nothing was found.
     expect(result.matched).toBe(false);
     expect(result.qaPairs).toEqual([]);
@@ -380,6 +380,35 @@ describe("buildContext with the demo business", () => {
     expect(result.context).toEqual({ promptPart: "", sources: [] });
     // Nothing is deleted.
     expect(demo.knowledgeService.listQaPairs().map((pair) => pair.id)).toEqual([DEMO_QA_PAIR.id]);
+  });
+
+  // A website that is being read again, or whose new reading failed, is still answered from its old passages.
+  it.each(["waiting", "reading", "failed"] as const)(
+    "leaves the demo out for a source that is %s and has passages",
+    async (status) => {
+      const demo = setUpDemo();
+      const { id } = demo.sourceDao.create({ type: "website", name: "spa.example", status });
+      demo.passageDao.replaceForSource(id, [
+        { pageUrl: "https://spa.example/", pageTitle: "Home", heading: "", content: "A sauna costs $20." },
+      ]);
+
+      const result = await demo.knowledgeService.buildContext("sauna");
+
+      expect(result.demoLeftOut).toBe(true);
+      expect(result.sourceNames).toEqual(["spa.example"]);
+      expect(result.context.promptPart).not.toContain("Janua Spa");
+    },
+  );
+
+  it("has the demo in the prompt while no source has a passage", async () => {
+    const demo = setUpDemo();
+    demo.sourceDao.create({ type: "website", name: "spa.example", status: "ready" });
+
+    const result = await demo.knowledgeService.buildContext("sauna");
+
+    expect(result.demoLeftOut).toBe(false);
+    expect(result.sourceNames).toEqual([]);
+    expect(result.context.promptPart).toContain("Janua Spa");
   });
 
   it("keeps the FAQs the merchant wrote or changed", async () => {
@@ -402,7 +431,7 @@ describe("buildContext with the demo business", () => {
 
     const result = await demo.knowledgeService.buildContext("sauna");
 
-    expect(result.usesDemoBusinessInfo).toBe(false);
+    expect(result.demoLeftOut).toBe(false);
     expect(result.context.promptPart).toContain("business_name: Northern Harbor");
     expect(result.context.promptPart).toContain(DEMO_QA_PAIR.answer);
   });

@@ -73,7 +73,7 @@ Janua has no compatibility guarantees yet. Check these before upgrading.
 
 - Text sources: the Admin API can add, change and delete pieces of text that the assistant answers from, at `/api/admin/knowledge-sources`. A text holds up to 30,000 characters, and all sources together up to 10,000 passages. Website sources are refused for now.
 - A message that the search finds an FAQ or passage for is no longer turned away as unrelated to the business. The check also gets the names of the sources, page titles and the passages found.
-- While the business info is still the demo and a source is ready, answers leave out the demo business info and the unchanged demo FAQ. `GET /api/admin/knowledge-sources` says so in `usesDemoBusinessInfo`.
+- While the business info is still the demo and a source has passages, answers leave out the demo business info and the unchanged demo FAQ. `GET /api/admin/knowledge-sources` says so in `demoLeftOut`.
 - The database has two new tables, `knowledge_sources` and `knowledge_passages`, with a full-text index, and two new columns on `knowledge`, `embedding` and `embedding_model`. They are added at startup.
 - The `sources` of an answer can be of two new types: `text`, with the `name` of the source, and `page`, with the `url` and `title` of a page.
 - The knowledge part of the prompt holds up to 8,000 characters instead of 4,000. First come the FAQs and passages that share a word with the message, common words aside, then the FAQs that do not, most recently changed first, up to 4,000 characters of them.

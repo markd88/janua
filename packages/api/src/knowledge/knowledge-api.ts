@@ -54,10 +54,10 @@ const contentSourceResponseSchema = z.object({ source: contentSourceSchema });
 const contentSourceListSchema = z.object({
   sources: z.array(contentSourceSchema),
   searchByMeaning: z.boolean().meta({ description: "Whether passages are also found by meaning, not only by words." }),
-  usesDemoBusinessInfo: z.boolean().meta({
+  demoLeftOut: z.boolean().meta({
     description:
-      "Whether the business info is still the demo while a source is ready. Answers then leave the demo out, and " +
-      "the merchant should fill in their own.",
+      "Whether answers leave out the demo business info and FAQ, because the business info is still the demo and a " +
+      "source has passages. The merchant should then fill in their own.",
   }),
 });
 
@@ -211,7 +211,7 @@ export function createKnowledgeApi({
   });
 
   api.openapi(listContentSourcesRoute, (c) =>
-    c.json({ ...sourceService.list(), usesDemoBusinessInfo: knowledgeService.usesDemoBusinessInfo() }, 200),
+    c.json({ ...sourceService.list(), demoLeftOut: knowledgeService.demoLeftOut() }, 200),
   );
 
   api.openapi(createContentSourceRoute, (c) => c.json({ source: sourceService.add(c.req.valid("json")) }, 201));

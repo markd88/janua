@@ -1426,6 +1426,10 @@
               "application/json": {
                 "schema": {
                   "properties": {
+                    "demoLeftOut": {
+                      "description": "Whether answers leave out the demo business info and FAQ, because the business info is still the demo and a source has passages. The merchant should then fill in their own.",
+                      "type": "boolean"
+                    },
                     "searchByMeaning": {
                       "description": "Whether passages are also found by meaning, not only by words.",
                       "type": "boolean"
@@ -1435,16 +1439,12 @@
                         "$ref": "#/components/schemas/ContentSource"
                       },
                       "type": "array"
-                    },
-                    "usesDemoBusinessInfo": {
-                      "description": "Whether the business info is still the demo while a source is ready. Answers then leave the demo out, and the merchant should fill in their own.",
-                      "type": "boolean"
                     }
                   },
                   "required": [
                     "sources",
                     "searchByMeaning",
-                    "usesDemoBusinessInfo"
+                    "demoLeftOut"
                   ],
                   "type": "object"
                 }

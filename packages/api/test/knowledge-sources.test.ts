@@ -44,15 +44,15 @@ describe("Knowledge sources API", () => {
     });
     expect(source).not.toHaveProperty("url");
     expect(source).not.toHaveProperty("error");
-    expect(await list(app)).toEqual({ sources: [source], searchByMeaning: false, usesDemoBusinessInfo: true });
+    expect(await list(app)).toEqual({ sources: [source], searchByMeaning: false, demoLeftOut: true });
   });
 
   it("says whether the demo business info is being left out for the sources", async () => {
     const { app } = createTestApp();
-    expect((await list(app)).usesDemoBusinessInfo).toBe(false);
+    expect((await list(app)).demoLeftOut).toBe(false);
 
     await send(app, "POST", PATH, PRICES);
-    expect((await list(app)).usesDemoBusinessInfo).toBe(true);
+    expect((await list(app)).demoLeftOut).toBe(true);
 
     await send(app, "PUT", "/api/admin/business-info", {
       businessName: "Northern Harbor",
@@ -62,7 +62,7 @@ describe("Knowledge sources API", () => {
       storeHours: "",
       services: "",
     });
-    expect((await list(app)).usesDemoBusinessInfo).toBe(false);
+    expect((await list(app)).demoLeftOut).toBe(false);
   });
 
   it("replaces the passages when a text source is edited", async () => {

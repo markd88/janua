@@ -41,8 +41,9 @@ export interface BuiltContext {
   context: KnowledgeContext;
   /** Whether the search found anything for the message. */
   matched: boolean;
-  usesDemoBusinessInfo: boolean;
-  /** The sources that are ready. */
+  /** Whether the demo business info and FAQ are left out. */
+  demoLeftOut: boolean;
+  /** The sources that have passages. */
   sourceNames: string[];
   pageTitles: string[];
   /** The best passages the search found. */
@@ -70,13 +71,16 @@ export function createKnowledgeService({
   passageDao: PassageDao;
   retrievalService: RetrievalService;
 }) {
-  /** The sources the assistant can answer from. */
-  function readySources(): ContentSource[] {
-    return sourceDao.list().filter((source) => source.status === "ready" && source.passageCount > 0);
+  /**
+   * The sources the assistant can answer from: those with passages, whatever their status. A website that is being
+   * read again, or whose new reading failed, is still answered from its old passages.
+   */
+  function sourcesInUse(): ContentSource[] {
+    return sourceDao.list().filter((source) => source.passageCount > 0);
   }
 
   /**
-   * Whether the business info is still the untouched demo while a source is ready. The demo's invented facts would
+   * Whether the business info is still the untouched demo while a source is in use. The demo's invented facts would
    * then stand next to real ones, so they are left out of the answers. Nothing is deleted.
    */
   function leavesDemoOut(businessInfo: BusinessInfo, sources: ContentSource[]): boolean {
@@ -100,8 +104,8 @@ export function createKnowledgeService({
       return businessInfoDao.get();
     },
 
-    usesDemoBusinessInfo(): boolean {
-      return leavesDemoOut(businessInfoDao.get(), readySources());
+    demoLeftOut(): boolean {
+      return leavesDemoOut(businessInfoDao.get(), sourcesInUse());
     },
 
     listQaPairs(): QaPair[] {
@@ -125,12 +129,12 @@ export function createKnowledgeService({
     /** The approved facts to put in the prompt for this message, with all the FAQs. */
     async buildContext(userMessage: string): Promise<BuiltContext> {
       const search = await retrievalService.search(userMessage);
-      const sources = readySources();
+      const sources = sourcesInUse();
       const storedInfo = businessInfoDao.get();
-      const usesDemoBusinessInfo = leavesDemoOut(storedInfo, sources);
-      const isUsed = (pair: QaPair) => !(usesDemoBusinessInfo && isDemoQaPair(pair));
+      const demoLeftOut = leavesDemoOut(storedInfo, sources);
+      const isUsed = (pair: QaPair) => !(demoLeftOut && isDemoQaPair(pair));
 
-      const businessInfo = usesDemoBusinessInfo ? NO_BUSINESS_INFO : storedInfo;
+      const businessInfo = demoLeftOut ? NO_BUSINESS_INFO : storedInfo;
       const qaPairs = knowledgeDao.list().filter(isUsed);
       const items = search.items.filter((item) => item.kind !== "faq" || isUsed(item.pair));
       // The other FAQs follow what matched: the model can answer from one that shares no word with the question.
@@ -142,7 +146,7 @@ export function createKnowledgeService({
         qaPairs,
         context: buildKnowledgeContext({ businessInfo, items, otherFaqs }),
         matched: items.length > 0,
-        usesDemoBusinessInfo,
+        demoLeftOut,
         sourceNames: sources.map((source) => source.name),
         pageTitles: passageDao.listPageTitles(MAX_PAGE_TITLES),
         foundPassages: items

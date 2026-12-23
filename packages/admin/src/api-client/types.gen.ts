@@ -483,14 +483,14 @@ export type ListContentSourcesResponses = {
      */
     200: {
         /**
+         * Whether answers leave out the demo business info and FAQ, because the business info is still the demo and a source has passages. The merchant should then fill in their own.
+         */
+        demoLeftOut: boolean;
+        /**
          * Whether passages are also found by meaning, not only by words.
          */
         searchByMeaning: boolean;
         sources: Array<ContentSource>;
-        /**
-         * Whether the business info is still the demo while a source is ready. Answers then leave the demo out, and the merchant should fill in their own.
-         */
-        usesDemoBusinessInfo: boolean;
     };
 };
 
