@@ -60,6 +60,7 @@ Janua has no compatibility guarantees yet. Check these before upgrading.
 - `scripts/quickstart.sh` now shows the default Admin password at the end only if it is still in effect. To find out, it signs in with it once. If that gives no clear answer, it goes by whether `.env` sets a password.
 - `.env.example` no longer has example values for `JANUA_ADMIN_API_KEY` and `JANUA_ADMIN_PASSWORD`. They worked if uncommented as they were, and everyone can read them. If your `.env` uses one, replace it.
 - Docker Compose now uses the `json-file` log driver for both services and keeps at most 50 MB of container logs each (five files of 10 MB). Before, the Docker daemon's setting applied, which has no limit by default. If you collect logs with another driver, change `x-logging` in `docker-compose.yml`.
+- The server now serves every file of the Admin build under `/admin/`, not only `admin.js`, and browsers keep files with a hash in their name for a year. A path with a file extension that is not in the build now returns 404 instead of the Admin page. If a proxy in front of Janua only lets `/admin/admin.js` through, allow `/admin/*`.
 
 ### Added
 

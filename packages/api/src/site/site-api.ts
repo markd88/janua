@@ -1,13 +1,15 @@
+import { extname } from "node:path";
 import { createRoute, type OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import { z } from "zod";
 import type { AppConfig } from "../common/config/config-types.js";
+import { NotFoundError } from "../common/error/app-error.js";
 import { ADMIN_SECURITY, errorResponses, jsonResponse } from "../common/http/api-contract.js";
 import { createApiRouter } from "../common/http/api-router.js";
 import { renderDemoPage } from "./demo-page.js";
 import type { SiteService } from "./site-service.js";
 import { adminSettingsSchema, publicWidgetConfigSchema, siteSettingsSchema } from "./site-types.js";
-import { readAsset } from "./static-asset-util.js";
+import { readAdminFile, readEntryFile } from "./static-asset-util.js";
 
 const getWidgetConfigRoute = createRoute({
   method: "get",
@@ -52,18 +54,32 @@ export function createSiteApi({ siteService, config }: { siteService: SiteServic
   const api = createApiRouter();
   const { staticDirs } = config;
 
-  const adminPage = (c: Context) => c.html(readAsset("admin", "index.html", staticDirs.admin));
-  const script = (c: Context, source: string) => {
-    c.header("Content-Type", "application/javascript; charset=utf-8");
-    return c.body(source);
+  const adminPage = (c: Context) => {
+    c.header("Cache-Control", "no-store");
+    return c.html(readEntryFile("admin", "index.html", staticDirs.admin));
   };
-  const widgetScript = (c: Context) => script(c, readAsset("widget", "widget.js", staticDirs.widget));
+  const adminFileOrPage = (c: Context) => {
+    // Not c.req.path, which is already partly decoded.
+    const { pathname } = new URL(c.req.url);
+    const file = readAdminFile(pathname.slice("/admin/".length), staticDirs.admin);
+    if (file) {
+      c.header("Content-Type", file.contentType);
+      c.header("Cache-Control", file.isHashed ? "public, max-age=31536000, immutable" : "no-store");
+      return c.body(file.body);
+    }
+    // The Admin's own routes have no extension. A page in place of a missing script would only hide the problem.
+    if (extname(pathname)) throw new NotFoundError("Not found");
+    return adminPage(c);
+  };
+  const widgetScript = (c: Context) => {
+    c.header("Content-Type", "application/javascript; charset=utf-8");
+    return c.body(readEntryFile("widget", "widget.js", staticDirs.widget));
+  };
 
   // Pages, scripts and the health check are not part of the API contract.
   api.get("/health", (c) => c.json({ ok: true }));
   api.get("/admin", adminPage);
-  api.get("/admin/admin.js", (c) => script(c, readAsset("admin", "admin.js", staticDirs.admin)));
-  api.get("/admin/*", adminPage);
+  api.get("/admin/*", adminFileOrPage);
   api.get("/demo", (c) => c.html(renderDemoPage(siteService.getDemoSiteToken())));
   api.get("/widget.js", widgetScript);
   api.get("/api/widget.js", widgetScript);

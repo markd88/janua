@@ -1,7 +1,11 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { request as httpRequest } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { serve } from "@hono/node-server";
+import type { Hono } from "hono";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { closeDatabase, openDatabase } from "../src/db/database.js";
 import { runFirstRunSetup } from "../src/site/first-run-service.js";
 import { createSettingsDao } from "../src/site/settings-dao.js";
@@ -274,5 +278,137 @@ describe("Site API", () => {
     expect(await widget.text()).toContain("JanuaWidget");
     expect(widgetAlias.status).toBe(200);
     expect(await widgetAlias.text()).toContain("JanuaWidget");
+  });
+});
+
+describe("Admin files", () => {
+  const PAGE = '<!doctype html><div id="app"></div>';
+
+  /** An app whose Admin build is in a temporary directory, next to a file that must never be served. */
+  function createAppWithAdminBuild(): { app: Hono; root: string; buildDir: string } {
+    const root = mkdtempSync(join(tmpdir(), "janua-admin-build-"));
+    onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+    const buildDir = join(root, "packages/admin/dist");
+    mkdirSync(join(buildDir, "images"), { recursive: true });
+    writeFileSync(join(root, "package.json"), '{"secret":true}');
+    writeFileSync(join(buildDir, "index.html"), PAGE);
+    writeFileSync(join(buildDir, "admin.js"), "start();");
+    writeFileSync(join(buildDir, "admin-0a1b2c3d.js"), "chunk();");
+    writeFileSync(join(buildDir, "admin-4e5f6a7b.css"), "body{}");
+    writeFileSync(join(buildDir, "admin-settings.js"), "settings();");
+    writeFileSync(join(buildDir, "images/logo.png"), Buffer.from([0x89, 0x50, 0xff, 0x00]));
+    writeFileSync(join(buildDir, "build.tsbuildinfo"), "{}");
+    return { app: createTestApp({ config: { staticDirs: { admin: buildDir } } }).app, root, buildDir };
+  }
+
+  /** Sends the path exactly as written. `fetch` and `app.request` would resolve its dot segments first. */
+  async function requestRawPath(app: Hono, path: string): Promise<{ status: number; body: string }> {
+    const server = serve({ fetch: app.fetch, port: 0, hostname: "127.0.0.1" });
+    onTestFinished(() => void server.close());
+    if (!server.listening) await new Promise((resolve) => server.once("listening", resolve));
+    const { port } = server.address() as AddressInfo;
+    return new Promise((resolve, reject) => {
+      httpRequest({ host: "127.0.0.1", port, path, agent: false }, (response) => {
+        let body = "";
+        response.setEncoding("utf8");
+        response.on("data", (chunk: string) => (body += chunk));
+        response.on("end", () => resolve({ status: response.statusCode ?? 0, body }));
+      })
+        .on("error", reject)
+        .end();
+    });
+  }
+
+  it.each([
+    ["admin.js", "text/javascript", "start();"],
+    ["admin-0a1b2c3d.js", "text/javascript", "chunk();"],
+    ["admin-4e5f6a7b.css", "text/css", "body{}"],
+  ])("serves %s as %s", async (name, contentType, body) => {
+    const response = await createAppWithAdminBuild().app.request(`/admin/${name}`);
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toContain(contentType);
+    expect(await response.text()).toBe(body);
+  });
+
+  it("serves binary files unchanged, also from a subfolder", async () => {
+    const response = await createAppWithAdminBuild().app.request("/admin/images/logo.png");
+
+    expect(response.headers.get("content-type")).toBe("image/png");
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(new Uint8Array([0x89, 0x50, 0xff, 0x00]));
+  });
+
+  it.each([
+    ["/admin/admin-0a1b2c3d.js", "public, max-age=31536000, immutable"],
+    ["/admin/admin-4e5f6a7b.css", "public, max-age=31536000, immutable"],
+    ["/admin/admin.js", "no-store"],
+    // Eight characters after a dash, but a word and not a hash.
+    ["/admin/admin-settings.js", "no-store"],
+    ["/admin", "no-store"],
+    ["/admin/index.html", "no-store"],
+    ["/admin/knowledge", "no-store"],
+  ])("sends %s with Cache-Control: %s", async (path, cacheControl) => {
+    const response = await createAppWithAdminBuild().app.request(path);
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe(cacheControl);
+  });
+
+  it.each(["/admin", "/admin/", "/admin/knowledge", "/admin/no-such-page", "/admin/images"])(
+    "answers %s with the Admin page",
+    async (path) => {
+      const response = await createAppWithAdminBuild().app.request(path);
+
+      expect(response.status).toBe(200);
+      expect(response.headers.get("content-type")).toContain("text/html");
+      expect(await response.text()).toBe(PAGE);
+    },
+  );
+
+  it.each(["/admin/missing.css", "/admin/admin-ffffffff.js", "/admin/build.tsbuildinfo"])(
+    "answers %s with 404 rather than a page the browser cannot use",
+    async (path) => {
+      const response = await createAppWithAdminBuild().app.request(path);
+
+      expect(response.status).toBe(404);
+      expect((await response.json()).error.code).toBe("NOT_FOUND");
+    },
+  );
+
+  it.each([
+    "/admin/../../../package.json",
+    "/admin/%2e%2e/%2e%2e/package.json",
+    "/admin/%2e%2e/%2e%2e/%2e%2e/package.json",
+    "/admin/..%2f..%2fpackage.json",
+    "/admin/..%2f..%2f..%2fpackage.json",
+    "/admin/images/..%2f..%2f..%2f..%2fpackage.json",
+    "/admin/%252e%252e%252f%252e%252e%252f%252e%252e%252fpackage.json",
+    "/admin/..%5c..%5c..%5cpackage.json",
+    "/admin/admin.js%00.css",
+    "/admin/%E0%A4%A.js",
+  ])("does not serve anything for %s", async (path) => {
+    const { status, body } = await requestRawPath(createAppWithAdminBuild().app, path);
+
+    // 400 when the HTTP server refuses the path before the app sees it.
+    expect(status).toBeOneOf([400, 404]);
+    expect(body).not.toContain("secret");
+  });
+
+  it("does not serve an absolute path", async () => {
+    const { app, root } = createAppWithAdminBuild();
+    const file = join(root, "package.json");
+
+    for (const path of [`/admin/${file}`, `/admin/${encodeURIComponent(file)}`]) {
+      expect((await requestRawPath(app, path)).status).toBe(404);
+    }
+  });
+
+  it("does not follow links out of the build directory", async () => {
+    const { app, root, buildDir } = createAppWithAdminBuild();
+    symlinkSync(join(root, "package.json"), join(buildDir, "linked.json"));
+    symlinkSync(root, join(buildDir, "linked"));
+
+    expect((await app.request("/admin/linked.json")).status).toBe(404);
+    expect((await app.request("/admin/linked/package.json")).status).toBe(404);
   });
 });
