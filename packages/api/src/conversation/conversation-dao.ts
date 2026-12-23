@@ -3,17 +3,10 @@ import { z } from "zod";
 import type { Database } from "../db/database.js";
 import { conversations, messages } from "../db/schema.js";
 import { parseStoredJson } from "../db/stored-json.js";
-import type { KnowledgeSource } from "../knowledge/knowledge-types.js";
+import { knowledgeSourceSchema } from "../knowledge/knowledge-types.js";
 import type { ConversationMessage, ConversationRecord } from "./conversation-types.js";
 
-const storedSourcesSchema: z.ZodType<KnowledgeSource[]> = z.array(
-  z.object({
-    type: z.enum(["qa", "business_info"]),
-    id: z.string().optional(),
-    question: z.string().optional(),
-    field: z.string().optional(),
-  }),
-);
+const storedSourcesSchema = z.array(knowledgeSourceSchema);
 
 // Messages saved in the same millisecond keep the order they were saved in.
 const insertionOrder = sql`rowid`;

@@ -49,13 +49,13 @@ export function createSiteService({
       if (current) {
         if (config.production && current === DEVELOPMENT_SITE_TOKEN) {
           console.warn(
-            "Janua warning: production is using the default dev-site-token. Rotate it from Admin Site Install after updating embedded widgets.",
+            "Janua warning: production is using the default dev-site-token. To replace it, delete the site_token row from the settings table, restart, and update the embedded snippets.",
           );
         }
         return current;
       }
 
-      const next = config.production ? randomUUID() : (current ?? DEVELOPMENT_SITE_TOKEN);
+      const next = config.production ? randomUUID() : DEVELOPMENT_SITE_TOKEN;
       settingsDao.set("site_token", next);
       return next;
     },

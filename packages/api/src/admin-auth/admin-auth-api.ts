@@ -151,7 +151,7 @@ function readCookie(c: Context, name: string): string | undefined {
   if (!header) return undefined;
   for (const part of header.split(";")) {
     const [rawKey, ...rawValue] = part.trim().split("=");
-    if (rawKey === name) return decodeURIComponent(rawValue.join("="));
+    if (rawKey === name) return rawValue.join("=");
   }
   return undefined;
 }
@@ -159,7 +159,7 @@ function readCookie(c: Context, name: string): string | undefined {
 function buildSessionCookie(token: string, expiresAt: string, production: boolean): string {
   const secure = production ? "; Secure" : "";
   const maxAge = Math.max(0, Math.floor((Date.parse(expiresAt) - Date.now()) / 1000));
-  return `${ADMIN_SESSION_COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure}`;
+  return `${ADMIN_SESSION_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure}`;
 }
 
 function clearSessionCookie(production: boolean): string {

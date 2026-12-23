@@ -58,6 +58,14 @@ describe("Admin auth API", () => {
     expect(afterLogout.status).toBe(401);
   });
 
+  it("rejects a malformed session cookie like any other unknown session", async () => {
+    const response = await createTestApp().app.request("/api/admin/session", {
+      headers: { Cookie: "janua_admin_session=%E0%A4%A" },
+    });
+
+    expect(response.status).toBe(401);
+  });
+
   it("uses the default admin password when no password is configured", () => {
     const adminAuthDao = createAdminAuthDao(openDatabase(":memory:"));
 
