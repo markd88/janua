@@ -8,7 +8,7 @@ import { DEFAULT_PROMPT_TEMPLATES } from "../src/chat/prompt-config.js";
 import { InMemoryStore } from "../src/db/store.js";
 import { SqliteStore } from "../src/db/sqlite-store.js";
 import { DEFAULT_ADMIN_KEY } from "../src/common/config/config-types.js";
-import { ensureAdminAccount } from "../src/admin-auth.js";
+import { createAdminAuthService } from "../src/admin-auth/admin-auth-service.js";
 import { runFirstRunSetup } from "../src/site/first-run-service.js";
 import { createSiteService } from "../src/site/site-service.js";
 import { adminHeaders, createTestApp, testConfig } from "./test-app.js";
@@ -816,8 +816,10 @@ describe("Janua API", () => {
   it("uses the default admin password when no password is configured", () => {
     const store = new InMemoryStore();
 
-    const first = ensureAdminAccount(store, {});
-    const second = ensureAdminAccount(store, {});
+    const adminAuthService = createAdminAuthService({ store, config: testConfig() });
+
+    const first = adminAuthService.ensureAccount();
+    const second = adminAuthService.ensureAccount();
 
     expect(first).toEqual({ username: "admin", source: "default" });
     expect(second).toEqual({ username: "admin", source: "existing" });
@@ -845,8 +847,11 @@ describe("Janua API", () => {
 
   it("lets configured admin password replace an existing default password", async () => {
     const store = new InMemoryStore();
-    ensureAdminAccount(store, {});
-    ensureAdminAccount(store, { password: "configured-admin-password" });
+    createAdminAuthService({ store, config: testConfig() }).ensureAccount();
+    createAdminAuthService({
+      store,
+      config: testConfig({ JANUA_ADMIN_PASSWORD: "configured-admin-password" }),
+    }).ensureAccount();
     const { app } = createTestApp({ store });
 
     const defaultPassword = await app.request("/api/admin/login", {

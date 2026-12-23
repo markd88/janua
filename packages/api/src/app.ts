@@ -8,20 +8,13 @@ import { AgentTraceLogger } from "./common/trace/agent-trace.js";
 import type { BusinessInfo, KnowledgeSource } from "./knowledge/knowledge-types.js";
 import type { ConversationMessage } from "./conversation/conversation-types.js";
 import type { LlmClient } from "./clients/llm/llm-types.js";
-import { createHash } from "node:crypto";
+import { adminRateLimitKey, createAdminAuthApi } from "./admin-auth/admin-auth-api.js";
+import { createAdminAuthService } from "./admin-auth/admin-auth-service.js";
 import { Hono, type Context } from "hono";
 import { cors } from "hono/cors";
 import { streamSSE } from "hono/streaming";
-import {
-  ADMIN_SESSION_COOKIE,
-  ADMIN_USERNAME,
-  createAdminSession,
-  ensureAdminAccount,
-  hashSessionToken,
-  verifyPassword,
-} from "./admin-auth.js";
 import type { AppConfig } from "./common/config/config-types.js";
-import { BadRequestError, ForbiddenError, NotFoundError, UnauthorizedError } from "./common/error/app-error.js";
+import { BadRequestError, NotFoundError } from "./common/error/app-error.js";
 import { registerErrorHandler } from "./common/error/error-handler.js";
 import { resolveCorsOrigin } from "./common/http/cors.js";
 import { readJsonBody } from "./common/http/json-body.js";
@@ -35,7 +28,7 @@ import { createKnowledgeApi } from "./knowledge/knowledge-api.js";
 import { createKnowledgeService } from "./knowledge/knowledge-service.js";
 import { createSiteApi } from "./site/site-api.js";
 import { createSiteService } from "./site/site-service.js";
-import { adminLoginSchema, chatSchema, leadSchema, leadStatusSchema } from "./validation.js";
+import { chatSchema, leadSchema, leadStatusSchema } from "./validation.js";
 
 const LEAD_SUBMITTED_USER_MESSAGE = "I just submitted the form.";
 const LEAD_SUBMITTED_ASSISTANT_MESSAGE = "We received your form and will contact you soon.";
@@ -60,8 +53,9 @@ export function createApp(deps: AppDependencies) {
     includeRaw: config.trace.raw,
     logPath: config.trace.path,
   });
-  ensureAdminAccount(store, config.admin);
   registerErrorHandler(app);
+  const adminAuthService = createAdminAuthService({ store, config });
+  adminAuthService.ensureAccount();
   const conversationService = createConversationService({ store });
   const knowledgeService = createKnowledgeService({ store });
   const siteService = createSiteService({ store, config });
@@ -422,44 +416,7 @@ export function createApp(deps: AppDependencies) {
 
   app.use("/api/admin/*", createRateLimitMiddleware(adminRateLimit, adminRateLimitKey));
 
-  app.post("/api/admin/login", async (c) => {
-    if (!isSameOriginAdminRequest(c)) {
-      throw new ForbiddenError("Admin API requires a same-origin request");
-    }
-    const body = adminLoginSchema.parse(await readJsonBody(c));
-    const user = store.getAdminUser(ADMIN_USERNAME);
-    if (!user || !verifyPassword(body.password, user.passwordHash)) {
-      throw new UnauthorizedError("AUTH_INVALID", "Invalid admin password");
-    }
-
-    const { session, token } = createAdminSession(store, ADMIN_USERNAME);
-    c.header("Set-Cookie", buildAdminSessionCookie(token, session.expiresAt, config.production));
-    return c.json({ authenticated: true, expiresAt: session.expiresAt });
-  });
-
-  app.post("/api/admin/logout", (c) => {
-    if (!isSameOriginAdminRequest(c)) {
-      throw new ForbiddenError("Admin API requires a same-origin request");
-    }
-    const token = readCookie(c, ADMIN_SESSION_COOKIE);
-    if (token) store.deleteAdminSession(hashSessionToken(token));
-    c.header("Set-Cookie", clearAdminSessionCookie(config.production));
-    return c.json({ success: true });
-  });
-
-  app.use("/api/admin/*", async (c, next) => {
-    if (!isSameOriginAdminRequest(c)) {
-      throw new ForbiddenError("Admin API requires a same-origin request");
-    }
-
-    const auth = authenticateAdminRequest(c, store, config.admin.apiKey);
-    if (!auth.authenticated) {
-      throw new UnauthorizedError("AUTH_INVALID", "Admin login required");
-    }
-    await next();
-  });
-
-  app.get("/api/admin/session", (c) => c.json({ authenticated: true }));
+  app.route("/", createAdminAuthApi({ adminAuthService, config }));
 
   app.get("/api/admin/leads", (c) => {
     const pagination = parsePagination(c);
@@ -612,72 +569,6 @@ function assessAnswer(input: {
 
 function resolveAllowedOrigins(_store: JanuaStore, fallback: string[]): string[] {
   return fallback;
-}
-
-function isSameOriginAdminRequest(c: Context): boolean {
-  const fetchSite = c.req.header("sec-fetch-site");
-  if (fetchSite && fetchSite !== "same-origin" && fetchSite !== "none") return false;
-
-  const origin = c.req.header("Origin");
-  if (!origin) return true;
-
-  try {
-    return new URL(origin).origin === new URL(c.req.url).origin;
-  } catch {
-    return false;
-  }
-}
-
-function authenticateAdminRequest(
-  c: Context,
-  store: JanuaStore,
-  adminKey: string,
-): { authenticated: boolean; username?: string } {
-  const token = readCookie(c, ADMIN_SESSION_COOKIE);
-  if (token) {
-    const tokenHash = hashSessionToken(token);
-    const session = store.getAdminSession(tokenHash, new Date());
-    if (session) {
-      store.touchAdminSession(tokenHash, new Date());
-      return { authenticated: true, username: session.username };
-    }
-  }
-
-  const authorization = c.req.header("Authorization");
-  const bearerToken = authorization?.startsWith("Bearer ") ? authorization.slice("Bearer ".length) : undefined;
-  const apiKey = c.req.header("x-api-key");
-  return (bearerToken ?? apiKey) === adminKey ? { authenticated: true } : { authenticated: false };
-}
-
-function readCookie(c: Context, name: string): string | undefined {
-  const header = c.req.header("Cookie");
-  if (!header) return undefined;
-  for (const part of header.split(";")) {
-    const [rawKey, ...rawValue] = part.trim().split("=");
-    if (rawKey === name) return decodeURIComponent(rawValue.join("="));
-  }
-  return undefined;
-}
-
-function buildAdminSessionCookie(token: string, expiresAt: string, production: boolean): string {
-  const secure = production ? "; Secure" : "";
-  const maxAge = Math.max(0, Math.floor((Date.parse(expiresAt) - Date.now()) / 1000));
-  return `${ADMIN_SESSION_COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure}`;
-}
-
-function clearAdminSessionCookie(production: boolean): string {
-  const secure = production ? "; Secure" : "";
-  return `${ADMIN_SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure}`;
-}
-
-function adminRateLimitKey(c: Context): string {
-  const sessionToken = readCookie(c, ADMIN_SESSION_COOKIE);
-  if (sessionToken) return `admin-session:${hashSessionToken(sessionToken).slice(0, 16)}`;
-  const authorization = c.req.header("Authorization");
-  const bearerToken = authorization?.startsWith("Bearer ") ? authorization.slice("Bearer ".length) : undefined;
-  const token = bearerToken ?? c.req.header("x-api-key");
-  if (!token) return "admin:anonymous";
-  return `admin:${createHash("sha256").update(token).digest("hex").slice(0, 16)}`;
 }
 
 function createChatRateLimitKeyResolver(trustProxy: boolean) {

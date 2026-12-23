@@ -18,7 +18,3 @@ export const leadSchema = visitorRequestSchema.extend({
 export const leadStatusSchema = z.object({
   status: z.enum(["new", "contacted", "not_interested"]),
 });
-
-export const adminLoginSchema = z.object({
-  password: z.string().min(1).max(1_000),
-});

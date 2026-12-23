@@ -7,7 +7,7 @@ import { OpenAiClient } from "./clients/llm/openai-client.js";
 import { SqliteStore } from "./db/sqlite-store.js";
 import { recommendOllamaModel } from "./clients/llm/hardware-util.js";
 import type { LlmClient } from "./clients/llm/llm-types.js";
-import { ensureAdminAccount } from "./admin-auth.js";
+import { createAdminAuthService } from "./admin-auth/admin-auth-service.js";
 import { createApp } from "./app.js";
 import { createConversationService } from "./conversation/conversation-service.js";
 import { ConfigError, loadConfig, type AppConfig } from "./common/config/config.js";
@@ -20,11 +20,12 @@ const store = await SqliteStore.create({
   migrationsFolder: config.migrationsDir,
   seedDefaultSiteToken: !config.production,
 });
+const adminAuthService = createAdminAuthService({ store, config });
 const conversationService = createConversationService({ store });
 const llm = createLLMProvider(config.llm);
 const ollamaRuntime = createOllamaRuntime(config.llm);
 const hardwareRecommendation = detectHardwareRecommendation();
-const adminAccount = ensureAdminAccount(store, config.admin);
+const adminAccount = adminAuthService.ensureAccount();
 
 await runFirstRunSetup(createSiteService({ store, config }), {
   publicBaseUrl: config.publicBaseUrl || `http://localhost:${config.port}`,
@@ -152,7 +153,7 @@ function startConversationCleanup(cleanup: AppConfig["conversationCleanup"]): vo
 
 function runConversationCleanup(): void {
   const result = conversationService.cleanupExpired(new Date());
-  const adminSessionsDeleted = store.cleanupExpiredAdminSessions(new Date());
+  const adminSessionsDeleted = adminAuthService.cleanupExpiredSessions(new Date());
   console.log(
     JSON.stringify({
       ts: new Date().toISOString(),
