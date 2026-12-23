@@ -5,6 +5,7 @@ import { Button } from "../../components/ui/button.js";
 import { Input } from "../../components/ui/input.js";
 import { Label } from "../../components/ui/label.js";
 import { z } from "../../lib/zod.js";
+import { LoginFrame } from "./login-frame.js";
 import { useLogin } from "./use-login.js";
 
 const loginSchema = z.object({ password: z.string().min(1) });
@@ -17,13 +18,8 @@ export function AdminLoginPage() {
   });
 
   return (
-    <main className="grid min-h-screen place-items-center p-6">
-      <form
-        noValidate
-        onSubmit={handleSubmit(({ password }) => login.mutate(password))}
-        className="grid w-full max-w-105 gap-4.5 rounded-[28px] border border-border bg-card p-8.5 shadow-card"
-      >
-        <h1 className="text-[42px] leading-tight font-bold tracking-tighter">Janua Admin</h1>
+    <LoginFrame>
+      <form noValidate onSubmit={handleSubmit(({ password }) => login.mutate(password))} className="grid gap-4.5">
         <p className="text-muted-foreground">
           Enter your Admin password. The default is <code>admin-key</code>.
         </p>
@@ -47,6 +43,6 @@ export function AdminLoginPage() {
           Sign in
         </Button>
       </form>
-    </main>
+    </LoginFrame>
   );
 }

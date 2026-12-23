@@ -1,7 +1,7 @@
 import { screen, waitFor } from "@testing-library/react";
 import { http, HttpResponse } from "msw/http";
 import { describe, expect, it, vi } from "vitest";
-import { createFakeServer, makeLead, makeMessage } from "./fake-server.js";
+import { createFakeServer, makeLead, makeMessage, makeQaPair } from "./fake-server.js";
 import { renderAdmin } from "./render-admin.js";
 
 describe("signing in", () => {
@@ -201,6 +201,53 @@ describe("a session that ends while the Admin UI is open", () => {
     expect(await screen.findByText("Session expired. Please sign in again.")).toBeVisible();
     expect(screen.getByLabelText("Admin password")).toBeVisible();
     expect(screen.queryByText("Lead status updated")).not.toBeInTheDocument();
+  });
+
+  it.each(["Add FAQ", "Save", "Delete"])(
+    "returns to the sign-in page when the %s of a FAQ is refused",
+    async (action) => {
+      const { state } = createFakeServer({ knowledge: [makeQaPair()] });
+      const { user } = renderAdmin({ route: "/knowledge" });
+      await screen.findByRole("button", { name: "Edit" });
+      if (action === "Save") await user.click(screen.getByRole("button", { name: "Edit" }));
+      if (action === "Add FAQ") {
+        await user.click(screen.getByRole("button", { name: "Add FAQ" }));
+        await user.type(screen.getByRole("textbox", { name: "Question" }), "Do you offer refunds?");
+        await user.type(screen.getByRole("textbox", { name: "Answer" }), "Within 30 days.");
+      }
+
+      state.authenticated = false;
+      await user.click(screen.getByRole("button", { name: action }));
+
+      expect(await screen.findByText("Session expired. Please sign in again.")).toBeVisible();
+      expect(screen.getByLabelText("Admin password")).toBeVisible();
+      expect(screen.queryByText(/^Q&A /)).not.toBeInTheDocument();
+    },
+  );
+
+  it("returns to the sign-in page when another page of a list is refused", async () => {
+    const leads = Array.from({ length: 21 }, (_, index) => makeLead({ id: `lead_${index + 1}` }));
+    const { state } = createFakeServer({ leads });
+    const { user } = renderAdmin();
+    const nextPage = await screen.findByRole("button", { name: "Go to next page" });
+
+    state.authenticated = false;
+    await user.click(nextPage);
+
+    expect(await screen.findByText("Session expired. Please sign in again.")).toBeVisible();
+    expect(screen.getByLabelText("Admin password")).toBeVisible();
+  });
+
+  it("returns to the sign-in page when loading the install code is refused", async () => {
+    const { state } = createFakeServer();
+    const { user } = renderAdmin();
+    const link = await screen.findByRole("link", { name: "Website Widget" });
+
+    state.authenticated = false;
+    await user.click(link);
+
+    expect(await screen.findByText("Session expired. Please sign in again.")).toBeVisible();
+    expect(screen.getByLabelText("Admin password")).toBeVisible();
   });
 
   it("requests nothing more once the session has expired", async () => {
