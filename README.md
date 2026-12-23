@@ -239,6 +239,7 @@ Website widget -> Janua API -> SQLite + LLM provider -> Admin inbox and optional
 Read these before opening a pull request:
 
 - [Backend structure](./docs/coding-standards/backend-structure.md): where code goes, and how to add an endpoint.
+- [Frontend structure](./docs/coding-standards/frontend-structure.md): how the Admin UI is organized, and how to add a page.
 - [Practices](./docs/coding-standards/practices.md): naming, errors, tests, and dependencies.
 
 Coding agents start from [AGENTS.md](./AGENTS.md). CI runs lint, the checks, and a Docker smoke test on every pull request.

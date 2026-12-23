@@ -1,6 +1,6 @@
 # Practices
 
-Conventions for code in this repository. Examples are from `packages/api/src` unless they say otherwise. For where files go, see [backend structure](backend-structure.md).
+Conventions for code in this repository. Examples are from `packages/api/src` unless they say otherwise. For where files go, see [backend structure](backend-structure.md) and [frontend structure](frontend-structure.md).
 
 ## Naming
 
@@ -45,9 +45,9 @@ To add a setting: extend `envSchema` and the result of `loadConfig` in `common/c
 
 ## Tests
 
-Tests are in `packages/api/test/`, one file per domain or shared concern. `createTestApp()` in `test-app.ts` returns a complete app with an in-memory database and the fake model. Most tests send it a request and check the response.
+API tests are in `packages/api/test/`, one file per domain or shared concern. `createTestApp()` in `test-app.ts` returns a complete app with an in-memory database and the fake model. Most tests send it a request and check the response.
 
-Admin UI tests are in `packages/admin/test/`, one file per feature. `renderAdmin()` renders the whole Admin UI, and `createFakeServer()` answers its requests from memory. Find controls by role, label or visible text, as a user would, and check what the page shows or which request it sent. Do not mock components or hooks.
+Admin tests are in `packages/admin/test/`. Most render the whole Admin against a fake server: see [frontend structure](frontend-structure.md#tests).
 
 Write tests for:
 
@@ -60,7 +60,7 @@ Do not write tests for:
 - **One-off checks**, such as that a file was moved or a name is gone. They can never fail again for a useful reason.
 - **Implementation details**, such as which private function was called. They fail on refactoring and miss real bugs.
 
-Replace only what leaves the process: pass `llm` or `notify` to `createTestApp`. The database is real SQLite, so constraints and migrations are tested too.
+In API tests, replace only what leaves the process: pass `llm` or `notify` to `createTestApp`. The database is real SQLite, so constraints and migrations are tested too.
 
 ## Comments
 

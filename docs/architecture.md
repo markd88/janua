@@ -66,7 +66,21 @@ The JSON API is described in [`packages/api/openapi.json`](../packages/api/opena
 
 **Every request** to `/api/*` may have a body of at most 100 KB (`common/http/body-limit.ts`). A larger one gets a 413 before the rate limits and before anything else reads it. If there is no `Content-Length`, the limit itself reads up to 100 KB to find out.
 
-The Admin UI calls the API through a client generated from `openapi.json`, which is also where its types come from. It shares no code with the server.
+## The Admin UI
+
+`packages/admin` is a single-page app. `vite build` writes it to `packages/admin/dist`, and the server serves the files from there: there is no separate web server, also not in development, where `pnpm dev` rebuilds the files after each change.
+
+`site/site-api.ts` answers `/admin` and everything below it:
+
+- **A file of the build** is sent as it is. Files with a hash in their name, such as the styles, may be cached for a year, because a change gives them a new name. `admin.js` has no hash and is not cached.
+- **A path without a file extension**, such as `/admin/knowledge`, gets the page, `index.html`, which is not cached either. The router in the browser then decides what to show, so a page can be reloaded or bookmarked.
+- **Any other path** is a 404.
+
+```text
+openapi.json ── pnpm gen:api-client ──> api-client/ ──> lib/api.ts ──> query hooks ──> pages
+```
+
+The Admin shares no code with the server. It calls the API through a client generated from `openapi.json`, which is also where its types come from. `lib/api.ts` sets the client up, and each feature wraps the calls it needs in TanStack Query hooks. Its pages read from those hooks. One query client handles what all requests have in common: it shows failures in the error bar, and returns to the sign-in page when the session has ended.
 
 ## Configuration
 
@@ -83,4 +97,4 @@ The default model provider is `fake`. It returns a canned reply, so development 
 
 ## Where to go next
 
-[Backend structure](coding-standards/backend-structure.md) says where code goes and what may import what. [Practices](coding-standards/practices.md) covers naming, errors, tests and dependencies.
+[Backend structure](coding-standards/backend-structure.md) and [frontend structure](coding-standards/frontend-structure.md) say where code goes and what may import what. [Practices](coding-standards/practices.md) covers naming, errors, tests and dependencies.
