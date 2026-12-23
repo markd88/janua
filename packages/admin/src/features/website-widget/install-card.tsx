@@ -25,7 +25,7 @@ export function InstallCard() {
 
   return (
     <Card title="Install widget">
-      <ol className="grid list-decimal gap-2 pl-5.5 text-muted-foreground marker:font-bold marker:text-primary">
+      <ol className="grid list-decimal gap-2 pl-5.5 text-muted-foreground marker:text-hint">
         <li>Copy the install code.</li>
         <li>Paste it onto your website before the closing body tag.</li>
         <li>Publish your website changes.</li>
@@ -34,7 +34,7 @@ export function InstallCard() {
       {embedCode || isPending ? (
         <pre
           ref={codeBlock}
-          className="overflow-x-auto rounded-2xl bg-foreground p-4.5 text-sm leading-normal text-slate-50"
+          className="overflow-x-auto rounded-xl bg-foreground p-4.5 text-sm leading-normal text-slate-50"
         >
           {embedCode ? <HtmlCode code={embedCode} /> : <code>Loading widget install code...</code>}
         </pre>

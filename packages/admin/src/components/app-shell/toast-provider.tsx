@@ -20,7 +20,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {toast ? (
         <div
           role="status"
-          className="fixed right-5 bottom-5 z-50 rounded-2xl bg-foreground px-4 py-3.5 text-white shadow-xl"
+          className="fixed right-5 bottom-5 z-50 rounded-[10px] bg-foreground px-4 py-3 text-white shadow-card"
         >
           {toast.message}
         </div>

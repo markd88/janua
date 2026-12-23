@@ -17,7 +17,7 @@ export function TablePagination({
   const last = Math.min(page * limit, total);
 
   return (
-    <div className="flex items-center justify-end gap-2 border-t border-border px-4 py-2 text-sm">
+    <div className="flex items-center justify-end gap-2 pt-3 text-sm text-muted-foreground">
       <span className="mr-2">
         {formatCount(first)}–{formatCount(last)} of {formatCount(total)}
       </span>

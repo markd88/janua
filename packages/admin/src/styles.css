@@ -3,33 +3,79 @@
 @theme {
   --font-sans: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 
-  /* The names shadcn/ui components use. */
-  --color-background: #f5f5f7;
-  --color-foreground: #1d1d1f;
+  /* Ordinary text is 14.5 px. */
+  --text-sm: 0.90625rem;
+  --text-sm--line-height: 1.375rem;
+
+  /* The page, and the white panels and cards that lie on it. The names are the ones shadcn/ui components use. */
+  --color-background: #f1f2f8;
   --color-card: #ffffff;
-  --color-card-foreground: #1d1d1f;
+  --color-card-foreground: #151d2e;
   --color-popover: #ffffff;
-  --color-popover-foreground: #1d1d1f;
-  --color-primary: #007aff;
+  --color-popover-foreground: #151d2e;
+
+  /* Text: ordinary, less important, and hints. */
+  --color-foreground: #151d2e;
+  --color-muted-foreground: #5c6577;
+  --color-hint: #969eae;
+
+  /* Fills: a table's header, and what the pointer is on or what is selected. */
+  --color-muted: #f1f2f8;
+  --color-accent: rgb(52 62 92 / 8%);
+  --color-accent-foreground: #151d2e;
+
+  /* Lines: between rows, and around a field or a button. */
+  --color-border: rgb(52 62 92 / 9%);
+  --color-input: rgb(52 62 92 / 18%);
+
+  /* The main button. */
+  --color-primary: #232b3b;
+  --color-primary-hover: #3b4457;
   --color-primary-foreground: #ffffff;
   --color-secondary: #ffffff;
-  --color-secondary-foreground: #1d1d1f;
-  --color-muted: #ececef;
-  --color-muted-foreground: #6e6e73;
-  --color-accent: rgb(0 122 255 / 10%);
-  --color-accent-foreground: #1d1d1f;
-  --color-destructive: #b42318;
-  --color-border: rgb(29 29 31 / 10%);
-  --color-input: rgb(29 29 31 / 16%);
-  --color-ring: #007aff;
+  --color-secondary-foreground: #151d2e;
 
-  --shadow-card: 0 8px 28px rgb(0 0 0 / 6%);
+  /* The focus ring, and the icon of the current page. */
+  --color-ring: #2f6ae6;
+  --color-info: #2f6ae6;
+
+  --color-destructive: #c93030;
+  --color-destructive-fill: #fdecec;
+
+  /* A status tag: its fill, its text and its line. */
+  --color-tag-green-fill: #e6f4e8;
+  --color-tag-green-text: #1c6a2a;
+  --color-tag-green-line: rgb(28 106 42 / 22%);
+  --color-tag-blue-fill: #e8effe;
+  --color-tag-blue-text: #1d47a8;
+  --color-tag-blue-line: rgb(29 71 168 / 22%);
+  --color-tag-gray-fill: #edf0f6;
+  --color-tag-gray-text: #5c6577;
+  --color-tag-gray-line: rgb(52 62 92 / 16%);
+
+  /* The edge of a white panel on the page, and the same with depth for a card that stands alone. */
+  --shadow-panel: 0 0 0 1px rgb(52 62 92 / 6%);
+  --shadow-card: 0 0 0 1px rgb(52 62 92 / 6%), 0 8px 24px rgb(52 62 92 / 6%);
 }
 
 @layer base {
   body {
     background: var(--color-background);
     color: var(--color-foreground);
+    font-size: var(--text-sm);
+    line-height: var(--text-sm--line-height);
     -webkit-font-smoothing: antialiased;
+  }
+
+  code {
+    border-radius: 4px;
+    background: var(--color-muted);
+    padding: 1px 5px;
+    font-size: 0.8125rem;
+  }
+
+  pre code {
+    background: none;
+    padding: 0;
   }
 }

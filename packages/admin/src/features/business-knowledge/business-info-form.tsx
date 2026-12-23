@@ -55,8 +55,10 @@ export function BusinessInfoForm({ businessInfo }: { businessInfo: BusinessInfo 
           {...register("services")}
         />
       </div>
-      <Button type="submit">Save Business Info</Button>
-      <small className="text-sm text-muted-foreground">Auto-saves after edits.</small>
+      <Button type="submit" className="justify-self-start">
+        Save Business Info
+      </Button>
+      <small className="text-[0.8125rem] text-hint">Auto-saves after edits.</small>
     </form>
   );
 }

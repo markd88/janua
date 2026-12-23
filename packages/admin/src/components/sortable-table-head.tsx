@@ -18,12 +18,12 @@ export function SortableTableHead({
       <button
         type="button"
         onClick={onSort}
-        className="group inline-flex cursor-pointer items-center gap-1 rounded-md font-semibold outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+        className="group inline-flex cursor-pointer items-center gap-1 rounded-md font-normal outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
       >
         {label}
         <Arrow
           aria-hidden="true"
-          className={cn("size-4", !order && "opacity-0 group-hover:opacity-50 group-focus-visible:opacity-50")}
+          className={cn("size-3.5", !order && "opacity-0 group-hover:opacity-50 group-focus-visible:opacity-50")}
         />
       </button>
     </TableHead>

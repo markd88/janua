@@ -9,7 +9,7 @@ export function HelpTooltip({ label, children }: { label: string; children: Reac
         <TooltipTrigger
           type="button"
           aria-label={label}
-          className="grid size-4.5 cursor-help place-items-center rounded-full border border-input text-xs leading-none font-bold text-muted-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+          className="grid size-4.5 cursor-help place-items-center rounded-full border border-input text-xs leading-none font-medium text-muted-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
         >
           ?
         </TooltipTrigger>

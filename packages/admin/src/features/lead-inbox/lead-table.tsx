@@ -42,13 +42,9 @@ export function LeadTable({
   const sortedLeads = useMemo(() => sortLeads(leads, sort), [leads, sort]);
 
   return (
-    <section className="min-w-0 overflow-hidden rounded-2xl border border-border bg-card">
-      <div className="flex min-h-16 items-center justify-between gap-4 px-2.25">
-        <h2 className="text-xl font-semibold">Lead Center</h2>
-        <span className="text-sm text-muted-foreground">{pagination.total} total leads</span>
-      </div>
+    <section className="min-w-0">
       {/* The columns have a minimum width that fits usual words, so that only longer ones are split to keep the table narrow. */}
-      <Table aria-label="lead center table" className="[&_td]:px-2.25 [&_th]:px-2.25">
+      <Table aria-label="lead center table" className="[&_td]:px-3 [&_th]:px-3">
         <TableHeader>
           <TableRow>
             {sortableColumns.map(({ id, label }) => (
@@ -67,22 +63,22 @@ export function LeadTable({
             <TableRow key={lead.id}>
               <TableRowHead className="min-w-37.5 wrap-anywhere">
                 {lead.name}
-                {lead.company ? <div className="text-muted-foreground">{lead.company}</div> : null}
+                {lead.company ? <div className="font-normal text-muted-foreground">{lead.company}</div> : null}
               </TableRowHead>
-              <TableCell className="min-w-32.5 wrap-anywhere">
+              <TableCell className="min-w-42 wrap-anywhere text-muted-foreground tabular-nums">
                 {lead.phone ? <ContactText text={lead.phone} /> : "-"}
               </TableCell>
-              <TableCell className="min-w-54 wrap-anywhere">
+              <TableCell className="min-w-54 wrap-anywhere text-muted-foreground">
                 {lead.email ? <ContactText text={lead.email} /> : "-"}
               </TableCell>
               {/* Narrow, with the time below the date, which leaves the room to the email address. */}
-              <TableCell className="w-24">{formatDate(lead.createdAt)}</TableCell>
+              <TableCell className="w-24 text-muted-foreground tabular-nums">{formatDate(lead.createdAt)}</TableCell>
               <TableCell>
                 <LeadStatusSelect lead={lead} />
               </TableCell>
               <TableCell className="text-right">
                 <Button
-                  variant="outline"
+                  variant="ghost"
                   size="sm"
                   aria-haspopup="dialog"
                   disabled={!lead.conversationId}

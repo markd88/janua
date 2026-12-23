@@ -32,7 +32,7 @@ export function FaqTable({
   const sortedFaqs = useMemo(() => sortFaqs(faqs, sort), [faqs, sort]);
 
   return (
-    <div className="min-w-0 overflow-hidden rounded-2xl border border-border">
+    <div className="min-w-0">
       <Table aria-label="FAQ table" className="min-w-120 table-fixed">
         <TableHeader>
           <TableRow>

@@ -21,9 +21,13 @@ export function LeadInboxPage() {
 
   return (
     <div className="grid min-w-0 gap-6">
-      <Button className="justify-self-end" onClick={() => void refresh()}>
-        Refresh Leads
-      </Button>
+      <div className="flex min-h-9 flex-wrap items-center gap-x-3 gap-y-2">
+        <h2 className="text-lg font-semibold tracking-tight">Lead Center</h2>
+        {data?.items.length ? <span className="text-muted-foreground">{data.pagination.total} total leads</span> : null}
+        <Button variant="outline" className="ml-auto" onClick={() => void refresh()}>
+          Refresh Leads
+        </Button>
+      </div>
       {isPending ? <p className="text-muted-foreground">Loading leads...</p> : null}
       {/* Not after a failure, when nothing is known about the inbox. */}
       {data?.items.length === 0 ? (

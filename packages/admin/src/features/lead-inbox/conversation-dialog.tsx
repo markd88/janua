@@ -27,9 +27,7 @@ export function ConversationDialog({
       >
         <div className="flex items-start justify-between gap-4.5">
           <div className="grid min-w-0 gap-2">
-            <p className="w-fit rounded-full border border-border px-2.5 py-1.5 text-xs font-bold tracking-widest text-muted-foreground uppercase">
-              Conversation
-            </p>
+            <p className="text-[0.71875rem] leading-none tracking-wider text-hint uppercase">Conversation</p>
             <DialogTitle className="wrap-anywhere">Conversation {conversationId}</DialogTitle>
             <div className="flex flex-wrap gap-1 text-sm text-muted-foreground">
               <DialogDescription>Live, refreshes every 2s</DialogDescription>
@@ -49,11 +47,11 @@ export function ConversationDialog({
               // Messages are only ever added at the end.
               key={index}
               className={cn(
-                "grid gap-1 rounded-2xl border border-border px-3.5 py-3",
-                message.role === "user" ? "bg-accent" : "bg-white",
+                "grid gap-1 rounded-xl px-3.5 py-3",
+                message.role === "user" ? "bg-muted" : "border border-border bg-white",
               )}
             >
-              <strong>{message.role}</strong>
+              <strong className="font-medium">{message.role}</strong>
               <p className="wrap-anywhere">{message.content}</p>
               <small className="text-muted-foreground">{formatDate(message.createdAt)}</small>
             </div>

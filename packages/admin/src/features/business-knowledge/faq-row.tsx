@@ -30,11 +30,17 @@ export function FaqRow({
         <div className="line-clamp-2 wrap-anywhere">{faq.answer}</div>
       </TableCell>
       <TableCell>
-        <div className="flex justify-end gap-2">
-          <Button ref={editButton} variant="outline" size="sm" disabled={isDeleting} onClick={onEdit}>
+        <div className="flex justify-end gap-1">
+          <Button ref={editButton} variant="ghost" size="sm" disabled={isDeleting} onClick={onEdit}>
             Edit
           </Button>
-          <Button variant="outline" size="sm" className="text-destructive" disabled={isDeleting} onClick={deleteFaq}>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="text-destructive hover:text-destructive"
+            disabled={isDeleting}
+            onClick={deleteFaq}
+          >
             Delete
           </Button>
         </div>

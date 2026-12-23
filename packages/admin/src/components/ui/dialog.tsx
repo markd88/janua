@@ -10,10 +10,10 @@ export const DialogClose = DialogPrimitive.Close;
 export function DialogContent({ className, ...props }: ComponentProps<typeof DialogPrimitive.Content>) {
   return (
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/30 backdrop-blur-sm" />
+      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-foreground/35" />
       <DialogPrimitive.Content
         className={cn(
-          "fixed top-1/2 left-1/2 z-50 grid max-h-[min(720px,calc(100dvh-48px))] w-[calc(100%-48px)] max-w-190 -translate-x-1/2 -translate-y-1/2 gap-4.5 overflow-y-auto rounded-[26px] border border-border bg-card p-6.5 shadow-2xl outline-none",
+          "fixed top-1/2 left-1/2 z-50 grid max-h-[min(720px,calc(100dvh-48px))] w-[calc(100%-48px)] max-w-190 -translate-x-1/2 -translate-y-1/2 gap-4.5 overflow-y-auto rounded-2xl bg-card p-6 shadow-card outline-none",
           className,
         )}
         {...props}
@@ -23,7 +23,7 @@ export function DialogContent({ className, ...props }: ComponentProps<typeof Dia
 }
 
 export function DialogTitle({ className, ...props }: ComponentProps<typeof DialogPrimitive.Title>) {
-  return <DialogPrimitive.Title className={cn("text-2xl font-bold tracking-tight", className)} {...props} />;
+  return <DialogPrimitive.Title className={cn("text-lg font-semibold tracking-tight", className)} {...props} />;
 }
 
 export function DialogDescription({ className, ...props }: ComponentProps<typeof DialogPrimitive.Description>) {

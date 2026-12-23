@@ -12,7 +12,7 @@ export function TooltipContent({ className, ...props }: ComponentProps<typeof To
       <TooltipPrimitive.Content
         sideOffset={6}
         className={cn(
-          "z-50 max-w-72 rounded-lg bg-foreground px-3 py-2 text-xs leading-normal text-white shadow-lg",
+          "z-50 max-w-72 rounded-lg bg-foreground px-3 py-2 text-[0.8125rem] leading-normal text-white shadow-lg",
           className,
         )}
         {...props}

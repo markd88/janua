@@ -38,8 +38,8 @@ export function FaqEditorRow({
   }, []);
 
   return (
-    <TableRow>
-      <TableCell colSpan={3}>
+    <TableRow className="hover:bg-transparent">
+      <TableCell colSpan={3} className="rounded-[10px] bg-muted/60 px-4 py-4">
         <form
           className="grid gap-3"
           // Reaches the form after the field's own handler, so the values already have the edit.

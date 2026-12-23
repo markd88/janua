@@ -11,7 +11,7 @@ export function Table({ className, ...props }: ComponentProps<"table">) {
 }
 
 export function TableHeader(props: ComponentProps<"thead">) {
-  return <thead {...props} />;
+  return <thead className="[&_tr]:border-0 [&_tr]:hover:bg-transparent" {...props} />;
 }
 
 export function TableBody({ className, ...props }: ComponentProps<"tbody">) {
@@ -19,7 +19,7 @@ export function TableBody({ className, ...props }: ComponentProps<"tbody">) {
 }
 
 export function TableRow({ className, ...props }: ComponentProps<"tr">) {
-  return <tr className={cn("border-b border-border transition-colors hover:bg-muted/50", className)} {...props} />;
+  return <tr className={cn("border-b border-border transition-colors hover:bg-muted/60", className)} {...props} />;
 }
 
 /** A column heading. */
@@ -27,7 +27,10 @@ export function TableHead({ className, ...props }: ComponentProps<"th">) {
   return (
     <th
       scope="col"
-      className={cn("h-14 px-4 py-2 text-left align-middle font-semibold whitespace-nowrap", className)}
+      className={cn(
+        "h-12 bg-muted px-4 py-2 text-left align-middle font-normal whitespace-nowrap text-muted-foreground first:rounded-l-[10px] last:rounded-r-[10px]",
+        className,
+      )}
       {...props}
     />
   );
@@ -35,9 +38,9 @@ export function TableHead({ className, ...props }: ComponentProps<"th">) {
 
 /** The first cell of a row, which names the row for screen readers. */
 export function TableRowHead({ className, ...props }: ComponentProps<"th">) {
-  return <th scope="row" className={cn("px-4 py-3 text-left align-middle font-normal", className)} {...props} />;
+  return <th scope="row" className={cn("h-14 px-4 py-2.5 text-left align-middle font-medium", className)} {...props} />;
 }
 
 export function TableCell({ className, ...props }: ComponentProps<"td">) {
-  return <td className={cn("px-4 py-3 align-middle", className)} {...props} />;
+  return <td className={cn("h-14 px-4 py-2.5 align-middle", className)} {...props} />;
 }

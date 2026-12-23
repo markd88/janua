@@ -2,7 +2,7 @@
 export function NavIcon({ page }: { page: "leads" | "knowledge" | "site" }) {
   if (page === "leads") {
     return (
-      <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none">
+      <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none">
         <path d="M6 7.5a4 4 0 1 1 8 0 4 4 0 0 1-8 0Z" stroke="currentColor" strokeWidth="1.8" />
         <path
           d="M3.75 20.25c.7-3.55 3.05-5.4 6.25-5.4 2.18 0 3.96.86 5.08 2.52"
@@ -22,7 +22,7 @@ export function NavIcon({ page }: { page: "leads" | "knowledge" | "site" }) {
 
   if (page === "knowledge") {
     return (
-      <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none">
+      <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none">
         <path
           d="M5.75 4.75h5.1c1.1 0 1.9.8 1.9 1.9v12.6c0-1.1-.8-1.9-1.9-1.9h-5.1v-12.6Z"
           stroke="currentColor"
@@ -41,7 +41,7 @@ export function NavIcon({ page }: { page: "leads" | "knowledge" | "site" }) {
   }
 
   return (
-    <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none">
+    <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none">
       <rect x="4.25" y="5.25" width="15.5" height="13.5" rx="2.25" stroke="currentColor" strokeWidth="1.8" />
       <path d="M4.75 9.25h14.5" stroke="currentColor" strokeLinecap="round" strokeWidth="1.8" />
       <path d="M8 15.25h4.5" stroke="currentColor" strokeLinecap="round" strokeWidth="1.8" />
