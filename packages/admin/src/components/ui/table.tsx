@@ -3,7 +3,8 @@ import { cn } from "../../lib/cn.js";
 
 export function Table({ className, ...props }: ComponentProps<"table">) {
   return (
-    <div className="w-full overflow-x-auto">
+    // A scroll bar that is always visible, because the last columns may be out of view on a narrow screen.
+    <div className="w-full overflow-x-auto [&::-webkit-scrollbar]:h-2.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-black/25">
       <table className={cn("w-full text-sm", className)} {...props} />
     </div>
   );

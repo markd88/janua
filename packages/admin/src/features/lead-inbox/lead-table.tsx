@@ -49,7 +49,7 @@ export function LeadTable({
         <h2 className="text-xl font-semibold">Lead Center</h2>
         <span className="text-sm text-muted-foreground">{pagination.total} total leads</span>
       </div>
-      <Table aria-label="lead center table" className="min-w-215">
+      <Table aria-label="lead center table" className="min-w-200">
         <TableHeader>
           <TableRow>
             {sortableColumns.map(({ id, label }) => (
@@ -66,12 +66,12 @@ export function LeadTable({
         <TableBody>
           {sortedLeads.map((lead) => (
             <TableRow key={lead.id}>
-              <TableRowHead>
+              <TableRowHead className="wrap-anywhere">
                 {lead.name}
                 {lead.company ? <div className="text-muted-foreground">{lead.company}</div> : null}
               </TableRowHead>
               <TableCell>{lead.phone || "-"}</TableCell>
-              <TableCell>{lead.email || "-"}</TableCell>
+              <TableCell className="wrap-anywhere">{lead.email || "-"}</TableCell>
               <TableCell>{formatDate(lead.createdAt)}</TableCell>
               <TableCell>
                 <LeadStatusSelect lead={lead} />
