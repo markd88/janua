@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { z } from "zod";
 import { DEFAULT_PROMPT_TEMPLATES, PROMPT_TEMPLATE_KEYS, type PromptTemplates } from "../../chat/prompt-config.js";
-import { parseAllowedOrigins } from "../../security.js";
+import { parseAllowedOrigins } from "../http/cors.js";
 import { DEFAULT_ADMIN_KEY, LLM_PROVIDERS, type AppConfig } from "./config-types.js";
 
 export { DEFAULT_ADMIN_KEY, type AppConfig, type LlmProviderName } from "./config-types.js";

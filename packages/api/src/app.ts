@@ -23,15 +23,14 @@ import {
   hashSessionToken,
   verifyPassword,
 } from "./admin-auth.js";
-import { ZodError } from "zod";
 import type { AppConfig } from "./common/config/config-types.js";
-import {
-  apiError,
-  createRateLimitMiddleware,
-  createRequestLoggingMiddleware,
-  createSecurityHeadersMiddleware,
-  resolveCorsOrigin,
-} from "./security.js";
+import { BadRequestError, ForbiddenError, NotFoundError, UnauthorizedError } from "./common/error/app-error.js";
+import { registerErrorHandler } from "./common/error/error-handler.js";
+import { resolveCorsOrigin } from "./common/http/cors.js";
+import { readJsonBody } from "./common/http/json-body.js";
+import { createRateLimitMiddleware } from "./common/http/rate-limit.js";
+import { createRequestLoggingMiddleware } from "./common/http/request-logging.js";
+import { createSecurityHeadersMiddleware } from "./common/http/security-headers.js";
 import {
   adminLoginSchema,
   businessInfoSchema,
@@ -68,6 +67,7 @@ export function createApp(deps: AppDependencies) {
     logPath: config.trace.path,
   });
   ensureAdminAccount(store, config.admin);
+  registerErrorHandler(app);
 
   if (deps.requestLogging) {
     app.use("*", createRequestLoggingMiddleware());
@@ -113,43 +113,31 @@ export function createApp(deps: AppDependencies) {
   });
 
   app.get("/api/widget-config", (c) => {
-    try {
-      store.assertSiteToken(c.req.query("siteToken"));
-      return c.json({
-        ...store.getPublicWidgetConfig(),
-        leadForm: DEFAULT_LEAD_FORM_CONFIG,
-      });
-    } catch {
-      return apiError(c, 401, "SITE_TOKEN_INVALID", "Invalid site token");
-    }
+    store.assertSiteToken(c.req.query("siteToken"));
+    return c.json({
+      ...store.getPublicWidgetConfig(),
+      leadForm: DEFAULT_LEAD_FORM_CONFIG,
+    });
   });
 
   app.post("/api/conversation/restore", async (c) => {
-    const bodyResult = await parseJson(c, restoreConversationSchema);
-    if (!bodyResult.ok) return bodyResult.response;
-    const body = bodyResult.data;
+    const body = restoreConversationSchema.parse(await readJsonBody(c));
 
-    try {
-      store.assertSiteToken(body.siteToken);
-      const conversation = store.ensureConversation({
-        conversationId: body.conversationId,
-        visitorId: body.visitorId,
-      });
-      const messages = store.loadRecentMessages({
-        conversationId: body.conversationId,
-        visitorId: body.visitorId,
-        limit: 50,
-      });
-      return c.json({ conversationId: body.conversationId, messages, expiresAt: conversation.expiresAt });
-    } catch (error) {
-      return apiError(c, 401, "SITE_TOKEN_INVALID", errorMessage(error));
-    }
+    store.assertSiteToken(body.siteToken);
+    const conversation = store.ensureConversation({
+      conversationId: body.conversationId,
+      visitorId: body.visitorId,
+    });
+    const messages = store.loadRecentMessages({
+      conversationId: body.conversationId,
+      visitorId: body.visitorId,
+      limit: 50,
+    });
+    return c.json({ conversationId: body.conversationId, messages, expiresAt: conversation.expiresAt });
   });
 
   app.post("/api/chat", async (c) => {
-    const bodyResult = await parseJson(c, chatSchema);
-    if (!bodyResult.ok) return bodyResult.response;
-    const body = bodyResult.data;
+    const body = chatSchema.parse(await readJsonBody(c));
     const trace = traceLogger.startTurn({
       conversationId: body.conversationId,
       visitorId: body.visitorId,
@@ -172,7 +160,7 @@ export function createApp(deps: AppDependencies) {
       store.ensureConversation({ conversationId: body.conversationId, visitorId: body.visitorId });
     } catch (error) {
       trace.error("chat.auth_failed", error);
-      return apiError(c, 401, "SITE_TOKEN_INVALID", errorMessage(error));
+      throw error;
     }
 
     const recentMessages = store.loadRecentMessages({
@@ -454,51 +442,39 @@ export function createApp(deps: AppDependencies) {
   });
 
   app.post("/api/lead", async (c) => {
-    const bodyResult = await parseJson(c, leadSchema);
-    if (!bodyResult.ok) return bodyResult.response;
-    const body = bodyResult.data;
+    const body = leadSchema.parse(await readJsonBody(c));
 
-    try {
-      store.assertSiteToken(body.siteToken);
-      store.ensureConversation({ conversationId: body.conversationId, visitorId: body.visitorId });
-    } catch (error) {
-      return apiError(c, 401, "SITE_TOKEN_INVALID", errorMessage(error));
-    }
+    store.assertSiteToken(body.siteToken);
+    store.ensureConversation({ conversationId: body.conversationId, visitorId: body.visitorId });
 
     const leadFormError = validateLeadFormInput(body, DEFAULT_LEAD_FORM_CONFIG);
     if (leadFormError) {
-      return apiError(c, 400, "REQUEST_INVALID", leadFormError);
+      throw new BadRequestError(leadFormError);
     }
 
-    try {
-      const webhookUrl = leadWebhookUrl || undefined;
-      const leadFlow = new LeadCaptureFlow(store, {
-        triggerWords: config.leadCapture.triggerWords,
-        notify: webhookUrl ? (lead) => leadNotifier(webhookUrl, lead) : undefined,
-      });
-      const result = await leadFlow.capture(body);
-      appendLeadSubmissionMessages(store, {
-        conversationId: body.conversationId,
-        visitorId: body.visitorId,
-      });
-      return c.json({ success: true, leadId: result.id, notificationStatus: result.notificationStatus });
-    } catch (error) {
-      return apiError(c, 500, "SERVER_ERROR", errorMessage(error));
-    }
+    const webhookUrl = leadWebhookUrl || undefined;
+    const leadFlow = new LeadCaptureFlow(store, {
+      triggerWords: config.leadCapture.triggerWords,
+      notify: webhookUrl ? (lead) => leadNotifier(webhookUrl, lead) : undefined,
+    });
+    const result = await leadFlow.capture(body);
+    appendLeadSubmissionMessages(store, {
+      conversationId: body.conversationId,
+      visitorId: body.visitorId,
+    });
+    return c.json({ success: true, leadId: result.id, notificationStatus: result.notificationStatus });
   });
 
   app.use("/api/admin/*", createRateLimitMiddleware(adminRateLimit, adminRateLimitKey));
 
   app.post("/api/admin/login", async (c) => {
     if (!isSameOriginAdminRequest(c)) {
-      return apiError(c, 403, "CORS_ORIGIN_DENIED", "Admin API requires a same-origin request");
+      throw new ForbiddenError("Admin API requires a same-origin request");
     }
-    const bodyResult = await parseJson(c, adminLoginSchema);
-    if (!bodyResult.ok) return bodyResult.response;
-    const body = bodyResult.data;
+    const body = adminLoginSchema.parse(await readJsonBody(c));
     const user = store.getAdminUser(ADMIN_USERNAME);
     if (!user || !verifyPassword(body.password, user.passwordHash)) {
-      return apiError(c, 401, "AUTH_INVALID", "Invalid admin password");
+      throw new UnauthorizedError("AUTH_INVALID", "Invalid admin password");
     }
 
     const { session, token } = createAdminSession(store, ADMIN_USERNAME);
@@ -508,7 +484,7 @@ export function createApp(deps: AppDependencies) {
 
   app.post("/api/admin/logout", (c) => {
     if (!isSameOriginAdminRequest(c)) {
-      return apiError(c, 403, "CORS_ORIGIN_DENIED", "Admin API requires a same-origin request");
+      throw new ForbiddenError("Admin API requires a same-origin request");
     }
     const token = readCookie(c, ADMIN_SESSION_COOKIE);
     if (token) store.deleteAdminSession(hashSessionToken(token));
@@ -518,12 +494,12 @@ export function createApp(deps: AppDependencies) {
 
   app.use("/api/admin/*", async (c, next) => {
     if (!isSameOriginAdminRequest(c)) {
-      return apiError(c, 403, "CORS_ORIGIN_DENIED", "Admin API requires a same-origin request");
+      throw new ForbiddenError("Admin API requires a same-origin request");
     }
 
     const auth = authenticateAdminRequest(c, store, config.admin.apiKey);
     if (!auth.authenticated) {
-      return apiError(c, 401, "AUTH_INVALID", "Admin login required");
+      throw new UnauthorizedError("AUTH_INVALID", "Admin login required");
     }
     await next();
   });
@@ -537,10 +513,9 @@ export function createApp(deps: AppDependencies) {
   });
 
   app.patch("/api/admin/leads/:id/status", async (c) => {
-    const bodyResult = await parseJson(c, leadStatusSchema);
-    if (!bodyResult.ok) return bodyResult.response;
-    const lead = store.updateLeadStatus(c.req.param("id"), bodyResult.data.status);
-    if (!lead) return apiError(c, 400, "REQUEST_INVALID", "Lead not found");
+    const { status } = leadStatusSchema.parse(await readJsonBody(c));
+    const lead = store.updateLeadStatus(c.req.param("id"), status);
+    if (!lead) throw new NotFoundError("Lead not found");
     return c.json({ lead });
   });
 
@@ -552,9 +527,7 @@ export function createApp(deps: AppDependencies) {
   app.get("/api/admin/business-info", (c) => c.json({ businessInfo: store.getBusinessInfo() }));
 
   app.put("/api/admin/business-info", async (c) => {
-    const bodyResult = await parseJson(c, businessInfoSchema);
-    if (!bodyResult.ok) return bodyResult.response;
-    const body: BusinessInfo = bodyResult.data;
+    const body: BusinessInfo = businessInfoSchema.parse(await readJsonBody(c));
     store.setBusinessInfo(body);
     return c.json({ businessInfo: store.getBusinessInfo() });
   });
@@ -570,9 +543,7 @@ export function createApp(deps: AppDependencies) {
   });
 
   app.post("/api/admin/knowledge", async (c) => {
-    const bodyResult = await parseJson(c, knowledgeSchema);
-    if (!bodyResult.ok) return bodyResult.response;
-    const body = bodyResult.data;
+    const body = knowledgeSchema.parse(await readJsonBody(c));
     const pair = store.upsertQAPair({
       question: body.question,
       answer: body.answer,
@@ -582,9 +553,7 @@ export function createApp(deps: AppDependencies) {
   });
 
   app.put("/api/admin/knowledge/:id", async (c) => {
-    const bodyResult = await parseJson(c, knowledgeSchema);
-    if (!bodyResult.ok) return bodyResult.response;
-    const body = bodyResult.data;
+    const body = knowledgeSchema.parse(await readJsonBody(c));
     const pair = store.upsertQAPair({
       id: c.req.param("id"),
       question: body.question,
@@ -595,8 +564,8 @@ export function createApp(deps: AppDependencies) {
   });
 
   app.delete("/api/admin/knowledge/:id", (c) => {
-    const deleted = store.deleteQAPair(c.req.param("id"));
-    return c.json({ deleted });
+    if (!store.deleteQAPair(c.req.param("id"))) throw new NotFoundError("FAQ not found");
+    return c.json({ deleted: true });
   });
 
   return app;
@@ -947,28 +916,6 @@ function appendLeadSubmissionMessages(store: JanuaStore, input: { conversationId
       createdAt: new Date().toISOString(),
     },
   });
-}
-
-type ParseResult<T> = { ok: true; data: T } | { ok: false; response: Response };
-
-async function parseJson<T>(c: Context, schema: { parse(value: unknown): T }): Promise<ParseResult<T>> {
-  try {
-    return { ok: true, data: schema.parse(await c.req.json()) };
-  } catch (error) {
-    return { ok: false, response: errorResponse(c, error, "REQUEST_INVALID", 400) };
-  }
-}
-
-function errorResponse(
-  c: Context,
-  error: unknown,
-  fallbackCode: "REQUEST_INVALID" | "SITE_TOKEN_INVALID",
-  fallbackStatus: 400 | 401,
-): Response {
-  if (error instanceof ZodError) {
-    return apiError(c, 400, "REQUEST_INVALID", error.issues[0]?.message ?? "Invalid request body");
-  }
-  return apiError(c, fallbackStatus, fallbackCode, errorMessage(error));
 }
 
 function readAsset(packageName: "admin" | "widget", fileName: string, overrideDir?: string): string {

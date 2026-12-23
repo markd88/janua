@@ -3,6 +3,7 @@ import type { ConversationMessage, ConversationRecord } from "../conversation/co
 import type { AdminSession, AdminUser } from "../admin-auth/admin-auth-types.js";
 import { type LeadRecord, DEFAULT_LEAD_FORM_CONFIG } from "../lead/lead-types.js";
 import type { PublicWidgetConfig } from "../site/site-types.js";
+import { UnauthorizedError } from "../common/error/app-error.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -158,7 +159,7 @@ export class InMemoryStore implements JanuaStore {
 
   assertSiteToken(siteToken: string | undefined): void {
     if (!siteToken || siteToken !== this.getSetting("site_token")) {
-      throw new Error("Invalid site token");
+      throw new UnauthorizedError("SITE_TOKEN_INVALID", "Invalid site token");
     }
   }
 
@@ -168,7 +169,7 @@ export class InMemoryStore implements JanuaStore {
     const existing = this.conversations.get(input.conversationId);
     if (existing) {
       if (existing.visitorId !== input.visitorId) {
-        throw new Error("Conversation visitor mismatch");
+        throw new UnauthorizedError("SITE_TOKEN_INVALID", "Conversation visitor mismatch");
       }
       existing.updatedAt = now;
       existing.expiresAt = expiresAt;
