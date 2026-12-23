@@ -159,7 +159,7 @@ http://localhost:3000/demo
 ## Architecture
 
 - Website widget -> Janua API -> SQLite + LLM provider -> Admin inbox and optional webhook.
-- `packages/api`: Hono HTTP API, SSE chat, Admin auth, first-run setup, prompt builder, LLM clients, SQLite store, Drizzle schema.
+- `packages/api`: Hono HTTP API, SSE chat, Admin auth, first-run setup, prompt builder, LLM clients, SQLite storage with Drizzle migrations.
 - `packages/widget`: embeddable no-framework widget bundle.
 - `packages/admin`: React + Vite + MUI merchant Admin UI.
 - `config`: optional server-side config; `config/agent-config.json` is ignored by git.

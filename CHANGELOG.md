@@ -18,6 +18,12 @@ Janua has no compatibility guarantees yet. Check these before upgrading.
 - Storage failures in `GET /api/widget-config`, `POST /api/conversation/restore`, `POST /api/chat` and `POST /api/lead` are no longer reported as 401 `SITE_TOKEN_INVALID`; they return 500 `SERVER_ERROR`.
 - The default migrations directory is now `packages/api/src/db/migrations`.
 - In `GET /api/admin/settings`, `runtime.nodeEnv` is now `production` or `development`, `runtime.publicBaseUrl` has no trailing slash, and `runtime.databaseConfigured` is always `true`.
+- The database schema is now created only by a new initial migration. A database from an earlier version cannot be opened: delete `data/janua.db` (or the file at `JANUA_DB_PATH`) before upgrading.
+- A conversation has at most one lead. Submitting the form again in the same conversation updates that lead, and contact details left out of the new submission are kept. The same email within 24 hours still updates the earlier lead.
+- Leads now outlive their conversation: `leads.conversation_id` references `conversations` and becomes `null` when the conversation expires, so `conversationId` in the leads API can be `null`.
+- `leads.email` is now nullable. The leads API leaves out `email` when the visitor gave none, instead of returning an empty string.
+- Added indexes on `messages (conversation_id, created_at)` and `conversations (expires_at)`, and a unique index on `leads (conversation_id)`.
+- The lead webhook payload no longer includes the visitor's `siteToken` and `visitorId`.
 - The startup log no longer prints the Admin API key source, and reports the Admin password source as `password` or `password-hash`.
 
 ### Added

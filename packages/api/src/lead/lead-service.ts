@@ -1,8 +1,8 @@
 import { deliverWebhook } from "../clients/webhook/webhook-client.js";
 import { BadRequestError, NotFoundError } from "../common/error/app-error.js";
 import type { ConversationService } from "../conversation/conversation-service.js";
-import type { JanuaStore } from "../db/store.js";
 import type { SiteService } from "../site/site-service.js";
+import type { LeadDao } from "./lead-dao.js";
 import {
   DEFAULT_LEAD_FORM_CONFIG,
   type LeadCapturedEvent,
@@ -18,7 +18,7 @@ const SUBMITTED_USER_MESSAGE = "I just submitted the form.";
 const SUBMITTED_ASSISTANT_MESSAGE = "We received your form and will contact you soon.";
 
 export interface LeadServiceDependencies {
-  store: JanuaStore;
+  leadDao: LeadDao;
   siteService: SiteService;
   conversationService: ConversationService;
   notify: LeadNotifier;
@@ -29,7 +29,7 @@ export interface LeadServiceDependencies {
 export type LeadService = ReturnType<typeof createLeadService>;
 
 export function createLeadService({
-  store,
+  leadDao,
   siteService,
   conversationService,
   notify,
@@ -38,23 +38,28 @@ export function createLeadService({
   async function capture(input: LeadFormInput): Promise<LeadCaptureResult> {
     const lead: LeadRecord = {
       id: crypto.randomUUID(),
-      ...input,
+      conversationId: input.conversationId,
+      name: input.name,
+      email: input.email,
+      phone: input.phone,
+      company: input.company,
+      message: input.message,
       source: "janua-widget",
       status: "new",
       notificationStatus: "not_configured",
       createdAt: new Date().toISOString(),
     };
 
-    const result = store.upsertLead(lead);
+    const result = leadDao.upsert(lead);
     if (!webhookUrl) return { ...result, notificationStatus: "not_configured" };
 
     try {
       await notify(webhookUrl, lead);
-      store.updateLeadNotification(result.id, "sent");
+      leadDao.updateNotification(result.id, "sent");
       return { ...result, notificationStatus: "sent" };
     } catch (error) {
       const message = error instanceof Error ? error.message : "Unknown notification error";
-      store.updateLeadNotification(result.id, "failed", message);
+      leadDao.updateNotification(result.id, "failed", message);
       return { ...result, notificationStatus: "failed" };
     }
   }
@@ -82,11 +87,11 @@ export function createLeadService({
     },
 
     list(): LeadRecord[] {
-      return store.listLeads();
+      return leadDao.list();
     },
 
     updateStatus(id: string, status: LeadStatus): LeadRecord {
-      const lead = store.updateLeadStatus(id, status);
+      const lead = leadDao.updateStatus(id, status);
       if (!lead) throw new NotFoundError("Lead not found");
       return lead;
     },

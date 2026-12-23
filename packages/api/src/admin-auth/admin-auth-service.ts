@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { DEFAULT_ADMIN_KEY, type AppConfig } from "../common/config/config-types.js";
 import { UnauthorizedError } from "../common/error/app-error.js";
-import type { JanuaStore } from "../db/store.js";
+import type { AdminAuthDao } from "./admin-auth-dao.js";
 import type { AdminAccountSetupResult } from "./admin-auth-types.js";
 import { hashPassword, hashSessionToken, verifyPassword } from "./password-util.js";
 
@@ -10,7 +10,7 @@ const ADMIN_SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 export type AdminAuthService = ReturnType<typeof createAdminAuthService>;
 
-export function createAdminAuthService({ store, config }: { store: JanuaStore; config: AppConfig }) {
+export function createAdminAuthService({ adminAuthDao, config }: { adminAuthDao: AdminAuthDao; config: AppConfig }) {
   return {
     /** Applies the configured password, or sets the default one if there is no account yet. */
     ensureAccount(): AdminAccountSetupResult {
@@ -18,7 +18,7 @@ export function createAdminAuthService({ store, config }: { store: JanuaStore; c
       const { password, passwordHash } = config.admin;
       const now = new Date().toISOString();
       const save = (hash: string) =>
-        store.upsertAdminUser({ username, passwordHash: hash, createdAt: now, updatedAt: now });
+        adminAuthDao.upsertUser({ username, passwordHash: hash, createdAt: now, updatedAt: now });
 
       if (passwordHash) {
         save(passwordHash);
@@ -28,7 +28,7 @@ export function createAdminAuthService({ store, config }: { store: JanuaStore; c
         save(hashPassword(password));
         return { username, source: "password" };
       }
-      if (store.getAdminUser(username)) return { username, source: "existing" };
+      if (adminAuthDao.getUser(username)) return { username, source: "existing" };
 
       save(hashPassword(DEFAULT_ADMIN_KEY));
       return { username, source: "default" };
@@ -36,14 +36,14 @@ export function createAdminAuthService({ store, config }: { store: JanuaStore; c
 
     /** Starts a session. Throws UnauthorizedError (AUTH_INVALID) for a wrong password. */
     login(password: string, now = new Date()): { token: string; expiresAt: string } {
-      const user = store.getAdminUser(ADMIN_USERNAME);
+      const user = adminAuthDao.getUser(ADMIN_USERNAME);
       if (!user || !verifyPassword(password, user.passwordHash)) {
         throw new UnauthorizedError("AUTH_INVALID", "Invalid admin password");
       }
 
       const token = randomBytes(32).toString("base64url");
       const expiresAt = new Date(now.getTime() + ADMIN_SESSION_TTL_MS).toISOString();
-      store.createAdminSession({
+      adminAuthDao.createSession({
         id: randomUUID(),
         tokenHash: hashSessionToken(token),
         username: ADMIN_USERNAME,
@@ -55,7 +55,7 @@ export function createAdminAuthService({ store, config }: { store: JanuaStore; c
     },
 
     logout(token: string | undefined): void {
-      if (token) store.deleteAdminSession(hashSessionToken(token));
+      if (token) adminAuthDao.deleteSession(hashSessionToken(token));
     },
 
     /** Accepts a live session or the Admin API key. */
@@ -65,9 +65,9 @@ export function createAdminAuthService({ store, config }: { store: JanuaStore; c
     ): { username: string } | undefined {
       if (sessionToken) {
         const tokenHash = hashSessionToken(sessionToken);
-        const session = store.getAdminSession(tokenHash, now);
+        const session = adminAuthDao.getSession(tokenHash, now);
         if (session) {
-          store.touchAdminSession(tokenHash, now);
+          adminAuthDao.touchSession(tokenHash, now);
           return { username: session.username };
         }
       }
@@ -75,7 +75,7 @@ export function createAdminAuthService({ store, config }: { store: JanuaStore; c
     },
 
     cleanupExpiredSessions(now: Date): number {
-      return store.cleanupExpiredAdminSessions(now);
+      return adminAuthDao.deleteExpiredSessions(now);
     },
   };
 }

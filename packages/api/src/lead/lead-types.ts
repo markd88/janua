@@ -13,8 +13,10 @@ export type LeadStatus = (typeof LEAD_STATUSES)[number];
 
 export type NotificationStatus = "not_configured" | "sent" | "failed";
 
-export interface LeadRecord extends LeadFormInput {
+export interface LeadRecord extends Omit<LeadFormInput, "conversationId"> {
   id: string;
+  /** Null once the conversation has expired and been deleted. */
+  conversationId: string | null;
   source: "janua-widget";
   status: LeadStatus;
   notificationStatus: NotificationStatus;

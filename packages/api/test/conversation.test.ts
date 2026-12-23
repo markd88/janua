@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { createConversationDao } from "../src/conversation/conversation-dao.js";
+import { openDatabase } from "../src/db/database.js";
 import { adminHeaders, createTestApp } from "./test-app.js";
 
 describe("Conversation API", () => {
@@ -67,3 +69,108 @@ describe("Conversation API", () => {
     expect(body.messages.map((message: { role: string }) => message.role)).toEqual(["user", "assistant"]);
   });
 });
+
+describe("ConversationService", () => {
+  it("restores messages for the same visitor and rejects mismatched visitors", () => {
+    const { conversationService } = createTestApp().services;
+    conversationService.appendMessage({
+      conversationId: "conv_1",
+      visitorId: "visitor_1",
+      message: { role: "user", content: "hello", createdAt: new Date().toISOString() },
+    });
+
+    expect(
+      conversationService.loadRecent({ conversationId: "conv_1", visitorId: "visitor_1", limit: 50 }),
+    ).toHaveLength(1);
+    expect(() =>
+      conversationService.loadRecent({ conversationId: "conv_1", visitorId: "visitor_2", limit: 50 }),
+    ).toThrow("Conversation visitor mismatch");
+  });
+
+  it("cleans expired conversations and messages 30 days after the last activity", () => {
+    const { db, services } = createTestApp();
+    const { conversationService } = services;
+    conversationService.appendMessage({
+      conversationId: "conv_expired_memory",
+      visitorId: "visitor_expired_memory",
+      message: { role: "user", content: "hello", createdAt: new Date().toISOString() },
+    });
+
+    expect(conversationService.cleanupExpired(daysFromNow(29))).toEqual({
+      conversationsDeleted: 0,
+      messagesDeleted: 0,
+    });
+    const result = conversationService.cleanupExpired(daysFromNow(31));
+
+    expect(result).toEqual({ conversationsDeleted: 1, messagesDeleted: 1 });
+    expect(createConversationDao(db).get("conv_expired_memory")).toBeUndefined();
+    expect(conversationService.loadAll("conv_expired_memory")).toHaveLength(0);
+  });
+
+  it("restore rejects a bad site token without opening the conversation", () => {
+    const { db, services } = createTestApp();
+
+    expect(() =>
+      services.conversationService.restore({ siteToken: "wrong", conversationId: "conv_1", visitorId: "visitor_1" }),
+    ).toThrow("Invalid site token");
+    expect(createConversationDao(db).get("conv_1")).toBeUndefined();
+  });
+});
+
+describe("ConversationDao", () => {
+  it("cleans expired SQLite conversations and messages", () => {
+    const { conversationDao, message } = createDao();
+    conversationDao.appendMessage({ conversationId: "conv_1", message: message("hello sqlite") });
+
+    const result = conversationDao.deleteExpired(daysFromNow(1));
+
+    expect(result).toEqual({ conversationsDeleted: 1, messagesDeleted: 1 });
+    expect(conversationDao.get("conv_1")).toBeUndefined();
+    expect(conversationDao.loadAll("conv_1")).toHaveLength(0);
+  });
+
+  it("ensure extends an existing conversation and keeps its visitor and creation time", () => {
+    const { conversationDao, record } = createDao();
+    const later = daysFromNow(2).toISOString();
+
+    const extended = conversationDao.ensure({
+      id: record.id,
+      visitorId: "visitor_other",
+      createdAt: later,
+      updatedAt: later,
+      expiresAt: later,
+    });
+
+    expect(extended).toEqual({ ...record, updatedAt: later, expiresAt: later });
+    expect(conversationDao.get(record.id)).toEqual(extended);
+  });
+
+  it("returns the latest messages oldest first, also when they share a timestamp", () => {
+    const { conversationDao, message } = createDao();
+    for (const content of ["one", "two", "three"]) {
+      conversationDao.appendMessage({ conversationId: "conv_1", message: message(content) });
+    }
+
+    const contents = (messages: { content: string }[]) => messages.map(({ content }) => content);
+    expect(contents(conversationDao.loadRecent({ conversationId: "conv_1", limit: 2 }))).toEqual(["two", "three"]);
+    expect(contents(conversationDao.loadAll("conv_1"))).toEqual(["one", "two", "three"]);
+  });
+});
+
+function createDao() {
+  const conversationDao = createConversationDao(openDatabase(":memory:"));
+  const createdAt = new Date().toISOString();
+  const record = conversationDao.ensure({
+    id: "conv_1",
+    visitorId: "visitor_1",
+    createdAt,
+    updatedAt: createdAt,
+    expiresAt: createdAt,
+  });
+  const message = (content: string) => ({ role: "user" as const, content, createdAt });
+  return { conversationDao, record, message };
+}
+
+function daysFromNow(days: number): Date {
+  return new Date(Date.now() + days * 24 * 60 * 60 * 1000);
+}

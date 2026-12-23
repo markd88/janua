@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -9,7 +10,6 @@ import {
   UnauthorizedError,
 } from "../src/common/error/app-error.js";
 import { registerErrorHandler } from "../src/common/error/error-handler.js";
-import { InMemoryStore } from "../src/db/store.js";
 import { adminHeaders, createTestApp } from "./test-app.js";
 
 afterEach(() => {
@@ -106,11 +106,9 @@ describe("API error responses", () => {
 
   it("does not leak internal errors from lead capture", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const store = new InMemoryStore();
-    store.upsertLead = () => {
-      throw new Error("db password is hunter2");
-    };
-    const response = await createTestApp({ store }).app.request("/api/lead", {
+    const { app, db } = createTestApp();
+    db.run(sql`CREATE TRIGGER fail BEFORE INSERT ON leads BEGIN SELECT RAISE(ABORT, 'db password is hunter2'); END`);
+    const response = await app.request("/api/lead", {
       method: "POST",
       body: JSON.stringify({
         conversationId: "conv_leak",
@@ -130,11 +128,9 @@ describe("API error responses", () => {
 
   it("reports a storage failure as a server error rather than a bad site token", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const store = new InMemoryStore();
-    store.loadRecentMessages = () => {
-      throw new Error("disk I/O error");
-    };
-    const response = await createTestApp({ store }).app.request("/api/conversation/restore", {
+    const { app, db } = createTestApp();
+    db.run(sql`DROP TABLE messages`);
+    const response = await app.request("/api/conversation/restore", {
       method: "POST",
       body: JSON.stringify({ conversationId: "c", visitorId: "v", siteToken: "dev-site-token" }),
       headers: { "Content-Type": "application/json" },

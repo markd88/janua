@@ -4,30 +4,27 @@ import { FakeLlmClient } from "./clients/llm/fake-client.js";
 import { OllamaClient } from "./clients/llm/ollama-client.js";
 import { OllamaRuntime } from "./clients/llm/ollama-runtime.js";
 import { OpenAiClient } from "./clients/llm/openai-client.js";
-import { SqliteStore } from "./db/sqlite-store.js";
+import { openDatabase } from "./db/database.js";
 import { recommendOllamaModel } from "./clients/llm/hardware-util.js";
 import type { LlmClient } from "./clients/llm/llm-types.js";
-import { createAdminAuthService } from "./admin-auth/admin-auth-service.js";
-import { createApp } from "./app.js";
-import { createConversationService } from "./conversation/conversation-service.js";
+import { createApp, createServices, type AppDependencies } from "./app.js";
 import { ConfigError, loadConfig, type AppConfig } from "./common/config/config.js";
 import { runFirstRunSetup } from "./site/first-run-service.js";
-import { createSiteService } from "./site/site-service.js";
 
 const config = loadConfigOrExit();
-const store = await SqliteStore.create({
-  filename: config.databasePath,
-  migrationsFolder: config.migrationsDir,
-  seedDefaultSiteToken: !config.production,
-});
-const adminAuthService = createAdminAuthService({ store, config });
-const conversationService = createConversationService({ store });
-const llm = createLLMProvider(config.llm);
+const dependencies: AppDependencies = {
+  config,
+  db: openDatabase(config.databasePath, { migrationsDir: config.migrationsDir }),
+  llm: createLLMProvider(config.llm),
+  requestLogging: true,
+};
+const services = createServices(dependencies);
+const { adminAuthService, conversationService, siteService } = services;
 const ollamaRuntime = createOllamaRuntime(config.llm);
 const hardwareRecommendation = detectHardwareRecommendation();
 const adminAccount = adminAuthService.ensureAccount();
 
-await runFirstRunSetup(createSiteService({ store, config }), {
+await runFirstRunSetup(siteService, {
   publicBaseUrl: config.publicBaseUrl || `http://localhost:${config.port}`,
   llmProvider: config.llm.provider,
   ollamaBaseUrl: config.llm.ollamaBaseUrl,
@@ -38,7 +35,7 @@ startConversationCleanup(config.conversationCleanup);
 
 serve(
   {
-    fetch: createApp({ config, store, llm, requestLogging: true }).fetch,
+    fetch: createApp(dependencies, services).fetch,
     port: config.port,
   },
   (info) => {

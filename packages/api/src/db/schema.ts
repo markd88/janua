@@ -1,4 +1,4 @@
-import { sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { index, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
 export const settings = sqliteTable("settings", {
   key: text("key").primaryKey(),
@@ -14,34 +14,45 @@ export const knowledge = sqliteTable("knowledge", {
   updatedAt: text("updated_at").notNull(),
 });
 
-export const conversations = sqliteTable("conversations", {
-  id: text("id").primaryKey(),
-  visitorId: text("visitor_id").notNull(),
-  createdAt: text("created_at").notNull(),
-  updatedAt: text("updated_at").notNull(),
-  expiresAt: text("expires_at").notNull(),
-});
+export const conversations = sqliteTable(
+  "conversations",
+  {
+    id: text("id").primaryKey(),
+    visitorId: text("visitor_id").notNull(),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+    expiresAt: text("expires_at").notNull(),
+  },
+  (table) => [index("conversations_expires_at_idx").on(table.expiresAt)],
+);
 
-export const messages = sqliteTable("messages", {
-  id: text("id").primaryKey(),
-  conversationId: text("conversation_id")
-    .notNull()
-    .references(() => conversations.id, { onDelete: "cascade" }),
-  role: text("role", { enum: ["user", "assistant", "system"] }).notNull(),
-  content: text("content").notNull(),
-  sources: text("sources").notNull(),
-  createdAt: text("created_at").notNull(),
-});
+export const messages = sqliteTable(
+  "messages",
+  {
+    id: text("id").primaryKey(),
+    conversationId: text("conversation_id")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    role: text("role", { enum: ["user", "assistant"] }).notNull(),
+    content: text("content").notNull(),
+    sources: text("sources").notNull(),
+    createdAt: text("created_at").notNull(),
+  },
+  (table) => [index("messages_conversation_id_created_at_idx").on(table.conversationId, table.createdAt)],
+);
 
 export const leads = sqliteTable("leads", {
   id: text("id").primaryKey(),
-  conversationId: text("conversation_id").notNull(),
+  /** One lead per conversation. Null once the conversation has expired: the lead outlives it. */
+  conversationId: text("conversation_id")
+    .unique()
+    .references(() => conversations.id, { onDelete: "set null" }),
   name: text("name").notNull(),
-  email: text("email").notNull(),
+  email: text("email"),
   phone: text("phone"),
   company: text("company"),
   message: text("message").notNull(),
-  source: text("source").notNull(),
+  source: text("source", { enum: ["janua-widget"] }).notNull(),
   status: text("status", { enum: ["new", "contacted", "not_interested"] }).notNull(),
   notificationStatus: text("notification_status", { enum: ["not_configured", "sent", "failed"] }).notNull(),
   lastNotifyError: text("last_notify_error"),

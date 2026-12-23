@@ -2,11 +2,11 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { SqliteStore } from "../src/db/sqlite-store.js";
-import { InMemoryStore } from "../src/db/store.js";
+import { closeDatabase, openDatabase } from "../src/db/database.js";
 import { runFirstRunSetup } from "../src/site/first-run-service.js";
+import { createSettingsDao } from "../src/site/settings-dao.js";
 import { createSiteService } from "../src/site/site-service.js";
-import { adminHeaders, createTestApp, testConfig } from "./test-app.js";
+import { adminHeaders, createDemoKnowledgeService, createTestApp, testConfig } from "./test-app.js";
 
 describe("Site API", () => {
   it("returns widget config for a valid site token", async () => {
@@ -139,14 +139,18 @@ describe("Site API", () => {
   });
 
   it("keeps an existing production site token and logs install instructions", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "janua-first-run-"));
-    const store = new InMemoryStore();
+    const settingsDao = createSettingsDao(openDatabase(":memory:"));
+    settingsDao.set("site_token", "dev-site-token");
     const logSpy = vi.spyOn(console, "log").mockImplementation(() => undefined);
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => undefined);
 
     try {
       const result = await runFirstRunSetup(
-        createSiteService({ store, config: testConfig({ NODE_ENV: "production" }) }),
+        createSiteService({
+          settingsDao,
+          knowledgeService: createDemoKnowledgeService(),
+          config: testConfig({ NODE_ENV: "production" }),
+        }),
         {
           publicBaseUrl: "https://janua.example",
           llmProvider: "fake",
@@ -154,7 +158,7 @@ describe("Site API", () => {
       );
 
       expect(result.siteToken).toBe("dev-site-token");
-      expect(store.getSetting("site_token")).toBe(result.siteToken);
+      expect(settingsDao.get("site_token")).toBe(result.siteToken);
       expect(logSpy).toHaveBeenCalledWith("Demo chat: https://janua.example/demo");
       expect(logSpy).toHaveBeenCalledWith(
         expect.stringContaining('Embed snippet: <script src="https://janua.example/api/widget.js"'),
@@ -163,19 +167,21 @@ describe("Site API", () => {
     } finally {
       logSpy.mockRestore();
       warnSpy.mockRestore();
-      rmSync(dir, { recursive: true, force: true });
     }
   });
 
   it("generates a production site token only when none exists", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "janua-first-run-empty-"));
-    const store = new InMemoryStore();
-    store.setSetting("site_token", "");
+    const settingsDao = createSettingsDao(openDatabase(":memory:"));
+    settingsDao.set("site_token", "");
     const logSpy = vi.spyOn(console, "log").mockImplementation(() => undefined);
 
     try {
       const result = await runFirstRunSetup(
-        createSiteService({ store, config: testConfig({ NODE_ENV: "production" }) }),
+        createSiteService({
+          settingsDao,
+          knowledgeService: createDemoKnowledgeService(),
+          config: testConfig({ NODE_ENV: "production" }),
+        }),
         {
           publicBaseUrl: "https://janua.example",
           llmProvider: "fake",
@@ -183,21 +189,25 @@ describe("Site API", () => {
       );
 
       expect(result.siteToken).not.toBe("dev-site-token");
-      expect(store.getSetting("site_token")).toBe(result.siteToken);
+      expect(settingsDao.get("site_token")).toBe(result.siteToken);
     } finally {
       logSpy.mockRestore();
-      rmSync(dir, { recursive: true, force: true });
     }
   });
 
   it("generates a random production site token for a fresh SQLite database", async () => {
     const dir = mkdtempSync(join(tmpdir(), "janua-first-run-sqlite-"));
-    const store = SqliteStore.create({ filename: join(dir, "janua.db"), seedDefaultSiteToken: false });
+    const db = openDatabase(join(dir, "janua.db"));
+    const settingsDao = createSettingsDao(db);
     const logSpy = vi.spyOn(console, "log").mockImplementation(() => undefined);
 
     try {
       const result = await runFirstRunSetup(
-        createSiteService({ store, config: testConfig({ NODE_ENV: "production" }) }),
+        createSiteService({
+          settingsDao,
+          knowledgeService: createDemoKnowledgeService(),
+          config: testConfig({ NODE_ENV: "production" }),
+        }),
         {
           publicBaseUrl: "https://janua.example",
           llmProvider: "fake",
@@ -205,17 +215,18 @@ describe("Site API", () => {
       );
 
       expect(result.siteToken).not.toBe("dev-site-token");
-      expect(store.getSetting("site_token")).toBe(result.siteToken);
+      expect(settingsDao.get("site_token")).toBe(result.siteToken);
     } finally {
       logSpy.mockRestore();
+      closeDatabase(db);
       rmSync(dir, { recursive: true, force: true });
     }
   });
 
   it("serves admin and widget assets after build", async () => {
-    const store = new InMemoryStore();
-    store.setSetting("site_token", "real-demo-token");
-    const { app } = createTestApp({ store });
+    const db = openDatabase(":memory:");
+    createSettingsDao(db).set("site_token", "real-demo-token");
+    const { app } = createTestApp({ db });
 
     const admin = await app.request("/admin");
     const demo = await app.request("/demo");

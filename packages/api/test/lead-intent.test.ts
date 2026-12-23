@@ -1,11 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { normalizeLeadFormConfig } from "../src/lead/lead-types.js";
 import { LeadCaptureFlow, parseTriggerWords } from "../src/chat/lead-intent-service.js";
-import { createConversationService } from "../src/conversation/conversation-service.js";
-import { InMemoryStore } from "../src/db/store.js";
-import { createLeadService } from "../src/lead/lead-service.js";
-import { createSiteService } from "../src/site/site-service.js";
-import { testConfig } from "./test-app.js";
+import { createLeadDao } from "../src/lead/lead-dao.js";
+import { createTestApp } from "./test-app.js";
 
 describe("LeadCaptureFlow", () => {
   it("normalizes fixed lead form fields", () => {
@@ -23,15 +20,9 @@ describe("LeadCaptureFlow", () => {
   });
 
   it("detects trigger words and deduplicates same email within 24h", async () => {
-    const store = new InMemoryStore();
+    const { db, services } = createTestApp();
+    const { leadService } = services;
     const flow = new LeadCaptureFlow({ triggerWords: parseTriggerWords('["get a quote"]') });
-    const leadService = createLeadService({
-      store,
-      siteService: createSiteService({ store, config: testConfig() }),
-      conversationService: createConversationService({ store }),
-      notify: async () => undefined,
-      webhookUrl: "",
-    });
     const visitor = { conversationId: "conv_1", visitorId: "visitor_1", siteToken: "dev-site-token" };
 
     expect(flow.shouldCapture("I want to get a quote")).toBe(true);
@@ -51,6 +42,6 @@ describe("LeadCaptureFlow", () => {
 
     expect(first.isUpdate).toBe(false);
     expect(second.isUpdate).toBe(true);
-    expect(store.listLeads()).toHaveLength(1);
+    expect(createLeadDao(db).list()).toHaveLength(1);
   });
 });

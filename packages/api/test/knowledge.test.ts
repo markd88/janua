@@ -1,16 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { InMemoryStore } from "../src/db/store.js";
-import { buildKnowledgeContext } from "../src/knowledge/knowledge-service.js";
-import { adminHeaders, createTestApp } from "./test-app.js";
+import { createBusinessInfoDao } from "../src/knowledge/business-info-dao.js";
+import { createKnowledgeDao } from "../src/knowledge/knowledge-dao.js";
+import { adminHeaders, createDemoKnowledgeService, createTestApp } from "./test-app.js";
 
 describe("KnowledgeContextBuilder", () => {
   it("returns prompt text and provenance before generation", () => {
-    const store = new InMemoryStore();
-    const context = buildKnowledgeContext({
-      businessInfo: store.getBusinessInfo(),
-      qaPairs: store.listQAPairs(),
-      userMessage: "What services do you offer?",
-    });
+    const { context } = createDemoKnowledgeService().buildContext("What services do you offer?");
 
     expect(context.promptPart).toContain("Business Info:");
     expect(context.promptPart).toContain("Q&A:");
@@ -92,5 +87,38 @@ describe("Knowledge API", () => {
     expect(response.status).toBe(200);
     expect(body.qaPairs).toHaveLength(1);
     expect(body.pagination).toEqual({ page: 1, limit: 1, total: 3 });
+  });
+});
+
+describe("Demo content", () => {
+  it("fills a new database with the demo business info and FAQ", () => {
+    const { db } = createTestApp();
+
+    expect(createBusinessInfoDao(db).get().business_name).toBe("Janua Spa");
+    expect(
+      createKnowledgeDao(db)
+        .list()
+        .find((pair) => pair.id === "qa_demo_1")?.answer,
+    ).toContain("Janua Spa");
+  });
+
+  it("keeps customized business info when the app starts again", () => {
+    const { db, services } = createTestApp();
+    services.knowledgeService.setBusinessInfo({
+      business_name: "Custom Wellness",
+      phone: "+1-555-0199",
+      email: "hello@custom.example",
+      address: "99 Custom Street",
+      store_hours: "Daily 9am-6pm",
+      services: "Custom Wellness offers massage services.",
+      custom_fields: {},
+    });
+    services.knowledgeService.upsertQaPair({ id: "qa_demo_1", question: "Custom?", answer: "Yes.", tags: [] });
+
+    const { knowledgeService } = createTestApp({ db }).services;
+
+    expect(knowledgeService.getBusinessInfo().business_name).toBe("Custom Wellness");
+    expect(knowledgeService.getBusinessInfo().phone).toBe("+1-555-0199");
+    expect(knowledgeService.listQaPairs()).toEqual([expect.objectContaining({ id: "qa_demo_1", answer: "Yes." })]);
   });
 });

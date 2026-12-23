@@ -31,24 +31,20 @@ export interface KnowledgeContext {
   sources: KnowledgeSource[];
 }
 
-type LegacyBusinessInfo = Omit<BusinessInfo, "services"> & {
-  services?: string | string[];
-  service_area?: string;
+/** What a new installation knows about, until the merchant replaces it. */
+export const DEMO_BUSINESS_INFO: BusinessInfo = {
+  business_name: "Janua Spa",
+  phone: "+1-555-0130",
+  email: "hello@januaspa.example",
+  address: "123 Wellness Avenue",
+  store_hours: "Mon-Sat 10am-7pm",
+  services: "Janua Spa offers massage therapy, facials, body treatments, and gift cards.",
+  custom_fields: {},
 };
 
-export function normalizeBusinessInfo(input: LegacyBusinessInfo): BusinessInfo {
-  return {
-    business_name: input.business_name ?? "",
-    phone: input.phone ?? "",
-    email: input.email ?? "",
-    address: input.address ?? "",
-    store_hours: input.store_hours ?? "",
-    services: normalizeServices(input.services),
-    custom_fields: input.custom_fields ?? {},
-  };
-}
-
-function normalizeServices(value: string | string[] | undefined): string {
-  if (Array.isArray(value)) return value.join(", ");
-  return value ?? "";
-}
+export const DEMO_QA_PAIR: QaPairInput & { id: string } = {
+  id: "qa_demo_1",
+  question: "What services do you offer?",
+  answer: "Janua Spa offers massage therapy, facials, body treatments, and gift cards.",
+  tags: [],
+};

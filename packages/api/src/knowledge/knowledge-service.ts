@@ -1,40 +1,57 @@
 import { NotFoundError } from "../common/error/app-error.js";
-import type { JanuaStore } from "../db/store.js";
-import type { BusinessInfo, KnowledgeContext, KnowledgeSource, QaPair, QaPairInput } from "./knowledge-types.js";
+import type { BusinessInfoDao } from "./business-info-dao.js";
+import type { KnowledgeDao } from "./knowledge-dao.js";
+import {
+  DEMO_QA_PAIR,
+  type BusinessInfo,
+  type KnowledgeContext,
+  type KnowledgeSource,
+  type QaPair,
+  type QaPairInput,
+} from "./knowledge-types.js";
 
 export type KnowledgeService = ReturnType<typeof createKnowledgeService>;
 
-export function createKnowledgeService({ store }: { store: JanuaStore }) {
+export function createKnowledgeService({
+  businessInfoDao,
+  knowledgeDao,
+}: {
+  businessInfoDao: BusinessInfoDao;
+  knowledgeDao: KnowledgeDao;
+}) {
   return {
+    /** Adds the demo FAQ when there are no FAQs, so the demo page has something to answer from. */
+    ensureDemoContent(): void {
+      if (knowledgeDao.list().length === 0) knowledgeDao.upsert(DEMO_QA_PAIR);
+    },
+
     getBusinessInfo(): BusinessInfo {
-      return store.getBusinessInfo();
+      return businessInfoDao.get();
     },
 
     setBusinessInfo(info: BusinessInfo): BusinessInfo {
-      store.setBusinessInfo(info);
-      return store.getBusinessInfo();
+      businessInfoDao.set(info);
+      return businessInfoDao.get();
     },
 
     listQaPairs(): QaPair[] {
-      return store.listQAPairs();
+      return knowledgeDao.list();
     },
 
     /** Updates the pair with this id, or creates one when there is none. */
     upsertQaPair(input: QaPairInput & { id?: string }): QaPair {
-      return store.upsertQAPair(input);
+      return knowledgeDao.upsert(input);
     },
 
     deleteQaPair(id: string): void {
-      if (!store.deleteQAPair(id)) throw new NotFoundError("FAQ not found");
+      if (!knowledgeDao.delete(id)) throw new NotFoundError("FAQ not found");
     },
 
-    /** The approved facts to put in the prompt for this message, and where each came from. */
-    buildContext(userMessage: string): KnowledgeContext {
-      return buildKnowledgeContext({
-        businessInfo: store.getBusinessInfo(),
-        qaPairs: store.listQAPairs(),
-        userMessage,
-      });
+    /** The approved facts to put in the prompt for this message, with the knowledge they were chosen from. */
+    buildContext(userMessage: string): { businessInfo: BusinessInfo; qaPairs: QaPair[]; context: KnowledgeContext } {
+      const businessInfo = businessInfoDao.get();
+      const qaPairs = knowledgeDao.list();
+      return { businessInfo, qaPairs, context: buildKnowledgeContext({ businessInfo, qaPairs, userMessage }) };
     },
   };
 }

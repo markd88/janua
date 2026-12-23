@@ -782,7 +782,8 @@ function LeadCenter({
                         variant="outlined"
                         size="small"
                         type="button"
-                        onClick={() => onOpenTranscript(lead.conversationId)}
+                        disabled={!lead.conversationId}
+                        onClick={() => lead.conversationId && onOpenTranscript(lead.conversationId)}
                       >
                         Show conversation
                       </Button>

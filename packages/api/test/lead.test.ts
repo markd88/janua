@@ -1,5 +1,9 @@
-import { describe, expect, it } from "vitest";
-import type { LeadRecord } from "../src/lead/lead-types.js";
+import type { Hono } from "hono";
+import { describe, expect, it, vi } from "vitest";
+import { createConversationDao } from "../src/conversation/conversation-dao.js";
+import { openDatabase, type Database } from "../src/db/database.js";
+import { createLeadDao } from "../src/lead/lead-dao.js";
+import type { LeadNotifier, LeadRecord } from "../src/lead/lead-types.js";
 import { adminHeaders, createTestApp } from "./test-app.js";
 
 describe("Lead API", () => {
@@ -228,4 +232,132 @@ describe("Lead API", () => {
 
     expect(optionalContact.status).toBe(200);
   });
+
+  it("a second submission for the same conversation updates the lead", async () => {
+    const notify = vi.fn(async () => {});
+    const { app, db } = createTestApp({ env: { JANUA_LEAD_WEBHOOK_URL: "https://hooks.example.com/x" }, notify });
+    const conversationId = "conv_resubmitted";
+    await submitLead(app, { conversationId, name: "Ada", email: "ada@example.com", message: "Call me" });
+    await submitLead(app, { conversationId, name: "Ada L.", phone: "+1 555 0100", message: "Call me today" });
+
+    const leads = createLeadDao(db).list();
+    expect(leads).toHaveLength(1);
+    expect(leads[0].name).toBe("Ada L.");
+    expect(notify).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the visitor's site token and id out of the stored lead and the webhook", async () => {
+    const notify = vi.fn<LeadNotifier>(async () => {});
+    const { app } = createTestApp({ env: { JANUA_LEAD_WEBHOOK_URL: "https://hooks.example.com/x" }, notify });
+    await submitLead(app, { conversationId: "conv_private", name: "Ada", message: "Call me" });
+
+    const response = await app.request("/api/admin/leads", { headers: adminHeaders() });
+    const [stored] = (await response.json()).leads;
+    for (const lead of [stored, notify.mock.calls[0][1]]) {
+      expect(lead).toMatchObject({ conversationId: "conv_private", name: "Ada" });
+      expect(lead).not.toHaveProperty("siteToken");
+      expect(lead).not.toHaveProperty("visitorId");
+    }
+  });
 });
+
+describe("LeadDao", () => {
+  it("updates and returns a single SQLite lead status", () => {
+    const { db, leadDao } = createDaos("conv_sqlite_status");
+    leadDao.upsert(
+      leadRecord({ id: "lead_sqlite_status", conversationId: "conv_sqlite_status", email: "ada-status@example.com" }),
+    );
+
+    const updated = leadDao.updateStatus("lead_sqlite_status", "contacted");
+
+    expect(updated?.status).toBe("contacted");
+    expect(updated?.email).toBe("ada-status@example.com");
+    expect(createLeadDao(db).list()[0].status).toBe("contacted");
+  });
+
+  it("keeps the status, creation time and contact details that an update leaves out", () => {
+    const { leadDao } = createDaos("conv_1");
+    const createdAt = new Date(Date.now() - 60_000).toISOString();
+    leadDao.upsert(leadRecord({ id: "lead_1", conversationId: "conv_1", email: "ada@example.com", createdAt }));
+    leadDao.updateStatus("lead_1", "contacted");
+
+    const result = leadDao.upsert(
+      leadRecord({ id: "lead_2", conversationId: "conv_1", email: "", phone: "+1 555 0100", message: "Call today" }),
+    );
+
+    expect(result).toEqual({ id: "lead_1", isUpdate: true });
+    expect(leadDao.list()).toEqual([
+      expect.objectContaining({
+        id: "lead_1",
+        email: "ada@example.com",
+        phone: "+1 555 0100",
+        message: "Call today",
+        status: "contacted",
+        createdAt,
+      }),
+    ]);
+  });
+
+  it("moves a lead to a new conversation when the same email returns within 24 hours", () => {
+    const { leadDao } = createDaos("conv_1", "conv_2");
+    leadDao.upsert(leadRecord({ id: "lead_1", conversationId: "conv_1", email: "ada@example.com" }));
+
+    const result = leadDao.upsert(leadRecord({ id: "lead_2", conversationId: "conv_2", email: "ada@example.com" }));
+
+    expect(result).toEqual({ id: "lead_1", isUpdate: true });
+    expect(leadDao.list()).toEqual([expect.objectContaining({ id: "lead_1", conversationId: "conv_2" })]);
+  });
+
+  it("creates a new lead when the same email returns after 24 hours", () => {
+    const { leadDao } = createDaos("conv_1", "conv_2");
+    const createdAt = new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString();
+    leadDao.upsert(leadRecord({ id: "lead_1", conversationId: "conv_1", email: "ada@example.com", createdAt }));
+
+    const result = leadDao.upsert(leadRecord({ id: "lead_2", conversationId: "conv_2", email: "ada@example.com" }));
+
+    expect(result).toEqual({ id: "lead_2", isUpdate: false });
+    expect(leadDao.list()).toHaveLength(2);
+  });
+
+  it("keeps the lead when its conversation expires", () => {
+    const { db, leadDao } = createDaos("conv_1", "conv_2");
+    leadDao.upsert(leadRecord({ id: "lead_1", conversationId: "conv_1" }));
+    leadDao.upsert(leadRecord({ id: "lead_2", conversationId: "conv_2" }));
+
+    createConversationDao(db).deleteExpired(new Date(Date.now() + 60_000));
+
+    expect(leadDao.list().map((lead) => lead.conversationId)).toEqual([null, null]);
+  });
+});
+
+async function submitLead(app: Hono, form: Record<string, string>): Promise<void> {
+  const response = await app.request("/api/lead", {
+    method: "POST",
+    body: JSON.stringify({ visitorId: "visitor_1", siteToken: "dev-site-token", ...form }),
+    headers: { "Content-Type": "application/json" },
+  });
+  expect(response.status).toBe(200);
+}
+
+function createDaos(...conversationIds: string[]): { db: Database; leadDao: ReturnType<typeof createLeadDao> } {
+  const db = openDatabase(":memory:");
+  const now = new Date().toISOString();
+  for (const id of conversationIds) {
+    createConversationDao(db).ensure({ id, visitorId: "visitor_1", createdAt: now, updatedAt: now, expiresAt: now });
+  }
+  return { db, leadDao: createLeadDao(db) };
+}
+
+function leadRecord(fields: Partial<LeadRecord>): LeadRecord {
+  return {
+    id: "lead_1",
+    conversationId: "conv_1",
+    name: "Ada",
+    message: "Please call me",
+    source: "janua-widget",
+    status: "new",
+    notificationStatus: "not_configured",
+    createdAt: new Date().toISOString(),
+    ...fields,
+  };
+}

@@ -10,6 +10,8 @@ export const visitorRequestSchema = z.object({
   siteToken: idSchema,
 });
 
+export type VisitorRequest = z.infer<typeof visitorRequestSchema>;
+
 export interface ConversationMessage {
   role: "user" | "assistant";
   content: string;

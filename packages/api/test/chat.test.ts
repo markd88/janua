@@ -1,9 +1,9 @@
+import { sql } from "drizzle-orm";
 import type { Hono } from "hono";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChatChunk, LlmClient, Message } from "../src/clients/llm/llm-types.js";
 import { DEFAULT_PROMPT_TEMPLATES } from "../src/common/config/prompt-templates.js";
 import { AgentTraceTurn } from "../src/common/trace/agent-trace.js";
-import { InMemoryStore } from "../src/db/store.js";
 import { createTestApp } from "./test-app.js";
 
 afterEach(() => {
@@ -47,16 +47,14 @@ describe("Chat API", () => {
   });
 
   it("deduplicates retried chat requests before the assistant replies", async () => {
-    const store = new InMemoryStore();
-    const { app } = createTestApp({ store });
+    const { app, services } = createTestApp();
     const body = {
       conversationId: "conv_retry_duplicate",
       visitorId: "visitor_retry_duplicate",
       siteToken: "dev-site-token",
       message: "What do you sell?",
     };
-    store.ensureConversation({ conversationId: body.conversationId, visitorId: body.visitorId });
-    store.appendMessage({
+    services.conversationService.appendMessage({
       conversationId: body.conversationId,
       visitorId: body.visitorId,
       message: { role: "user", content: body.message, createdAt: new Date().toISOString() },
@@ -68,7 +66,7 @@ describe("Chat API", () => {
       headers: { "Content-Type": "application/json" },
     });
     await retry.text();
-    const messages = store.loadConversationMessages(body.conversationId);
+    const messages = services.conversationService.loadAll(body.conversationId);
 
     expect(retry.status).toBe(200);
     expect(messages.filter((message) => message.role === "user" && message.content === body.message)).toHaveLength(1);
@@ -76,9 +74,8 @@ describe("Chat API", () => {
   });
 
   it("replays the existing assistant reply for retried completed chat requests", async () => {
-    const store = new InMemoryStore();
     const llm = new QueuedLLMProvider([]);
-    const { app } = createTestApp({ store, llm });
+    const { app, services } = createTestApp({ llm });
     const body = {
       conversationId: "conv_completed_retry",
       visitorId: "visitor_completed_retry",
@@ -86,13 +83,12 @@ describe("Chat API", () => {
       message: "What do you sell?",
     };
     const assistantReply = "We offer massages and facials.";
-    store.ensureConversation({ conversationId: body.conversationId, visitorId: body.visitorId });
-    store.appendMessage({
+    services.conversationService.appendMessage({
       conversationId: body.conversationId,
       visitorId: body.visitorId,
       message: { role: "user", content: body.message, createdAt: new Date().toISOString() },
     });
-    store.appendMessage({
+    services.conversationService.appendMessage({
       conversationId: body.conversationId,
       visitorId: body.visitorId,
       message: {
@@ -109,7 +105,7 @@ describe("Chat API", () => {
       headers: { "Content-Type": "application/json" },
     });
     const text = await retry.text();
-    const messages = store.loadConversationMessages(body.conversationId);
+    const messages = services.conversationService.loadAll(body.conversationId);
 
     expect(retry.status).toBe(200);
     expect(text).toContain(assistantReply);
@@ -119,7 +115,6 @@ describe("Chat API", () => {
   });
 
   it("returns and stores an AI-generated redirect for unrelated messages regardless of confidence", async () => {
-    const store = new InMemoryStore();
     const redirectMessage =
       "I'm here to help with questions about Janua Spa. Please ask about our services or bookings.";
     const llm = new QueuedLLMProvider([
@@ -130,7 +125,7 @@ describe("Chat API", () => {
         redirectMessage,
       }),
     ]);
-    const { app } = createTestApp({ store, llm });
+    const { app, services } = createTestApp({ llm });
     const body = {
       conversationId: "conv_off_topic",
       visitorId: "visitor_off_topic",
@@ -144,7 +139,7 @@ describe("Chat API", () => {
       headers: { "Content-Type": "application/json" },
     });
     const text = await chat.text();
-    const messages = store.loadConversationMessages(body.conversationId);
+    const messages = services.conversationService.loadAll(body.conversationId);
 
     expect(chat.status).toBe(200);
     expect(text).toContain("event: token");
@@ -292,7 +287,7 @@ describe("Chat API", () => {
         throw new Error("upstream reset");
       },
     };
-    const { app, store } = createTestApp({ llm });
+    const { app, services } = createTestApp({ llm });
     const body = {
       conversationId: "conv_model_failure",
       visitorId: "visitor_model_failure",
@@ -306,7 +301,7 @@ describe("Chat API", () => {
       { event: "token", data: { content: "Hel" } },
       { event: "error", data: { message: "upstream reset" } },
     ]);
-    expect(store.loadConversationMessages(body.conversationId)).toMatchObject([
+    expect(services.conversationService.loadAll(body.conversationId)).toMatchObject([
       { role: "user", content: body.message },
     ]);
   });
@@ -314,7 +309,7 @@ describe("Chat API", () => {
   it("traces chat.auth_failed for a rejected visitor but not for a storage failure", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     const traceError = vi.spyOn(AgentTraceTurn.prototype, "error");
-    const { app, store } = createTestApp();
+    const { app, db } = createTestApp();
     const send = (siteToken: string) =>
       app.request("/api/chat", {
         method: "POST",
@@ -327,9 +322,7 @@ describe("Chat API", () => {
     expect(traceError.mock.calls.map(([event]) => event)).toEqual(["chat.auth_failed"]);
 
     traceError.mockClear();
-    store.ensureConversation = () => {
-      throw new Error("disk I/O error");
-    };
+    db.run(sql`CREATE TRIGGER fail BEFORE INSERT ON conversations BEGIN SELECT RAISE(ABORT, 'disk I/O error'); END`);
     const failed = await send("dev-site-token");
     expect(failed.status).toBe(500);
     expect(traceError).not.toHaveBeenCalled();

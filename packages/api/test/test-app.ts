@@ -3,39 +3,62 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Hono } from "hono";
 import { onTestFinished } from "vitest";
-import { createApp, type AppDependencies } from "../src/app.js";
+import { createApp, createServices, type AppDependencies, type AppServices } from "../src/app.js";
 import { FakeLlmClient } from "../src/clients/llm/fake-client.js";
 import type { LlmClient } from "../src/clients/llm/llm-types.js";
 import { DEFAULT_ADMIN_KEY } from "../src/common/config/config-types.js";
 import { loadConfig, type AppConfig } from "../src/common/config/config.js";
-import { InMemoryStore, type JanuaStore } from "../src/db/store.js";
+import { openDatabase, type Database } from "../src/db/database.js";
+import { createBusinessInfoDao } from "../src/knowledge/business-info-dao.js";
+import { createKnowledgeDao } from "../src/knowledge/knowledge-dao.js";
+import { createKnowledgeService, type KnowledgeService } from "../src/knowledge/knowledge-service.js";
+import { createSettingsDao } from "../src/site/settings-dao.js";
 
 export interface TestAppOverrides {
   env?: NodeJS.ProcessEnv;
   /** Replaces whole top-level config fields, for settings that have no environment variable. */
   config?: Partial<AppConfig>;
   llm?: LlmClient;
-  store?: JanuaStore;
+  db?: Database;
   notify?: AppDependencies["notify"];
   requestLogging?: boolean;
 }
 
-/** Call inside a test: the app gets its own temporary directory, removed when the test ends. */
+/**
+ * Call inside a test: the app gets its own temporary directory, removed when the test ends.
+ * The database is in memory unless given, and its site token is `dev-site-token` unless it already has one.
+ */
 export function createTestApp(overrides: TestAppOverrides = {}): {
   app: Hono;
-  store: JanuaStore;
+  db: Database;
+  services: AppServices;
   config: AppConfig;
 } {
   const config = { ...testConfig(overrides.env), ...overrides.config };
-  const store = overrides.store ?? new InMemoryStore();
-  const app = createApp({
+  const db = overrides.db ?? openDatabase(":memory:");
+  const settings = createSettingsDao(db);
+  if (!settings.get("site_token")) settings.set("site_token", "dev-site-token");
+
+  const dependencies: AppDependencies = {
     config,
-    store,
+    db,
     llm: overrides.llm ?? new FakeLlmClient(),
     notify: overrides.notify,
     requestLogging: overrides.requestLogging,
+  };
+  const services = createServices(dependencies);
+  return { app: createApp(dependencies, services), db, services, config };
+}
+
+/** A knowledge service on a new in-memory database that holds the demo content. */
+export function createDemoKnowledgeService(): KnowledgeService {
+  const db = openDatabase(":memory:");
+  const knowledgeService = createKnowledgeService({
+    businessInfoDao: createBusinessInfoDao(db),
+    knowledgeDao: createKnowledgeDao(db),
   });
-  return { app, store, config };
+  knowledgeService.ensureDemoContent();
+  return knowledgeService;
 }
 
 /** Config built only from `env`: its config and data paths point into a fresh temporary directory. */

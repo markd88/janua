@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { adminRateLimitKey, createAdminAuthApi } from "./admin-auth/admin-auth-api.js";
+import { createAdminAuthDao } from "./admin-auth/admin-auth-dao.js";
 import { createAdminAuthService } from "./admin-auth/admin-auth-service.js";
 import { createChatApi, createChatRateLimitKeyResolver } from "./chat/chat-api.js";
 import { createChatService } from "./chat/chat-service.js";
@@ -12,40 +13,64 @@ import { createRequestLoggingMiddleware } from "./common/http/request-logging.js
 import { createSecurityHeadersMiddleware } from "./common/http/security-headers.js";
 import { AgentTraceLogger } from "./common/trace/agent-trace.js";
 import { createConversationApi } from "./conversation/conversation-api.js";
+import { createConversationDao } from "./conversation/conversation-dao.js";
 import { createConversationService } from "./conversation/conversation-service.js";
-import type { JanuaStore } from "./db/store.js";
+import type { Database } from "./db/database.js";
+import { createBusinessInfoDao } from "./knowledge/business-info-dao.js";
 import { createKnowledgeApi } from "./knowledge/knowledge-api.js";
+import { createKnowledgeDao } from "./knowledge/knowledge-dao.js";
 import { createKnowledgeService } from "./knowledge/knowledge-service.js";
 import { createLeadApi } from "./lead/lead-api.js";
+import { createLeadDao } from "./lead/lead-dao.js";
 import { createLeadService, deliverLeadWebhook } from "./lead/lead-service.js";
 import type { LeadNotifier } from "./lead/lead-types.js";
+import { createSettingsDao } from "./site/settings-dao.js";
 import { createSiteApi } from "./site/site-api.js";
 import { createSiteService } from "./site/site-service.js";
 
 export interface AppDependencies {
   config: AppConfig;
-  store: JanuaStore;
+  db: Database;
   llm: LlmClient;
   /** Sends new leads to the configured webhook. Tests replace it. */
   notify?: LeadNotifier;
   requestLogging?: boolean;
 }
 
-export function createApp({ config, store, llm, notify = deliverLeadWebhook, requestLogging }: AppDependencies): Hono {
-  const { rateLimit, chatRateLimit, adminRateLimit } = config;
-  const { webhookUrl } = config.leadCapture;
+export type AppServices = ReturnType<typeof createServices>;
+
+/** Creates every DAO and service. The only place that creates DAOs. */
+export function createServices({ config, db, llm, notify = deliverLeadWebhook }: AppDependencies) {
   const trace = new AgentTraceLogger({
     enabled: config.trace.enabled,
     includeRaw: config.trace.raw,
     logPath: config.trace.path,
   });
-  const adminAuthService = createAdminAuthService({ store, config });
-  const siteService = createSiteService({ store, config });
-  const knowledgeService = createKnowledgeService({ store });
-  const conversationService = createConversationService({ store });
-  const leadService = createLeadService({ store, siteService, conversationService, notify, webhookUrl });
+  const adminAuthService = createAdminAuthService({ adminAuthDao: createAdminAuthDao(db), config });
+  const knowledgeService = createKnowledgeService({
+    businessInfoDao: createBusinessInfoDao(db),
+    knowledgeDao: createKnowledgeDao(db),
+  });
+  const siteService = createSiteService({ settingsDao: createSettingsDao(db), knowledgeService, config });
+  const conversationService = createConversationService({ conversationDao: createConversationDao(db), siteService });
+  const leadService = createLeadService({
+    leadDao: createLeadDao(db),
+    siteService,
+    conversationService,
+    notify,
+    webhookUrl: config.leadCapture.webhookUrl,
+  });
   const chatService = createChatService({ llm, siteService, knowledgeService, conversationService, config, trace });
+  return { adminAuthService, knowledgeService, siteService, conversationService, leadService, chatService };
+}
+
+/** Pass `services` when the caller also uses them, so that both share one set. */
+export function createApp(dependencies: AppDependencies, services = createServices(dependencies)): Hono {
+  const { config, requestLogging } = dependencies;
+  const { rateLimit, chatRateLimit, adminRateLimit } = config;
+  const { adminAuthService, knowledgeService, siteService, conversationService, leadService, chatService } = services;
   adminAuthService.ensureAccount();
+  knowledgeService.ensureDemoContent();
 
   const app = new Hono();
   registerErrorHandler(app);
@@ -67,7 +92,7 @@ export function createApp({ config, store, llm, notify = deliverLeadWebhook, req
   app.route("/", createAdminAuthApi({ adminAuthService, config }));
   app.route("/", createSiteApi({ siteService, config }));
   app.route("/", createKnowledgeApi({ knowledgeService }));
-  app.route("/", createConversationApi({ conversationService, siteService }));
+  app.route("/", createConversationApi({ conversationService }));
   app.route("/", createLeadApi({ leadService }));
   app.route("/", createChatApi({ chatService }));
   return app;

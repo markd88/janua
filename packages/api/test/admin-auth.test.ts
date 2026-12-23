@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { createAdminAuthDao } from "../src/admin-auth/admin-auth-dao.js";
 import { createAdminAuthService } from "../src/admin-auth/admin-auth-service.js";
 import { DEFAULT_ADMIN_KEY } from "../src/common/config/config-types.js";
-import { InMemoryStore } from "../src/db/store.js";
+import { openDatabase } from "../src/db/database.js";
 import { adminHeaders, createTestApp, testConfig } from "./test-app.js";
 
 describe("Admin auth API", () => {
@@ -58,9 +59,9 @@ describe("Admin auth API", () => {
   });
 
   it("uses the default admin password when no password is configured", () => {
-    const store = new InMemoryStore();
+    const adminAuthDao = createAdminAuthDao(openDatabase(":memory:"));
 
-    const adminAuthService = createAdminAuthService({ store, config: testConfig() });
+    const adminAuthService = createAdminAuthService({ adminAuthDao, config: testConfig() });
 
     const first = adminAuthService.ensureAccount();
     const second = adminAuthService.ensureAccount();
@@ -90,13 +91,14 @@ describe("Admin auth API", () => {
   });
 
   it("lets configured admin password replace an existing default password", async () => {
-    const store = new InMemoryStore();
-    createAdminAuthService({ store, config: testConfig() }).ensureAccount();
+    const db = openDatabase(":memory:");
+    const adminAuthDao = createAdminAuthDao(db);
+    createAdminAuthService({ adminAuthDao, config: testConfig() }).ensureAccount();
     createAdminAuthService({
-      store,
+      adminAuthDao,
       config: testConfig({ JANUA_ADMIN_PASSWORD: "configured-admin-password" }),
     }).ensureAccount();
-    const { app } = createTestApp({ store });
+    const { app } = createTestApp({ db });
 
     const defaultPassword = await app.request("/api/admin/login", {
       method: "POST",
