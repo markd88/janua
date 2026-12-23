@@ -14,6 +14,9 @@ export type BuildFile = {
 // Vite is set to hexadecimal hashes, because a hash in its default format can look like a word: `admin-settings.js`.
 const HASHED_NAME = /-[0-9a-f]{8}\.[a-z0-9]+$/;
 
+// What the file system answers to a path it cannot serve. Anyone can ask for one, so it is not a server error.
+const NOT_SERVABLE_CODES = new Set(["ENOENT", "ENOTDIR", "ENAMETOOLONG", "ELOOP", "EACCES"]);
+
 /** Reads the entry file of another package's build output, or of `overrideDir` when it has that file. */
 export function readEntryFile(packageName: PackageName, entryFile: string, overrideDir?: string): string {
   return readFileSync(join(findBuildDir(packageName, entryFile, overrideDir), entryFile), "utf8");
@@ -31,6 +34,15 @@ export function readAdminFile(urlPath: string, overrideDir?: string): BuildFile 
   if (!contentType) return undefined;
 
   const buildDir = realpathSync(findBuildDir("admin", "index.html", overrideDir));
+  try {
+    return readFileInside(buildDir, relativePath, contentType);
+  } catch (error) {
+    if (NOT_SERVABLE_CODES.has((error as NodeJS.ErrnoException).code ?? "")) return undefined;
+    throw error;
+  }
+}
+
+function readFileInside(buildDir: string, relativePath: string, contentType: string): BuildFile | undefined {
   const path = join(buildDir, relativePath);
   // Checked before touching the disk, and again after following links.
   if (!isInside(buildDir, path) || !statSync(path, { throwIfNoEntry: false })?.isFile()) return undefined;

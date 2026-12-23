@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -401,6 +401,29 @@ describe("Admin files", () => {
     for (const path of [`/admin/${file}`, `/admin/${encodeURIComponent(file)}`]) {
       expect((await requestRawPath(app, path)).status).toBe(404);
     }
+  });
+
+  it.each([
+    ["a name longer than the file system allows", `/admin/${"a".repeat(300)}.js`],
+    ["a path longer than the file system allows", `/admin/${"a/".repeat(3_000)}b.js`],
+    ["a file used as a folder", "/admin/admin.js/admin.js"],
+  ])("answers %s with 404", async (_case, path) => {
+    expect((await createAppWithAdminBuild().app.request(path)).status).toBe(404);
+  });
+
+  it("answers a link that points to itself with 404", async () => {
+    const { app, buildDir } = createAppWithAdminBuild();
+    symlinkSync(join(buildDir, "loop.js"), join(buildDir, "loop.js"));
+
+    expect((await app.request("/admin/loop.js")).status).toBe(404);
+  });
+
+  // The root user may read every file.
+  it.skipIf(process.getuid?.() === 0)("answers a file it may not read with 404", async () => {
+    const { app, buildDir } = createAppWithAdminBuild();
+    chmodSync(join(buildDir, "admin.js"), 0o000);
+
+    expect((await app.request("/admin/admin.js")).status).toBe(404);
   });
 
   it("does not follow links out of the build directory", async () => {
