@@ -29,9 +29,10 @@ export function createLeadDao(db: Database) {
   return {
     /**
      * Updates the visitor's existing lead, or creates one when there is none.
-     * An update keeps the id, status, creation time and any contact detail the new submission leaves out.
+     * Returns the lead as stored: an update keeps the id, status, creation time
+     * and any contact detail the new submission leaves out.
      */
-    upsert(lead: LeadRecord): { id: string; isUpdate: boolean } {
+    upsert(lead: LeadRecord): { id: string; isUpdate: boolean; lead: LeadRecord } {
       const existing = findExisting(lead);
       const submitted = {
         conversationId: lead.conversationId,
@@ -44,15 +45,17 @@ export function createLeadDao(db: Database) {
         lastNotifyError: lead.lastNotifyError ?? null,
       };
       if (existing) {
-        db.update(leads).set(submitted).where(eq(leads.id, existing.id)).run();
-        return { id: existing.id, isUpdate: true };
+        const row = db.update(leads).set(submitted).where(eq(leads.id, existing.id)).returning().get();
+        return { id: row.id, isUpdate: true, lead: toLeadRecord(row) };
       }
 
       const { id, source, status, createdAt } = lead;
-      db.insert(leads)
+      const row = db
+        .insert(leads)
         .values({ id, source, status, createdAt, ...submitted })
-        .run();
-      return { id, isUpdate: false };
+        .returning()
+        .get();
+      return { id, isUpdate: false, lead: toLeadRecord(row) };
     },
 
     /** Newest first. */

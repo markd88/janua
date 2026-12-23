@@ -36,7 +36,7 @@ export function createLeadService({
   webhookUrl,
 }: LeadServiceDependencies) {
   async function capture(input: LeadFormInput): Promise<LeadCaptureResult> {
-    const lead: LeadRecord = {
+    const { lead, ...result } = leadDao.upsert({
       id: crypto.randomUUID(),
       conversationId: input.conversationId,
       name: input.name,
@@ -48,9 +48,7 @@ export function createLeadService({
       status: "new",
       notificationStatus: "not_configured",
       createdAt: new Date().toISOString(),
-    };
-
-    const result = leadDao.upsert(lead);
+    });
     if (!webhookUrl) return { ...result, notificationStatus: "not_configured" };
 
     try {

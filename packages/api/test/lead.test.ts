@@ -234,16 +234,32 @@ describe("Lead API", () => {
   });
 
   it("a second submission for the same conversation updates the lead", async () => {
-    const notify = vi.fn(async () => {});
+    const notify = vi.fn<LeadNotifier>(async () => {});
     const { app, db } = createTestApp({ env: { JANUA_LEAD_WEBHOOK_URL: "https://hooks.example.com/x" }, notify });
     const conversationId = "conv_resubmitted";
-    await submitLead(app, { conversationId, name: "Ada", email: "ada@example.com", message: "Call me" });
-    await submitLead(app, { conversationId, name: "Ada L.", phone: "+1 555 0100", message: "Call me today" });
+    const first = await submitLead(app, { conversationId, name: "Ada", email: "ada@example.com", message: "Call me" });
+    createLeadDao(db).updateStatus(first.leadId, "contacted");
+    const second = await submitLead(app, {
+      conversationId,
+      name: "Ada L.",
+      phone: "+1 555 0100",
+      message: "Call me today",
+    });
 
     const leads = createLeadDao(db).list();
     expect(leads).toHaveLength(1);
     expect(leads[0].name).toBe("Ada L.");
+    expect(second.leadId).toBe(first.leadId);
     expect(notify).toHaveBeenCalledTimes(2);
+    expect(notify.mock.calls[1][1]).toMatchObject({
+      id: first.leadId,
+      name: "Ada L.",
+      email: "ada@example.com",
+      phone: "+1 555 0100",
+      message: "Call me today",
+      status: "contacted",
+      createdAt: leads[0].createdAt,
+    });
   });
 
   it("keeps the visitor's site token and id out of the stored lead and the webhook", async () => {
@@ -285,7 +301,7 @@ describe("LeadDao", () => {
       leadRecord({ id: "lead_2", conversationId: "conv_1", email: "", phone: "+1 555 0100", message: "Call today" }),
     );
 
-    expect(result).toEqual({ id: "lead_1", isUpdate: true });
+    expect(result).toMatchObject({ id: "lead_1", isUpdate: true });
     expect(leadDao.list()).toEqual([
       expect.objectContaining({
         id: "lead_1",
@@ -304,7 +320,7 @@ describe("LeadDao", () => {
 
     const result = leadDao.upsert(leadRecord({ id: "lead_2", conversationId: "conv_2", email: "ada@example.com" }));
 
-    expect(result).toEqual({ id: "lead_1", isUpdate: true });
+    expect(result).toMatchObject({ id: "lead_1", isUpdate: true });
     expect(leadDao.list()).toEqual([expect.objectContaining({ id: "lead_1", conversationId: "conv_2" })]);
   });
 
@@ -315,7 +331,7 @@ describe("LeadDao", () => {
 
     const result = leadDao.upsert(leadRecord({ id: "lead_2", conversationId: "conv_2", email: "ada@example.com" }));
 
-    expect(result).toEqual({ id: "lead_2", isUpdate: false });
+    expect(result).toMatchObject({ id: "lead_2", isUpdate: false });
     expect(leadDao.list()).toHaveLength(2);
   });
 
@@ -330,13 +346,14 @@ describe("LeadDao", () => {
   });
 });
 
-async function submitLead(app: Hono, form: Record<string, string>): Promise<void> {
+async function submitLead(app: Hono, form: Record<string, string>): Promise<{ leadId: string }> {
   const response = await app.request("/api/lead", {
     method: "POST",
     body: JSON.stringify({ visitorId: "visitor_1", siteToken: "dev-site-token", ...form }),
     headers: { "Content-Type": "application/json" },
   });
   expect(response.status).toBe(200);
+  return response.json();
 }
 
 function createDaos(...conversationIds: string[]): { db: Database; leadDao: ReturnType<typeof createLeadDao> } {

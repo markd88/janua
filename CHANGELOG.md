@@ -24,6 +24,7 @@ Janua has no compatibility guarantees yet. Check these before upgrading.
 - `leads.email` is now nullable. The leads API leaves out `email` when the visitor gave none, instead of returning an empty string.
 - Added indexes on `messages (conversation_id, created_at)` and `conversations (expires_at)`, and a unique index on `leads (conversation_id)`.
 - The lead webhook payload no longer includes the visitor's `siteToken` and `visitorId`.
+- The lead webhook now sends the lead as stored. When a submission updates a lead, the payload has that lead's `id`, `status`, `createdAt` and kept contact details, instead of a new `id` that matched nothing. Contact details the visitor left empty are omitted.
 - The startup log no longer prints the Admin API key source, and reports the Admin password source as `password` or `password-hash`.
 
 ### Added
