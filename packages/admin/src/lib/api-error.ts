@@ -15,7 +15,10 @@ export function toApiError(error: unknown, status = 0): ApiError {
   if (error instanceof ApiError) return error;
   // Thrown by JSON.parse, for a successful response.
   if (error instanceof SyntaxError) return unreadableResponseError();
-  if (error instanceof Error) return new ApiError(0, undefined, error.message);
+  // Thrown by fetch. Its own text differs between browsers and does not say what to do.
+  if (error instanceof Error) {
+    return new ApiError(0, undefined, "Could not reach the server. Check your connection and try again.");
+  }
   const { code, message } = readErrorBody(error);
   if (message) return new ApiError(status, code, message);
   return new ApiError(status, code, status ? `Admin request failed: ${status}` : "Failed to load admin");

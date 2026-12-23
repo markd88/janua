@@ -21,11 +21,11 @@ describe("toApiError", () => {
     },
   );
 
-  it("keeps the message of a request that got no response", () => {
+  it("says what to do about a request that got no response, instead of the browser's own text", () => {
     expect(summary(toApiError(new TypeError("Failed to fetch")))).toEqual({
       status: 0,
       code: undefined,
-      message: "Failed to fetch",
+      message: "Could not reach the server. Check your connection and try again.",
     });
   });
 
