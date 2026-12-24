@@ -71,6 +71,7 @@ describe("loadConfig", () => {
         openaiBaseUrl: "https://api.openai.com/v1",
         openaiModel: "gpt-4o-mini",
       },
+      crawl: { maxPages: 50, allowPrivateNetwork: false },
       leadCapture: { webhookUrl: "" },
       prompts: DEFAULT_PROMPT_TEMPLATES,
       trace: { enabled: false, raw: false },
@@ -100,6 +101,8 @@ describe("loadConfig", () => {
         JANUA_INTENT_TRIGGER_WORDS: "demo, quote",
         JANUA_EMBEDDING_MODEL: "all-minilm",
         JANUA_SEARCH_MIN_SIMILARITY: "0.6",
+        JANUA_CRAWL_MAX_PAGES: "500",
+        JANUA_CRAWL_ALLOW_PRIVATE_NETWORK: "true",
         JANUA_AGENT_TRACE: "1",
         JANUA_ADMIN_DIST_DIR: "/srv/admin",
         JANUA_MIGRATIONS_DIR: "/srv/migrations",
@@ -122,6 +125,7 @@ describe("loadConfig", () => {
       leadCapture: { webhookUrl: "https://hooks.example/env", triggerWords: ["demo", "quote"] },
       llm: { embeddingModel: "all-minilm" },
       search: { minSimilarity: 0.6 },
+      crawl: { maxPages: 500, allowPrivateNetwork: true },
       trace: { enabled: true, raw: false },
       staticDirs: { admin: "/srv/admin" },
       migrationsDir: "/srv/migrations",
@@ -150,6 +154,8 @@ describe("loadConfig", () => {
         "JANUA_SECURITY_HEADERS_ENABLED",
         "JANUA_EMBEDDING_MODEL",
         "JANUA_SEARCH_MIN_SIMILARITY",
+        "JANUA_CRAWL_MAX_PAGES",
+        "JANUA_CRAWL_ALLOW_PRIVATE_NETWORK",
       ]),
     );
 
@@ -245,6 +251,12 @@ describe("loadConfig", () => {
     expect(() => loadConfig({ JANUA_ADMIN_LOGIN_RATE_LIMIT_MAX: value }, { cwd: dir })).toThrow(
       /JANUA_ADMIN_LOGIN_RATE_LIMIT_MAX/,
     );
+  });
+
+  test.each(["0", "501", "many"])("a page limit of %s fails and names the variable", (value) => {
+    expect(issuesOf({ JANUA_CRAWL_MAX_PAGES: value })).toEqual([
+      "JANUA_CRAWL_MAX_PAGES: must be a whole number from 1 to 500",
+    ]);
   });
 
   test.each(["0", "0.42", "1"])("accepts a minimum similarity of %s", (value) => {

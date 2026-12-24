@@ -112,6 +112,8 @@ const envSchema = z.object({
   OPENAI_API_KEY: text,
   JANUA_EMBEDDING_MODEL: text,
   JANUA_SEARCH_MIN_SIMILARITY: fraction,
+  JANUA_CRAWL_MAX_PAGES: integer(1, 500),
+  JANUA_CRAWL_ALLOW_PRIVATE_NETWORK: flag,
   JANUA_LEAD_WEBHOOK_URL: text.superRefine(checkWebhookUrl),
   JANUA_INTENT_TRIGGER_WORDS: text,
   JANUA_AGENT_TRACE: flag,
@@ -226,6 +228,10 @@ export function loadConfig(env: NodeJS.ProcessEnv, options: { cwd?: string } = {
       embeddingModel: vars.JANUA_EMBEDDING_MODEL,
     },
     search: { minSimilarity: vars.JANUA_SEARCH_MIN_SIMILARITY },
+    crawl: {
+      maxPages: vars.JANUA_CRAWL_MAX_PAGES ?? 50,
+      allowPrivateNetwork: vars.JANUA_CRAWL_ALLOW_PRIVATE_NETWORK ?? false,
+    },
     leadCapture: {
       triggerWords:
         file.leadCapture?.triggerWords ?? splitList(vars.JANUA_INTENT_TRIGGER_WORDS) ?? DEFAULT_TRIGGER_WORDS,

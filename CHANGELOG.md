@@ -69,8 +69,11 @@ Janua has no compatibility guarantees yet. Check these before upgrading.
 - The widget resets margins, letter spacing and link weight inside itself, so the rules of the page it sits on change it less.
 - The server now serves every file of the Admin build under `/admin/`, not only `admin.js`, and browsers keep files with a hash in their name for a year. A path with a file extension that is not in the build now returns 404 instead of the Admin page. If a proxy in front of Janua only lets `/admin/admin.js` through, allow `/admin/*`.
 
+- The lead webhook URL is now also refused for these addresses: `100.64.0.0/10`, `192.0.0.0/24`, `198.18.0.0/15`, all of `fe80::/10`, `fec0::/10`, IPv6 multicast, and IPv6 addresses that contain a private IPv4 address, such as `::ffff:10.0.0.1`. With such a URL Janua does not start. As before, only an address written in the URL is checked, not what a host name resolves to.
+
 ### Added
 
+- The settings `JANUA_CRAWL_MAX_PAGES` (1 to 500, 50 by default) and `JANUA_CRAWL_ALLOW_PRIVATE_NETWORK` (off by default), for reading websites as sources. They have no effect until website sources can be added.
 - Text sources: the Admin API can add, change and delete pieces of text that the assistant answers from, at `/api/admin/knowledge-sources`. A text holds up to 30,000 characters, and all sources together up to 10,000 passages. Website sources are refused for now.
 - With the `ollama` and `openai` providers, FAQs and passages are now also found by meaning, not only by shared words. OpenAI uses `text-embedding-3-small`. Ollama uses `nomic-embed-text`, which Janua downloads at the next start (about 270 MB). The new setting `JANUA_EMBEDDING_MODEL` changes the model, and `JANUA_SEARCH_MIN_SIMILARITY` how similar a text must be to be found. FAQs and passages are sent to the provider once to be processed, also at the first start after upgrading, and each visitor's message once more than before.
 - A source whose passages could not be processed for the search by meaning is still ready, and says why in `warnings`. `searchByMeaning` in `GET /api/admin/knowledge-sources` says whether the provider has a model for it.

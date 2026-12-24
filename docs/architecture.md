@@ -43,6 +43,15 @@ A provider whose client in `clients/llm/` has `embed` can turn a text into a vec
 - **What counts as similar** depends on the model (`knowledge/similarity-threshold-util.ts`), unless `JANUA_SEARCH_MIN_SIMILARITY` is set. The values have not been measured on real models yet: `packages/api/scripts/measure-similarity.ts` does that.
 - **Changing the model.** At startup, everything without a vector of the current model gets a new one in the background. Until then it is found by words only. While that fails, it is tried again after 30 seconds, and then after twice as long each time, up to 10 minutes.
 
+## Reading a website
+
+`clients/crawler/crawler-client.ts` reads the pages of a website and returns their text in sections. It knows nothing about sources or passages, and nothing calls it yet.
+
+- **Which pages.** Those in `sitemap.xml`, or else those that links from the start page lead to, up to four links away. Only pages on the host of the start page and at or under its path, and only what `robots.txt` allows to `JanuaBot`. If the start page redirects to the same host with or without `www.`, the crawl goes on there.
+- **Failures.** A page that cannot be read becomes a warning. Only a start page that cannot be read makes the crawl fail. After 5 minutes the crawl returns what it has.
+- **Safety.** Merchants type the addresses and pages contain more, so every request goes through `common/net/safe-fetch.ts`. It resolves the host name, refuses it if any of its addresses is private (`common/net/private-address.ts`), and connects to the addresses it checked, without a second lookup that could give a different answer. It does the same for each redirect. The lead webhook uses the same list of private ranges, but looks only at an address written in the URL.
+- **Parsing.** `clients/crawler/markup-util.ts` parses with `cheerio` and refuses markup that is nested too deeply, because one such page could hold up the whole server for many seconds.
+
 ## Startup
 
 `server.ts` loads the configuration, opens the database and applies pending migrations, creates the services, sets up the Admin account and the site token, warns about default credentials, starts the cleanup timer and listens. Then it makes missing vectors in the background. `app.ts` creates every DAO and service and mounts each domain's routes; tests use it without `server.ts`.

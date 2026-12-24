@@ -42,6 +42,7 @@ export interface AppConfig {
     /** Undefined for the value that suits the embedding model. */
     minSimilarity?: number;
   };
+  crawl: { maxPages: number; allowPrivateNetwork: boolean };
   leadCapture: { triggerWords: string[]; webhookUrl: string };
   prompts: PromptTemplates;
   trace: { enabled: boolean; raw: boolean; path?: string };

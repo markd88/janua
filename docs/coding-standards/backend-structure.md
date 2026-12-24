@@ -4,14 +4,14 @@ How code in `packages/api/src` is organised, and where new code goes. For what t
 
 ## Folders
 
-| Folder                 | Holds                                                                                            |
-| ---------------------- | ------------------------------------------------------------------------------------------------ |
-| `<domain>/`            | One business area: `chat`, `conversation`, `lead`, `knowledge`, `admin-auth`, `site`             |
-| `clients/`             | Code that talks to external systems: `clients/llm/`, `clients/webhook/`                          |
-| `common/`              | Code shared by every domain: `common/config/`, `common/error/`, `common/http/`, `common/trace/`  |
-| `db/`                  | `db/schema.ts`, opening the database, generated migrations                                       |
-| `openapi/`             | The script that writes `packages/api/openapi.json`                                               |
-| `app.ts` / `server.ts` | `app.ts` wires everything into an app; `server.ts` reads the config, opens the database, listens |
+| Folder                 | Holds                                                                                                          |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `<domain>/`            | One business area: `chat`, `conversation`, `lead`, `knowledge`, `admin-auth`, `site`                           |
+| `clients/`             | Code that talks to external systems: `clients/llm/`, `clients/webhook/`, `clients/crawler/`                    |
+| `common/`              | Code shared by every domain: `common/config/`, `common/error/`, `common/http/`, `common/net/`, `common/trace/` |
+| `db/`                  | `db/schema.ts`, opening the database, generated migrations                                                     |
+| `openapi/`             | The script that writes `packages/api/openapi.json`                                                             |
+| `app.ts` / `server.ts` | `app.ts` wires everything into an app; `server.ts` reads the config, opens the database, listens               |
 
 **Make a new domain** when the feature has its own vocabulary and rules, usually with its own table. Leads have a status, a notification state and a rule for repeated submissions, so they are `lead/`. A change that only adds to an existing concept stays in that domain: business info and FAQs are both what the assistant knows, so they share `knowledge/`.
 

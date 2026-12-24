@@ -1,3 +1,6 @@
+import { isIP } from "node:net";
+import { isPrivateIpAddress } from "../../common/net/private-address.js";
+
 export interface DeliverWebhookOptions {
   timeoutMs?: number;
   allowPrivateNetwork?: boolean;
@@ -56,52 +59,11 @@ export function assertSafeWebhookUrl(
     throw new Error("Lead webhook URL must not target local hostnames");
   }
 
-  const ipAddress = parseIpAddress(hostname);
-  if (!options.allowPrivateNetwork && ipAddress && isPrivateIpAddress(ipAddress)) {
+  if (!options.allowPrivateNetwork && isIP(hostname) && isPrivateIpAddress(hostname)) {
     throw new Error("Lead webhook URL must not target private or link-local IP ranges");
   }
 }
 
 function isLocalHostname(hostname: string): boolean {
   return hostname === "localhost" || hostname.endsWith(".localhost");
-}
-
-function parseIpAddress(hostname: string): { family: 4 | 6; value: string } | undefined {
-  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(hostname)) {
-    const parts = hostname.split(".").map(Number);
-    if (parts.every((part) => Number.isInteger(part) && part >= 0 && part <= 255)) {
-      return { family: 4, value: parts.join(".") };
-    }
-  }
-
-  if (hostname.includes(":")) {
-    return { family: 6, value: hostname };
-  }
-
-  return undefined;
-}
-
-function isPrivateIpAddress(address: { family: 4 | 6; value: string }): boolean {
-  if (address.family === 6) {
-    const value = address.value.toLowerCase();
-    return (
-      value === "::1" ||
-      value.startsWith("fc") ||
-      value.startsWith("fd") ||
-      value.startsWith("fe80:") ||
-      value === "::" ||
-      value.startsWith("0:")
-    );
-  }
-
-  const [first = 0, second = 0] = address.value.split(".").map(Number);
-  return (
-    first === 10 ||
-    first === 127 ||
-    first === 0 ||
-    (first === 169 && second === 254) ||
-    (first === 172 && second >= 16 && second <= 31) ||
-    (first === 192 && second === 168) ||
-    first >= 224
-  );
 }
