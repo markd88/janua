@@ -18,7 +18,8 @@ Janua helps small businesses turn website visitors into leads they can actually 
 
 Janua is designed around the full lead-capture loop:
 
-- **Answer with approved business knowledge:** Use business basics and FAQ instead of inventing facts.
+- **Answer with approved business knowledge:** Use business basics, FAQ, your website and pasted text instead of inventing facts.
+- **Show where an answer came from:** Visitors get links to the pages of your website that were used.
 - **Detect buying intent:** Ask for contact details when visitors want pricing, booking, or follow-up.
 - **Hand off to a simple Admin:** Review lead status, contact fields, and the full conversation transcript.
 - **Embed on any website:** Copy a lightweight widget snippet from the Admin and paste it into your site.
@@ -79,10 +80,51 @@ The default Admin password is `admin-key`. Change it before anyone else can reac
 Use Janua:
 
 1. Sign in with the Admin password.
-2. Open `Business Knowledge` and add business basics plus FAQ. Under `Sources`, add your website or paste text, and the assistant answers from it too.
+2. Open `Business Knowledge` and add business basics plus FAQ. You can also [add your website](#teach-the-assistant-from-your-website).
 3. Open `Website Widget` and copy the embed snippet.
 4. Paste the snippet into your website.
 5. Ask a test question, submit the lead form, and confirm the lead appears in `Lead Inbox`.
+
+## Teach The Assistant From Your Website
+
+The assistant can answer from your own pages and texts, so you do not have to write every answer as an FAQ.
+
+In Admin, open `Business Knowledge` and find `Sources`:
+
+- **Add website:** enter one address. Janua reads the site in the background, and the list shows the progress.
+- **Add text:** enter a title and the text, up to 30,000 characters.
+
+Then ask a question about that content in the demo chat.
+
+What Janua reads from a website:
+
+- The pages in `sitemap.xml`. Without a sitemap, the pages that links from your start page lead to, up to four links away.
+- Only pages on the same host, at or under the address you entered. For `https://example.com/help`, that is `/help` and the pages below it.
+- Only what `robots.txt` allows to the user agent `JanuaBot`.
+- Up to 50 pages per website. Set `JANUA_CRAWL_MAX_PAGES` to change this, up to 500.
+
+What it does not read:
+
+- Files that are not web pages, such as PDFs.
+- Text that a page shows only after running JavaScript. A page with almost no other text is skipped, and the source lists it in its warnings.
+- Pages behind a sign-in.
+- Menus, headers, footers, sidebars and forms.
+
+Janua does not read a website again by itself. After you change your site, click `Re-crawl`.
+
+Janua refuses websites on private and local addresses, such as `localhost` or `192.168.1.10`, so that nobody can use it to look into the network that the server is in. If your own website is on such an address, set `JANUA_CRAWL_ALLOW_PRIVATE_NETWORK=true`.
+
+How answers use this content:
+
+- Janua searches it by the words of a question and, with Ollama or OpenAI, also by its meaning: see [Configuration](#configuration). The `fake` provider searches by words only.
+- FAQs still work, and they rank above pages.
+- While your business information is still the demo one, a source with content makes answers leave out the demo details and the unchanged demo FAQ. Fill in your own under `Business Knowledge`.
+- Under an answer, the widget links up to three website pages that the model was given for it. Text sources and FAQs have no link. Add `data-sources="off"` to the widget's script tag to hide the links.
+
+Limits:
+
+- A source holds up to 2,000 passages (pieces of up to 1,200 characters), and all sources together up to 10,000.
+- English only. Other languages, especially Chinese, Japanese and Korean, are found poorly by words.
 
 ## Add Janua To Your Website
 
@@ -184,7 +226,7 @@ Without a provider setting, Janua uses `fake`, which returns a canned reply and 
 
 Janua finds FAQs and passages of your sources by the words of a question and, with Ollama or OpenAI, also by its meaning, so that "how much" finds a page about pricing. This takes a second, small model: `nomic-embed-text` for Ollama, which Janua downloads by itself (about 270 MB), and `text-embedding-3-small` for OpenAI. Set `JANUA_EMBEDDING_MODEL` to use another model of the same provider. `JANUA_SEARCH_MIN_SIMILARITY`, from 0 to 1, sets how similar in meaning a question and a text must be. Unset, it depends on the model: 0.35 for `text-embedding-3-small`, 0.55 for `nomic-embed-text` and 0.5 for others. Lower finds more, higher finds less that does not belong. To see how well a value suits your model, run `pnpm --filter @janua/api measure:similarity` in a [development setup](#development), with the variables of your provider set. After a change of model or provider, Janua processes the FAQs and passages again at startup, and finds them by words only until that is done. If the model does not work, answers go on with the search by words, and Janua keeps trying to process what is missing.
 
-When Janua reads a website for a source, `JANUA_CRAWL_MAX_PAGES` sets how many pages it reads at most: 50 by default, and up to 500. It refuses websites on private addresses, such as `localhost` or `192.168.1.10`, so that nobody can use it to look into the network that the server is in. If your own website is on such an address, set `JANUA_CRAWL_ALLOW_PRIVATE_NETWORK=true`.
+The settings for reading websites are described in [Teach the assistant from your website](#teach-the-assistant-from-your-website).
 
 Docker Compose reads environment variables from your shell and from `.env`. [`.env.example`](./.env.example) lists the common ones, including `JANUA_ADMIN_API_KEY` for the optional Admin API key and `JANUA_LEAD_WEBHOOK_URL` for lead notifications. Keep `OPENAI_API_KEY` there: it is not read from `config/agent-config.json`.
 
