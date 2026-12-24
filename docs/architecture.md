@@ -115,6 +115,8 @@ openapi.json ── pnpm gen:api-client ──> api-client/ ──> lib/api.ts �
 
 The Admin shares no code with the server. It calls the API through a client generated from `openapi.json`, which is also where its types come from. `lib/api.ts` sets the client up, and each feature wraps the calls it needs in TanStack Query hooks. Its pages read from those hooks. One query client handles what all requests have in common: it shows failures in the error bar, and returns to the sign-in page when the session has ended.
 
+The Lead Inbox keeps its status filter, search, order and page in the address and leaves all of that work to the server. **Export CSV** is a plain link to the export with the same filter. The sidebar, which is on every page, asks for the counts of the leads every 60 seconds while the browser tab is visible, and shows how many are new.
+
 ## Configuration
 
 `loadConfig` in `common/config/config.ts` builds one `AppConfig` at startup from:

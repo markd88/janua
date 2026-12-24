@@ -1,9 +1,22 @@
-import { useQuery, useQueryClient, type QueryFunctionContext, type QueryKey } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import {
+  hashKey,
+  keepPreviousData,
+  useQuery,
+  useQueryClient,
+  type QueryFunctionContext,
+  type QueryKey,
+} from "@tanstack/react-query";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { unreadableResponseError } from "./api-error.js";
 import type { Pagination } from "./api.js";
 
 type Page = { items: unknown[]; pagination: Pagination };
+
+/** `isCorrection`: nobody asked for this page, but the one before it does not exist. */
+type PageState = { page: number; setPage: (page: number, options?: { isCorrection: boolean }) => void };
+
+/** How long a page counts as just loaded. */
+const JUST_LOADED_MS = 1_000;
 
 /**
  * Loads a list page by page. `data` is always the last page that loaded: while another one loads, and when that fails,
@@ -11,34 +24,52 @@ type Page = { items: unknown[]; pagination: Pagination };
  *
  * `isPending` is true while the first page to be shown is loading, and false after that has failed.
  *
+ * When the `queryKey` changes, for example with a filter, the rows of the old one also stay until the new ones have
+ * loaded, and `isPlaceholderData` is true. If that fails, `data` is undefined: the old rows would not fit the filter.
+ *
  * When a page no longer exists because the list got shorter, the last existing one takes its place.
  *
- * The query key of a page is `[...queryKey, page]`. Pages start at 1.
+ * The query key of a page is `[...queryKey, page]`. Pages start at 1. The hook remembers the page itself, unless
+ * `pageState` does, for example in the address.
  */
 export function usePagedQuery<T extends Page>({
   queryKey,
   queryFn,
+  pageState,
 }: {
   queryKey: QueryKey;
   queryFn: (page: number) => Promise<T>;
+  pageState?: PageState;
 }) {
   const queryClient = useQueryClient();
-  const [page, setPage] = useState(1);
+  const [ownPage, setOwnPage] = useState(1);
+  const { page, setPage } = pageState ?? { page: ownPage, setPage: (next: number) => setOwnPage(next) };
   const lastChange = useRef(0);
   const pageQuery = (number: number) => ({
     queryKey: [...queryKey, number],
     queryFn: (context: QueryFunctionContext) => loadPage(number, context),
   });
 
-  const { data, isPending, refetch } = useQuery({
+  const { data, isPending, isPlaceholderData, refetch } = useQuery({
     ...pageQuery(page),
-    // changePage has just loaded the page it switches to, so only opening the list loads by itself.
-    staleTime: Infinity,
+    // changePage has just loaded the page it switches to, which must not be loaded twice. A page or filter that was
+    // shown earlier is loaded again.
+    staleTime: JUST_LOADED_MS,
     refetchOnMount: "always",
+    placeholderData: keepPreviousData,
   });
 
   // The page on screen has gone, and `data` is already the one that takes its place.
-  if (data && data.pagination.page !== page) setPage(data.pagination.page);
+  const existingPage = data && !isPlaceholderData ? data.pagination.page : page;
+  const correctPage = useEffectEvent(() => setPage(existingPage, { isCorrection: true }));
+  useEffect(() => {
+    if (existingPage !== page) correctPage();
+  }, [existingPage, page]);
+
+  // A page that is still loading belongs to what was on screen when it was asked for. It must not replace another list,
+  // or bring the merchant back who has left.
+  const listHash = hashKey(queryKey);
+  useEffect(() => () => void lastChange.current++, [listHash, page]);
 
   async function loadPage(number: number, { client, queryKey: pageKey, signal }: QueryFunctionContext): Promise<T> {
     const query = client.getQueryCache().find({ queryKey: pageKey, exact: true });
@@ -57,6 +88,8 @@ export function usePagedQuery<T extends Page>({
 
   /** Loads a page, then switches to it. Of several calls, the last one counts. */
   async function changePage(next: number): Promise<void> {
+    // The pages on screen are those of another list.
+    if (isPlaceholderData) return;
     const change = ++lastChange.current;
     try {
       const { pagination } = await queryClient.fetchQuery(pageQuery(next));
@@ -66,7 +99,7 @@ export function usePagedQuery<T extends Page>({
     }
   }
 
-  return { data, isPending, refetch, changePage };
+  return { data, isPending, isPlaceholderData, refetch, changePage };
 }
 
 /** Fetches a page, or the last one if the list has fewer pages. */

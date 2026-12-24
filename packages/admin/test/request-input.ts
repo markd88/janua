@@ -1,7 +1,7 @@
 import type { BusinessInfo, Lead, QaPair, WidgetSettings } from "../src/lib/api.js";
 
 /**
- * The rules for request bodies, copied by hand from the schemas in the `*-api.ts` files of `packages/api/src`.
+ * The rules for request bodies and for the filter of the leads, copied by hand from the schemas in the `*-api.ts` files of `packages/api/src`.
  * Like the API, each function returns the input trimmed and without unknown fields, or throws `InvalidInput`
  * with a message that names every invalid field.
  */
@@ -13,6 +13,8 @@ type Fields = Record<string, unknown>;
 const EMAIL = /^(?:[A-Za-z0-9_'+-]+\.)*[A-Za-z0-9_'+-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9-]*\.)+[A-Za-z]{2,}$/;
 
 const LEAD_STATUSES = ["new", "contacted", "not_interested"] as const;
+const LEAD_SORTS = ["created_at", "name", "status"] as const;
+const SORT_ORDERS = ["asc", "desc"] as const;
 const WIDGET_POSITIONS = ["bottom-right", "bottom-left"] as const;
 const WIDGET_THEMES = ["auto", "light", "dark"] as const;
 
@@ -59,6 +61,20 @@ export function parseContentSource(
 
 export function parseLeadStatus(body: unknown): Pick<Lead, "status"> {
   return parse(body, (fields, issues) => ({ status: option(fields.status, "status", LEAD_STATUSES, issues) }));
+}
+
+/** The query of the list of leads, without its page. */
+export function parseLeadQuery(query: Record<string, string>) {
+  return parse(query, ({ status, q, sort = "created_at", order = "desc" }, issues) => {
+    const search = q === undefined ? undefined : text(q, "q", { min: 1, max: 100 }, issues);
+    if (search && /\p{Cc}/u.test(search)) issues.push("q: must not contain control characters");
+    return {
+      status: status === undefined ? undefined : option(status, "status", LEAD_STATUSES, issues),
+      q: search,
+      sort: option(sort, "sort", LEAD_SORTS, issues),
+      order: option(order, "order", SORT_ORDERS, issues),
+    };
+  });
 }
 
 export function parseWidgetSettings(body: unknown): WidgetSettings {

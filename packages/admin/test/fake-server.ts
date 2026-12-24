@@ -1,10 +1,20 @@
 import { http, HttpResponse } from "msw/http";
 import { setupServer, type SetupServer } from "msw/node";
-import type { BusinessInfo, ContentSource, ConversationMessage, Lead, QaPair, WidgetSettings } from "../src/lib/api.js";
+import type {
+  BusinessInfo,
+  ContentSource,
+  ConversationMessage,
+  Lead,
+  LeadDelivery,
+  LeadNotifications,
+  QaPair,
+  WidgetSettings,
+} from "../src/lib/api.js";
 import {
   InvalidInput,
   parseBusinessInfo,
   parseContentSource,
+  parseLeadQuery,
   parseLeadStatus,
   parseLogin,
   parseQaPair,
@@ -17,6 +27,10 @@ export type FakeState = {
   authenticated: boolean;
   password: string;
   leads: Lead[];
+  /** Where leads are sent. */
+  notificationKind: LeadNotifications["kind"];
+  /** Why the receiver of the leads cannot be reached. Without it, every delivery succeeds. */
+  deliveryError: string | undefined;
   knowledge: QaPair[];
   businessInfo: BusinessInfo;
   sources: ContentSource[];
@@ -59,6 +73,8 @@ export function createFakeServer(seed: Partial<FakeState> = {}): {
     authenticated: true,
     password: "correct-password",
     leads: [],
+    notificationKind: "none",
+    deliveryError: undefined,
     knowledge: [],
     businessInfo: makeBusinessInfo(),
     sources: [],
@@ -153,12 +169,31 @@ export function createFakeServer(seed: Partial<FakeState> = {}): {
       state.businessInfo = parseBusinessInfo(body);
       return HttpResponse.json({ businessInfo: state.businessInfo });
     }),
-    route("GET", "/api/admin/leads", ({ query }) =>
-      pageResponse(
-        [...state.leads].sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
-        query,
-      ),
-    ),
+    route("GET", "/api/admin/leads", ({ query }) => pageResponse(findLeads(state.leads, query), query)),
+    route("GET", "/api/admin/leads/counts", () => {
+      const countOf = (status: Lead["status"]) => state.leads.filter((lead) => lead.status === status).length;
+      return HttpResponse.json({
+        new: countOf("new"),
+        contacted: countOf("contacted"),
+        notInterested: countOf("not_interested"),
+      });
+    }),
+    route("DELETE", "/api/admin/leads/:id", ({ id }) => {
+      if (!state.leads.some((item) => item.id === id)) return errorResponse(404, "NOT_FOUND", "Lead not found");
+      state.leads = state.leads.filter((item) => item.id !== id);
+      return new HttpResponse(null, { status: 204 });
+    }),
+    route("POST", "/api/admin/leads/:id/notify", ({ id }) => {
+      const lead = state.leads.find((item) => item.id === id);
+      if (!lead) return errorResponse(404, "NOT_FOUND", "Lead not found");
+      const { status, error } = deliver();
+      if (status === "not_configured") return errorResponse(409, "CONFLICT", "Lead notifications are not set up");
+      const updated: Lead = { ...lead, notificationStatus: status, lastNotifyError: error };
+      state.leads = state.leads.map((item) => (item.id === id ? updated : item));
+      return HttpResponse.json({ lead: updated });
+    }),
+    route("GET", "/api/admin/lead-notifications", () => HttpResponse.json({ kind: state.notificationKind })),
+    route("POST", "/api/admin/lead-notifications/test", () => HttpResponse.json(deliver())),
     route("PATCH", "/api/admin/leads/:id/status", ({ id, body }) => {
       const { status } = parseLeadStatus(body);
       const lead = state.leads.find((item) => item.id === id);
@@ -259,6 +294,11 @@ export function createFakeServer(seed: Partial<FakeState> = {}): {
     }),
   );
 
+  function deliver(): LeadDelivery {
+    if (state.notificationKind === "none") return { status: "not_configured" };
+    return state.deliveryError ? { status: "failed", error: state.deliveryError } : { status: "sent" };
+  }
+
   function changeSource(id: string, changes: Partial<ContentSource>): ContentSource | undefined {
     state.sources = state.sources.map((item) => (item.id === id ? { ...item, ...changes } : item));
     return state.sources.find((item) => item.id === id);
@@ -302,6 +342,27 @@ export function makeQaPair(overrides: Partial<QaPair> = {}): QaPair {
     updatedAt: "2026-01-01T09:00:00.000Z",
     ...overrides,
   };
+}
+
+/** Filters, searches and sorts as the API does. */
+function findLeads(leads: Lead[], query: Record<string, string>): Lead[] {
+  const { status, q, sort, order } = parseLeadQuery(query);
+  const text = q?.toLowerCase();
+  const sortKey = (lead: Lead) =>
+    sort === "name" ? lead.name.toLowerCase() : sort === "status" ? lead.status : lead.createdAt;
+  const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+  return leads
+    .filter((lead) => !status || lead.status === status)
+    .filter(
+      ({ name, email, phone, company }) =>
+        !text || [name, email, phone, company].some((value) => value?.toLowerCase().includes(text)),
+    )
+    .sort(
+      (a, b) =>
+        compare(sortKey(a), sortKey(b)) * (order === "asc" ? 1 : -1) ||
+        compare(b.createdAt, a.createdAt) ||
+        compare(a.id, b.id),
+    );
 }
 
 /** What makes two addresses the same website for the API: all but a slash at the end of the path. */

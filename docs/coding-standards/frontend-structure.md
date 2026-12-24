@@ -11,7 +11,7 @@ How code in `packages/admin` is organised, and where new code goes. Paths are re
 | `components/ui/`        | Basic controls in the style of shadcn/ui, built on Radix where one needs behaviour: `button`, `dialog`, `table`                          |
 | `components/app-shell/` | The frame around every page: providers, sidebar, error bar, toast                                                                        |
 | `components/`           | Other components that several features use: `card.tsx`, `table-pagination.tsx`                                                           |
-| `lib/`                  | Shared code that renders nothing: the configured API client, the query client, `use-paged-query.ts`, `use-table-sort.ts`                 |
+| `lib/`                  | Shared code that renders nothing: the configured API client, the query client, `use-paged-query.ts`, `use-lead-counts.ts`                |
 | `api-client/`           | The generated API client. Never edit it                                                                                                  |
 | `app.tsx` / `main.tsx`  | `app.tsx` is the whole Admin without a router, which tests render; `main.tsx` puts it on the page                                        |
 | `styles.css`            | The theme. Its colours have the names that shadcn/ui components use, so a component added from there fits in                             |
@@ -49,20 +49,23 @@ The other rules in this document are for review to catch.
 
 **The types say what the server should send, not what arrived.** If a page would crash or lose data without a field, check it in the query function and throw `unreadableResponseError()`. `use-business-info.ts` does this because the form sends every field back, so a missing one would be erased. `usePagedQuery` checks that an answer has a list and its pagination, but not the fields of the entries.
 
-**After a mutation, invalidate the queries it affects.** The hook that loads a list exports the start of its query key, such as `leadsQueryKey`, and the mutations of that list use it. The business info form is an exception, see [Forms](#forms). So is the widget settings form, which takes over the settings that the server returns.
+**After a mutation, invalidate the queries it affects.** The hook that loads a list exports the start of its query key, such as `sourcesQueryKey`, and the mutations of that list use it. Every mutation of a lead calls `reloadLeads` in `features/lead-inbox/lead-cache.ts`, which also covers the counts in the sidebar. The business info form is an exception, see [Forms](#forms). So is the widget settings form, which takes over the settings that the server returns.
 
 **Load lists whose pages the user turns with `usePagedQuery`** from `lib/use-paged-query.ts`. It handles what is easy to get wrong:
 
 - If the next page fails to load, the current one stays on screen and can be used.
 - If the page on screen no longer exists, because its last entry was deleted, the last existing page takes its place.
 - If several pages are asked for in a row, the last one asked for is shown, whichever answer arrives first.
+- If the query key changes, for example with a filter, the old rows stay until the new ones arrive, and `isPlaceholderData` is true meanwhile. Do not call a list empty then: the answer is that of the old filter.
+
+**What a merchant would want back after a reload, such as a filter, is kept in the address.** `features/lead-inbox/lead-view.ts` reads it from there and gives anything unknown its default. The page of such a list is in the address too: pass it to `usePagedQuery` as `pageState`.
 
 A conversation has pages too, but is shown as a whole. `use-conversation-messages.ts` therefore loads all its pages in one `useQuery`, and checks each with `isPage` from the same file.
 
 ## Errors and the session
 
 - **A failed request shows its message in the error bar**, without any code in the feature. The message goes away when a request sent later succeeds. Do not add `onError` to repeat it.
-- **A query that is asked for again and again by itself** sets `meta: { isPolled: true }`, as `use-sources.ts` does. Once it has loaded, its successes clear only the message of its own failure. Without this, polling would take the message of a failed action off the page within seconds.
+- **A query that is asked for again and again by itself** sets `meta: { isPolled: true }`, as `use-sources.ts` and `lib/use-lead-counts.ts` do. Once it has loaded, its successes clear only the message of its own failure. Without this, polling would take the message of a failed action off the page within seconds.
 - **A dialog covers the error bar, so it has to show its own failures.** Render the `error` of its hook in the dialog, as `add-faq-dialog.tsx` does. The error bar may show the message as well.
 - **If a failure should stay out of the error bar**, set `meta: { showsOwnError: true }`, as `use-conversation-messages.ts` does. The component then has to show it, because nothing else will.
 - **A success that the page does not make obvious gets a toast**: call `showToast` from `useToast()` in the mutation's `onSuccess`.
@@ -104,7 +107,7 @@ const { user } = renderAdmin({ route: "/leads" });
 
 A request that the fake server has no route for fails the test.
 
-**`test/request-input.ts` is a copy, by hand, of the server's rules for request bodies**, because `openapi.json` cannot say that the server trims its input. When you change the schema of a request body in `packages/api`, change it there too. No check notices if you forget: the tests would go on accepting input that the server refuses.
+**`test/request-input.ts` is a copy, by hand, of the server's rules for request bodies and for the filter of the leads**, because `openapi.json` cannot say that the server trims its input. When you change one of these schemas in `packages/api`, change it there too. No check notices if you forget: the tests would go on accepting input that the server refuses.
 
 ## Checklist: use a new or changed endpoint
 

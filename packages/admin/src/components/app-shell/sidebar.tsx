@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { NavLink } from "react-router-dom";
 import { cn } from "../../lib/cn.js";
+import { useLeadCounts } from "../../lib/use-lead-counts.js";
 import { NavIcon } from "./nav-icon.js";
 
 const COLLAPSED_STORAGE_KEY = "janua:sidebarCollapsed";
@@ -18,6 +19,9 @@ const navGroups = [
 
 export function Sidebar() {
   const [isCollapsed, setIsCollapsed] = useState(() => localStorage.getItem(COLLAPSED_STORAGE_KEY) === "true");
+
+  const { data: leadCounts } = useLeadCounts({ isPolling: true });
+  const newLeads = leadCounts?.new ? (leadCounts.new > 99 ? "99+" : String(leadCounts.new)) : undefined;
 
   function toggle(): void {
     setIsCollapsed(!isCollapsed);
@@ -46,23 +50,35 @@ export function Sidebar() {
               </p>
             )}
             <ul className="grid gap-0.5">
-              {items.map(({ page, path, label }) => (
-                <li key={page}>
-                  <NavLink
-                    to={path}
-                    title={label}
-                    className={cn(
-                      "group flex h-9 items-center gap-2.5 rounded-lg px-2 text-sm hover:bg-accent aria-[current=page]:bg-accent aria-[current=page]:font-medium",
-                      isCollapsed && "justify-center px-0",
-                    )}
-                  >
-                    <span className="shrink-0 text-muted-foreground group-aria-[current=page]:text-info">
-                      <NavIcon page={page} />
-                    </span>
-                    {isCollapsed ? null : <span className="whitespace-nowrap">{label}</span>}
-                  </NavLink>
-                </li>
-              ))}
+              {items.map(({ page, path, label }) => {
+                const count = page === "leads" ? newLeads : undefined;
+                return (
+                  <li key={page}>
+                    <NavLink
+                      to={path}
+                      title={label}
+                      aria-label={count && `${label}, ${count} new`}
+                      className={cn(
+                        "group flex h-9 items-center gap-2.5 rounded-lg px-2 text-sm hover:bg-accent aria-[current=page]:bg-accent aria-[current=page]:font-medium",
+                        isCollapsed && "justify-center px-0",
+                      )}
+                    >
+                      <span className="relative shrink-0 text-muted-foreground group-aria-[current=page]:text-info">
+                        <NavIcon page={page} />
+                        {isCollapsed && count ? (
+                          <span className="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-info" />
+                        ) : null}
+                      </span>
+                      {isCollapsed ? null : <span className="whitespace-nowrap">{label}</span>}
+                      {!isCollapsed && count ? (
+                        <span className="ml-auto rounded-md bg-tag-blue-fill px-1.5 text-[0.8125rem] font-medium text-tag-blue-text tabular-nums">
+                          {count}
+                        </span>
+                      ) : null}
+                    </NavLink>
+                  </li>
+                );
+              })}
             </ul>
           </div>
         ))}

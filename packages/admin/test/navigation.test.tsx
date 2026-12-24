@@ -1,6 +1,6 @@
-import { cleanup, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
-import { createFakeServer } from "./fake-server.js";
+import { cleanup, screen, waitFor } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { createFakeServer, makeLead } from "./fake-server.js";
 import { renderAdmin } from "./render-admin.js";
 
 /** Something only that page shows. */
@@ -86,5 +86,85 @@ describe("the sidebar", () => {
     }
     await user.tab();
     expect(screen.getByRole("button", { name: "Collapse sidebar" })).toHaveFocus();
+  });
+});
+
+describe("the number of new leads in the sidebar", () => {
+  const makeLeads = (count: number, status: "new" | "contacted" = "new") =>
+    Array.from({ length: count }, (_, index) => makeLead({ id: `${status}_${index}`, status }));
+  const inboxLink = () => screen.getByRole("link", { name: /^Lead Inbox/ });
+  const countRequests = (requests: Array<{ path: string }>) =>
+    requests.filter(({ path }) => path === "/api/admin/leads/counts").length;
+
+  it("stands next to Lead Inbox on every page", async () => {
+    createFakeServer({ leads: [...makeLeads(3), ...makeLeads(2, "contacted")] });
+    renderAdmin({ route: "/site" });
+
+    expect(await screen.findByRole("link", { name: "Lead Inbox, 3 new" })).toHaveTextContent("Lead Inbox3");
+  });
+
+  it.each([
+    [99, "99"],
+    [100, "99+"],
+  ])("shows %i new leads as %s", async (count, shown) => {
+    createFakeServer({ leads: makeLeads(count) });
+    renderAdmin({ route: "/site" });
+
+    expect(await screen.findByRole("link", { name: `Lead Inbox, ${shown} new` })).toHaveTextContent(
+      `Lead Inbox${shown}`,
+    );
+  });
+
+  it("is left out when there are none", async () => {
+    const { requests } = createFakeServer({ leads: makeLeads(2, "contacted") });
+    renderAdmin({ route: "/site" });
+    await pageMarkers.site();
+    await waitFor(() => expect(countRequests(requests)).toBe(1));
+    // Long enough for the answer to arrive.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(screen.getByRole("link", { name: "Lead Inbox" })).toHaveTextContent(/^Lead Inbox$/);
+  });
+
+  it("is still in the link's name when the sidebar is collapsed", async () => {
+    localStorage.setItem("janua:sidebarCollapsed", "true");
+    createFakeServer({ leads: makeLeads(3) });
+    renderAdmin({ route: "/site" });
+
+    expect(await screen.findByRole("link", { name: "Lead Inbox, 3 new" })).toBeVisible();
+    expect(screen.queryByText("3")).not.toBeInTheDocument();
+  });
+
+  it("is asked for every 60 seconds, but not while the browser tab is hidden", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { state, requests } = createFakeServer({ leads: makeLeads(1) });
+    renderAdmin({ route: "/leads" });
+    await screen.findByRole("link", { name: "Lead Inbox, 1 new" });
+    state.leads = makeLeads(2);
+
+    await vi.advanceTimersByTimeAsync(55_000);
+    expect(countRequests(requests)).toBe(1);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(await screen.findByRole("link", { name: "Lead Inbox, 2 new" })).toBeVisible();
+    // Once for the sidebar and the page together.
+    expect(countRequests(requests)).toBe(2);
+
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    state.leads = makeLeads(3);
+    await vi.advanceTimersByTimeAsync(180_000);
+    expect(countRequests(requests)).toBe(2);
+
+    visibility.mockReturnValue("visible");
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(await screen.findByRole("link", { name: "Lead Inbox, 3 new" })).toBeVisible();
+  });
+
+  it("shows why it cannot be loaded, and does not make a number up", async () => {
+    const { failNext } = createFakeServer({ leads: makeLeads(3) });
+    failNext("GET", "/api/admin/leads/counts", 500, "SERVER_ERROR", "The database is unavailable");
+    renderAdmin({ route: "/site" });
+
+    expect(await screen.findByText("The database is unavailable")).toBeVisible();
+    expect(inboxLink()).toHaveTextContent(/^Lead Inbox$/);
   });
 });

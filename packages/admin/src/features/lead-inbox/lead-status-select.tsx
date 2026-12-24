@@ -1,13 +1,8 @@
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../components/ui/select.js";
 import type { Lead } from "../../lib/api.js";
 import { cn } from "../../lib/cn.js";
+import { statusLabels } from "./lead-status.js";
 import { useUpdateLeadStatus } from "./use-update-lead-status.js";
-
-const statusLabels: Record<Lead["status"], string> = {
-  new: "New",
-  contacted: "Contacted",
-  not_interested: "Not interested",
-};
 
 const statusColors: Record<Lead["status"], string> = {
   new: "border-tag-green-line bg-tag-green-fill text-tag-green-text",

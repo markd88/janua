@@ -1,8 +1,9 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import type { UserEvent } from "@testing-library/user-event";
 import { http, HttpResponse } from "msw/http";
 import { describe, expect, it, vi } from "vitest";
 import { advanceClockTo } from "./fake-clock.js";
-import { createFakeServer, makeLead, makeMessage } from "./fake-server.js";
+import { createFakeServer, makeLead, makeMessage, type RecordedRequest } from "./fake-server.js";
 import { holdAnswer } from "./hold-answer.js";
 import { renderAdmin } from "./render-admin.js";
 
@@ -48,7 +49,7 @@ describe("the lead table", () => {
       "Status",
       "Conversation",
     ]);
-    expect(screen.getByText("2 total leads")).toBeVisible();
+    expect(screen.getByText("2 leads")).toBeVisible();
   });
 
   it("starts with the newest lead and sorts by name when the Name heading is clicked", async () => {
@@ -64,10 +65,10 @@ describe("the lead table", () => {
     expect(leadNames()).toEqual(["Cleo", "Ada", "Ben"]);
 
     await user.click(screen.getByRole("button", { name: "Name" }));
-    expect(leadNames()).toEqual(["Ada", "Ben", "Cleo"]);
+    await waitFor(() => expect(leadNames()).toEqual(["Ada", "Ben", "Cleo"]));
 
     await user.click(screen.getByRole("button", { name: "Name" }));
-    expect(leadNames()).toEqual(["Cleo", "Ben", "Ada"]);
+    await waitFor(() => expect(leadNames()).toEqual(["Cleo", "Ben", "Ada"]));
   });
 
   it("loads the second page when there are 21 leads", async () => {
@@ -83,7 +84,7 @@ describe("the lead table", () => {
     expect(requests).toContainEqual({
       method: "GET",
       path: "/api/admin/leads",
-      query: { page: "2", limit: "20" },
+      query: { page: "2", limit: "20", sort: "created_at", order: "desc" },
       body: undefined,
     });
   });
@@ -251,6 +252,8 @@ describe("the lead table", () => {
     const { user } = renderAdmin();
     await screen.findByText("Visitor 1");
     await user.click(screen.getByRole("button", { name: "Name" }));
+    // The last by name, so not on the first page.
+    await waitFor(() => expect(leadNames()).not.toContain("Visitor 9"));
     const namesBefore = leadNames();
     failNext("GET", "/api/admin/leads", 500, "SERVER_ERROR", "The database is unavailable");
 
@@ -264,7 +267,7 @@ describe("the lead table", () => {
     await user.click(screen.getByRole("button", { name: "Go to next page" }));
 
     expect(await screen.findByText("21–21 of 21")).toBeVisible();
-    expect(leadNames()).toEqual(["Visitor 21"]);
+    expect(leadNames()).toEqual(["Visitor 9"]);
     expect(screen.getByRole("columnheader", { name: "Name" })).toHaveAttribute("aria-sort", "ascending");
     await waitFor(() => expect(screen.queryByText("The database is unavailable")).not.toBeInTheDocument());
   });
@@ -324,7 +327,7 @@ describe("the lead table", () => {
     await screen.findByRole("heading", { name: "Install widget" });
     state.leads = [...state.leads, makeLead({ id: "lead_2", name: "Ben Ortiz" })];
 
-    await user.click(screen.getByRole("link", { name: "Lead Inbox" }));
+    await user.click(screen.getByRole("link", { name: /^Lead Inbox/ }));
 
     expect(await screen.findByText("Ben Ortiz")).toBeVisible();
   });
@@ -399,7 +402,7 @@ describe("the lead table", () => {
 
   it("shows the last page there is when the one on screen no longer exists", async () => {
     const { state } = createFakeServer({ leads: twentyOneLeads });
-    const { user } = renderAdmin();
+    const { user, address } = renderAdmin();
     await user.click(await screen.findByRole("button", { name: "Go to next page" }));
     await screen.findByText("Visitor 21");
     state.leads = state.leads.slice(0, 20);
@@ -408,6 +411,7 @@ describe("the lead table", () => {
 
     expect(await screen.findByText("1–20 of 20")).toBeVisible();
     expect(leadNames()).toHaveLength(20);
+    await waitFor(() => expect(address()).toBe("/leads"));
     // The first page is now the one that is refreshed, also when there is a second one again.
     state.leads = twentyOneLeads;
     await user.click(screen.getByRole("button", { name: "Refresh Leads" }));
@@ -550,6 +554,616 @@ describe("the lead table", () => {
 
     expect(await screen.findByText("Visitor 21")).toBeVisible();
     expect(screen.queryByText("Visitor 1")).not.toBeInTheDocument();
+  });
+});
+
+describe("finding leads", () => {
+  const leads = [
+    makeLead({
+      id: "lead_1",
+      name: "Ada Park",
+      email: "ada@a.example",
+      status: "new",
+      createdAt: "2026-01-04T09:00:00.000Z",
+    }),
+    makeLead({
+      id: "lead_2",
+      name: "Ben Ortiz",
+      email: "ben@b.example",
+      status: "new",
+      createdAt: "2026-01-03T09:00:00.000Z",
+    }),
+    makeLead({
+      id: "lead_3",
+      name: "Cleo Moss",
+      email: "cleo@c.example",
+      status: "contacted",
+      createdAt: "2026-01-02T09:00:00.000Z",
+    }),
+  ];
+  const search = () => screen.getByRole("textbox", { name: "Search leads" });
+  const listQueries = (requests: RecordedRequest[]) =>
+    requests.filter(({ path }) => path === "/api/admin/leads").map(({ query }) => query);
+
+  it("shows how many leads each status has, and only those of the one that is clicked", async () => {
+    const { requests } = createFakeServer({ leads });
+    const { user } = renderAdmin();
+
+    expect(await screen.findByRole("button", { name: "All 3" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "New 2" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Contacted 1" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Not interested 0" })).toBeVisible();
+    expect(await screen.findByText("3 leads")).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "Contacted 1" }));
+
+    expect(await screen.findByText("1 lead")).toBeVisible();
+    expect(leadNames()).toEqual(["Cleo Moss"]);
+    expect(screen.getByRole("button", { name: "Contacted 1" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "All 3" })).toHaveAttribute("aria-pressed", "false");
+    expect(listQueries(requests).at(-1)).toMatchObject({ status: "contacted", page: "1" });
+  });
+
+  it("keeps the filters without numbers when the counts cannot be loaded, and says why", async () => {
+    const { failNext } = createFakeServer({ leads });
+    failNext("GET", "/api/admin/leads/counts", 500, "SERVER_ERROR", "The database is unavailable");
+    const { user } = renderAdmin();
+    await screen.findByText("Ada Park");
+
+    expect(await screen.findByText("The database is unavailable")).toBeVisible();
+    expect(screen.getByRole("button", { name: "New" })).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "Refresh Leads" }));
+    expect(await screen.findByRole("button", { name: "New 2" })).toBeVisible();
+  });
+
+  it("does not show numbers from an answer that has none", async () => {
+    const { server } = createFakeServer({ leads });
+    server.use(http.get("/api/admin/leads/counts", () => HttpResponse.json({ total: 3 })));
+    renderAdmin();
+
+    expect(await screen.findByText("The server sent a response the Admin could not read.")).toBeVisible();
+    expect(screen.getByRole("button", { name: "All" })).toBeVisible();
+  });
+
+  it("searches once, 300 ms after the last letter, and goes back to the first page", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { requests } = createFakeServer({ leads: twentyOneLeads });
+    const { user, address } = renderAdmin({ route: "/leads?page=2" });
+    await screen.findByText("Visitor 21");
+    const countBefore = listQueries(requests).length;
+
+    await user.type(search(), "  visitor");
+    await vi.advanceTimersByTimeAsync(200);
+    const beforeLastLetters = Date.now();
+    await user.type(search(), " 1 ");
+    const afterLastLetters = Date.now();
+    await advanceClockTo(beforeLastLetters + 280);
+    expect(listQueries(requests)).toHaveLength(countBefore);
+    await advanceClockTo(afterLastLetters + 300);
+
+    // Visitor 1 and 10 to 19.
+    expect(await screen.findByText("11 leads")).toBeVisible();
+    expect(search()).toHaveValue("  visitor 1 ");
+    expect(address()).toBe("/leads?q=visitor+1");
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(listQueries(requests).slice(countBefore)).toEqual([
+      { q: "visitor 1", page: "1", limit: "20", sort: "created_at", order: "desc" },
+    ]);
+  });
+
+  it("does not send a search of only spaces", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { requests } = createFakeServer({ leads });
+    const { user, address } = renderAdmin();
+    await screen.findByText("Ada Park");
+
+    await user.type(search(), "   ");
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(listQueries(requests)).toHaveLength(1);
+    expect(address()).toBe("/leads");
+  });
+
+  it("searches for pasted text with a tab in it, which the server would refuse", async () => {
+    const { requests } = createFakeServer({ leads });
+    const { user } = renderAdmin();
+    await screen.findByText("Ada Park");
+
+    await user.click(search());
+    await user.paste("Ada\tPark");
+
+    expect(await screen.findByText("1 lead")).toBeVisible();
+    expect(listQueries(requests).at(-1)).toMatchObject({ q: "Ada Park" });
+  });
+
+  it("clears the search with a button that is there only while the field holds text", async () => {
+    createFakeServer({ leads });
+    const { user, address } = renderAdmin();
+    await screen.findByText("Ada Park");
+    expect(screen.queryByRole("button", { name: "Clear search" })).not.toBeInTheDocument();
+    await user.type(search(), "ada");
+    expect(await screen.findByText("1 lead")).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "Clear search" }));
+
+    expect(search()).toHaveValue("");
+    expect(search()).toHaveFocus();
+    expect(await screen.findByText("3 leads")).toBeVisible();
+    expect(address()).toBe("/leads");
+    expect(screen.queryByRole("button", { name: "Clear search" })).not.toBeInTheDocument();
+  });
+
+  it("keeps the search when a status is clicked before it was sent", async () => {
+    createFakeServer({ leads });
+    const { user, address } = renderAdmin();
+    await screen.findByText("Ada Park");
+
+    await user.type(search(), "ada");
+    await user.click(screen.getByRole("button", { name: /^New/ }));
+
+    await waitFor(() => expect(address()).toBe("/leads?status=new&q=ada"));
+    expect(await screen.findByText("1 lead")).toBeVisible();
+  });
+
+  it("has the server sort by name, status and date, and not by the other columns", async () => {
+    const { requests } = createFakeServer({ leads });
+    const { user, address } = renderAdmin({ route: "/leads?page=1" });
+    await screen.findByText("Ada Park");
+    expect(screen.queryByRole("button", { name: "Phone" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Email" })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Status" }));
+    await waitFor(() => expect(leadNames()).toEqual(["Cleo Moss", "Ada Park", "Ben Ortiz"]));
+    expect(listQueries(requests).at(-1)).toMatchObject({ sort: "status", order: "asc", page: "1" });
+    expect(address()).toBe("/leads?sort=status&order=asc");
+
+    await user.click(screen.getByRole("button", { name: "Name" }));
+    await user.click(screen.getByRole("button", { name: "Name" }));
+    await waitFor(() => expect(leadNames()).toEqual(["Cleo Moss", "Ben Ortiz", "Ada Park"]));
+    expect(listQueries(requests).at(-1)).toMatchObject({ sort: "name", order: "desc" });
+
+    await user.click(screen.getByRole("button", { name: "Created" }));
+    await waitFor(() => expect(leadNames()).toEqual(["Cleo Moss", "Ben Ortiz", "Ada Park"]));
+    expect(listQueries(requests).at(-1)).toMatchObject({ sort: "created_at", order: "asc" });
+  });
+
+  it("goes back to the first page when the leads are filtered or sorted", async () => {
+    createFakeServer({ leads: twentyOneLeads });
+    const { user, address } = renderAdmin({ route: "/leads?page=2" });
+    await screen.findByText("21–21 of 21");
+
+    await user.click(screen.getByRole("button", { name: "Name" }));
+    expect(await screen.findByText("1–20 of 21")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Go to next page" }));
+    await screen.findByText("21–21 of 21");
+    await user.click(screen.getByRole("button", { name: "New 21" }));
+
+    expect(await screen.findByText("1–20 of 21")).toBeVisible();
+    expect(address()).toBe("/leads?status=new&sort=name&order=asc");
+  });
+
+  it("keeps the filter, search, order and page when the browser reloads", async () => {
+    const { requests } = createFakeServer({ leads: twentyOneLeads });
+    const { user, address } = renderAdmin();
+    await user.click(await screen.findByRole("button", { name: "New 21" }));
+    await user.type(search(), "visitor");
+    await waitFor(() => expect(address()).toContain("q=visitor"));
+    await user.click(screen.getByRole("button", { name: "Name" }));
+    await waitFor(() => expect(leadNames()).not.toContain("Visitor 9"));
+    await user.click(screen.getByRole("button", { name: "Go to next page" }));
+    await screen.findByText("21–21 of 21");
+    const route = address();
+    expect(route).toBe("/leads?status=new&q=visitor&sort=name&order=asc&page=2");
+
+    cleanup();
+    requests.length = 0;
+    renderAdmin({ route });
+
+    expect(await screen.findByText("21–21 of 21")).toBeVisible();
+    expect(leadNames()).toEqual(["Visitor 9"]);
+    expect(search()).toHaveValue("visitor");
+    expect(screen.getByRole("button", { name: "New 21" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("columnheader", { name: "Name" })).toHaveAttribute("aria-sort", "ascending");
+    expect(listQueries(requests)).toEqual([
+      { status: "new", q: "visitor", sort: "name", order: "asc", page: "2", limit: "20" },
+    ]);
+  });
+
+  it.each(["status=old&sort=phone&order=up&page=0", "page=-1&q=%20", "page=1.5&status=&q=", "page=two&sort=NAME"])(
+    "shows the newest leads for an address with unknown values: %s",
+    async (query) => {
+      const { requests } = createFakeServer({ leads });
+      renderAdmin({ route: `/leads?${query}` });
+
+      expect(await screen.findByText("3 leads")).toBeVisible();
+      expect(listQueries(requests)).toEqual([{ page: "1", limit: "20", sort: "created_at", order: "desc" }]);
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    },
+  );
+
+  it("shows the last page for an address with a page that does not exist", async () => {
+    createFakeServer({ leads: twentyOneLeads });
+    const { address } = renderAdmin({ route: "/leads?page=9" });
+
+    expect(await screen.findByText("21–21 of 21")).toBeVisible();
+    await waitFor(() => expect(address()).toBe("/leads?page=2"));
+  });
+
+  it("shows all leads again when Lead Inbox is clicked in the sidebar", async () => {
+    createFakeServer({ leads });
+    const { user } = renderAdmin({ route: "/leads?q=ada" });
+    await screen.findByText("1 lead");
+
+    await user.click(screen.getByRole("link", { name: /^Lead Inbox/ }));
+
+    expect(await screen.findByText("3 leads")).toBeVisible();
+    expect(search()).toHaveValue("");
+  });
+
+  it.each([
+    ["status=not_interested", "No leads with the status “Not interested”"],
+    ["q=zoe", "No leads match “zoe”"],
+    ["status=contacted&q=ada", "No leads with the status “Contacted” match “ada”"],
+  ])("says what found nothing for %s, and shows all leads on request", async (query, title) => {
+    createFakeServer({ leads });
+    const { user, address } = renderAdmin({ route: `/leads?${query}&sort=name` });
+
+    expect(await screen.findByText(title)).toBeVisible();
+    expect(screen.queryByText("Your lead inbox is empty")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Show all leads" }));
+
+    expect(await screen.findByText("3 leads")).toBeVisible();
+    expect(search()).toHaveValue("");
+    // The button has gone, and the focus must not go with it.
+    expect(search()).toHaveFocus();
+    expect(address()).toBe("/leads?sort=name");
+  });
+
+  it("does not call the inbox empty while all leads load after a filter that found nothing", async () => {
+    const { server } = createFakeServer({ leads });
+    const { user } = renderAdmin({ route: "/leads?status=not_interested" });
+    await screen.findByRole("button", { name: "Show all leads" });
+    const { release } = holdAnswer(server, "get", "/api/admin/leads");
+
+    await user.click(screen.getByRole("button", { name: "All 3" }));
+    try {
+      expect(await screen.findByText("Loading leads...")).toBeVisible();
+      expect(screen.queryByText("Your lead inbox is empty")).not.toBeInTheDocument();
+    } finally {
+      release();
+    }
+
+    expect(await screen.findByText("Ada Park")).toBeVisible();
+  });
+
+  it("keeps the leads on screen while a filter loads, and shows only an error when that fails", async () => {
+    const { server, failNext } = createFakeServer({ leads });
+    const { user } = renderAdmin();
+    await screen.findByText("Ada Park");
+    failNext("GET", "/api/admin/leads", 500, "SERVER_ERROR", "The database is unavailable");
+    const { release } = holdAnswer(server, "get", "/api/admin/leads");
+
+    await user.click(screen.getByRole("button", { name: "Contacted 1" }));
+    try {
+      expect(screen.getByText("Ada Park")).toBeVisible();
+    } finally {
+      release();
+    }
+
+    expect(await screen.findByText("The database is unavailable")).toBeVisible();
+    // They do not have the status that was chosen.
+    expect(screen.queryByText("Ada Park")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Refresh Leads" }));
+    expect(await screen.findByText("Cleo Moss")).toBeVisible();
+  });
+
+  it("stays on the first page of a new filter when a page of the old one arrives late", async () => {
+    const { server } = createFakeServer({ leads: twentyOneLeads });
+    const { user, address } = renderAdmin();
+    await screen.findByText("1–20 of 21");
+    const { release } = holdAnswer(server, "get", "/api/admin/leads");
+
+    await user.click(screen.getByRole("button", { name: "Go to next page" }));
+    try {
+      await user.click(screen.getByRole("button", { name: "New 21" }));
+      await waitFor(() => expect(address()).toBe("/leads?status=new"));
+    } finally {
+      release();
+    }
+
+    // Long enough for the page to arrive.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(address()).toBe("/leads?status=new");
+    expect(screen.getByText("1–20 of 21")).toBeVisible();
+  });
+
+  it("does not come back to the leads when a page arrives after the merchant has left", async () => {
+    const { server } = createFakeServer({ leads: twentyOneLeads });
+    const { user, address } = renderAdmin();
+    await screen.findByText("1–20 of 21");
+    const { release } = holdAnswer(server, "get", "/api/admin/leads");
+
+    await user.click(screen.getByRole("button", { name: "Go to next page" }));
+    try {
+      await user.click(screen.getByRole("link", { name: "Website Widget" }));
+      await screen.findByRole("heading", { name: "Install widget" });
+    } finally {
+      release();
+    }
+
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(address()).toBe("/site");
+  });
+
+  it("asks the server again when a filter is chosen a second time", async () => {
+    const { state } = createFakeServer({ leads });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { user } = renderAdmin();
+    await user.click(await screen.findByRole("button", { name: "Contacted 1" }));
+    await screen.findByText("1 lead");
+    await user.click(screen.getByRole("button", { name: "All 3" }));
+    await screen.findByText("3 leads");
+    state.leads = [...leads, makeLead({ id: "lead_4", name: "Dora Hill", status: "contacted" })];
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    await user.click(screen.getByRole("button", { name: "Contacted 1" }));
+
+    expect(await screen.findByText("Dora Hill")).toBeVisible();
+  });
+
+  it("updates the counts, and takes a lead off the list whose status no longer fits", async () => {
+    createFakeServer({ leads });
+    const { user } = renderAdmin({ route: "/leads?status=new" });
+
+    await user.click(await screen.findByRole("combobox", { name: "Status of Ada Park" }));
+    await user.click(await screen.findByRole("option", { name: "Contacted" }));
+
+    expect(await screen.findByRole("button", { name: "New 1" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Contacted 2" })).toBeVisible();
+    expect(await screen.findByRole("link", { name: "Lead Inbox, 1 new" })).toBeVisible();
+    await waitFor(() => expect(leadNames()).toEqual(["Ben Ortiz"]));
+  });
+
+  it("offers the leads that the filter and the search show as a CSV file", async () => {
+    createFakeServer({ leads });
+    const { user } = renderAdmin();
+    const link = await screen.findByRole("link", { name: "Export CSV" });
+    expect(link).toHaveAttribute("href", "/api/admin/leads/export");
+    expect(link).toHaveAttribute("download");
+
+    await user.click(await screen.findByRole("button", { name: "New 2" }));
+    await user.type(search(), "a&b");
+
+    await waitFor(() => expect(link).toHaveAttribute("href", "/api/admin/leads/export?status=new&q=a%26b"));
+  });
+});
+
+describe("a lead whose notification failed", () => {
+  const reason = "Webhook delivery failed: HTTP 404";
+  const failedLead = makeLead({
+    id: "lead_7",
+    name: "Ada Park",
+    notificationStatus: "failed",
+    lastNotifyError: reason,
+  });
+
+  it("says why, and can be sent again", async () => {
+    const { requests } = createFakeServer({ leads: [failedLead], notificationKind: "slack" });
+    const { user } = renderAdmin();
+
+    expect(await screen.findByText("Notification failed")).toBeVisible();
+    expect(screen.getByText(reason)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Send again" }));
+
+    expect(await screen.findByText("Notification sent")).toBeVisible();
+    await waitFor(() => expect(screen.queryByText("Notification failed")).not.toBeInTheDocument());
+    expect(requests).toContainEqual({
+      method: "POST",
+      path: "/api/admin/leads/lead_7/notify",
+      query: {},
+      body: undefined,
+    });
+  });
+
+  it("shows the new reason when it fails again", async () => {
+    createFakeServer({
+      leads: [failedLead],
+      notificationKind: "slack",
+      deliveryError: "Webhook delivery failed: ETIMEDOUT",
+    });
+    const { user } = renderAdmin();
+
+    await user.click(await screen.findByRole("button", { name: "Send again" }));
+
+    expect(await screen.findByText("Webhook delivery failed: ETIMEDOUT")).toBeVisible();
+    expect(screen.queryByText(reason)).not.toBeInTheDocument();
+    expect(screen.getByText("The notification failed again")).toBeVisible();
+    expect(screen.queryByText("Notification sent")).not.toBeInTheDocument();
+  });
+
+  it("shows the server's message when notifications are no longer set up", async () => {
+    createFakeServer({ leads: [failedLead], notificationKind: "none" });
+    const { user } = renderAdmin();
+
+    await user.click(await screen.findByRole("button", { name: "Send again" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Lead notifications are not set up");
+    expect(screen.getByText(reason)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Send again" })).toBeEnabled();
+  });
+
+  it("is sent once when Send again is clicked twice", async () => {
+    const { server, requests } = createFakeServer({ leads: [failedLead], notificationKind: "slack" });
+    const { release } = holdAnswer(server, "post", "/api/admin/leads/lead_7/notify");
+    const { user } = renderAdmin();
+
+    await user.dblClick(await screen.findByRole("button", { name: "Send again" }));
+    release();
+
+    expect(await screen.findByText("Notification sent")).toBeVisible();
+    expect(requests.filter(({ path }) => path.endsWith("/notify"))).toHaveLength(1);
+  });
+
+  it.each(["sent", "not_configured"] as const)("says nothing about a notification that is %s", async (status) => {
+    createFakeServer({ leads: [makeLead({ name: "Ada Park", notificationStatus: status })] });
+    renderAdmin();
+    await screen.findByText("Ada Park");
+
+    expect(screen.queryByText("Notification failed")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Send again" })).not.toBeInTheDocument();
+  });
+});
+
+describe("deleting a lead", () => {
+  const leads = [
+    makeLead({ id: "lead_1", name: "Ada Park", createdAt: "2026-01-04T09:00:00.000Z" }),
+    makeLead({ id: "lead_2", name: "Ben Ortiz", createdAt: "2026-01-03T09:00:00.000Z" }),
+  ];
+
+  it("asks first, then deletes the lead and updates the counts", async () => {
+    const { requests } = createFakeServer({ leads });
+    const { user } = renderAdmin();
+    await user.click(await screen.findByRole("button", { name: "Delete lead Ada Park" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Delete lead" }));
+    expect(dialog.getByText("Delete the lead from Ada Park? This cannot be undone.")).toBeVisible();
+    expect(requests.some(({ method }) => method === "DELETE")).toBe(false);
+
+    await user.click(dialog.getByRole("button", { name: "Delete lead" }));
+
+    expect(await screen.findByText("Lead deleted")).toBeVisible();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(leadNames()).toEqual(["Ben Ortiz"]);
+    expect(await screen.findByRole("button", { name: "All 1" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Lead Inbox, 1 new" })).toBeVisible();
+    expect(requests.filter(({ method }) => method === "DELETE").map(({ path }) => path)).toEqual([
+      "/api/admin/leads/lead_1",
+    ]);
+  });
+
+  it("keeps the lead when Cancel is clicked", async () => {
+    const { requests } = createFakeServer({ leads });
+    const { user } = renderAdmin();
+    const deleteButton = await screen.findByRole("button", { name: "Delete lead Ada Park" });
+    await user.click(deleteButton);
+
+    await user.click(await screen.findByRole("button", { name: "Cancel" }));
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(leadNames()).toEqual(["Ada Park", "Ben Ortiz"]);
+    expect(requests.some(({ method }) => method === "DELETE")).toBe(false);
+    await waitFor(() => expect(deleteButton).toHaveFocus());
+  });
+
+  it("shows the server's message in the dialog when the lead is not deleted", async () => {
+    const { failNext } = createFakeServer({ leads });
+    failNext("DELETE", "/api/admin/leads/lead_1", 500, "SERVER_ERROR", "The database is unavailable");
+    const { user } = renderAdmin();
+    await user.click(await screen.findByRole("button", { name: "Delete lead Ada Park" }));
+    const dialog = within(await screen.findByRole("dialog"));
+
+    await user.click(dialog.getByRole("button", { name: "Delete lead" }));
+
+    expect(await dialog.findByText("The database is unavailable")).toBeVisible();
+    await user.click(dialog.getByRole("button", { name: "Cancel" }));
+    expect(leadNames()).toEqual(["Ada Park", "Ben Ortiz"]);
+  });
+
+  it("goes to the previous page after the last lead of a page", async () => {
+    createFakeServer({ leads: twentyOneLeads });
+    const { user, address } = renderAdmin({ route: "/leads?page=2" });
+    await user.click(await screen.findByRole("button", { name: "Delete lead Visitor 21" }));
+
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete lead" }));
+
+    expect(await screen.findByText("1–20 of 20")).toBeVisible();
+    await waitFor(() => expect(address()).toBe("/leads"));
+  });
+});
+
+describe("the Notifications dialog", () => {
+  const notSetUp =
+    "Set JANUA_LEAD_WEBHOOK_URL to a Slack or Discord webhook address, or to your own, and restart Janua. " +
+    "The README has the steps.";
+
+  async function openDialog(user: UserEvent) {
+    await user.click(await screen.findByRole("button", { name: "Notifications" }));
+    return within(await screen.findByRole("dialog", { name: "Notifications" }));
+  }
+
+  it.each([
+    ["slack", "New leads are sent to Slack."],
+    ["discord", "New leads are sent to Discord."],
+    ["webhook", "New leads are sent to your webhook."],
+  ] as const)("says where leads are sent for %s, and sends a test", async (notificationKind, text) => {
+    const { requests } = createFakeServer({ notificationKind });
+    const { user } = renderAdmin();
+    const dialog = await openDialog(user);
+    expect(await dialog.findByText(text)).toBeVisible();
+
+    await user.click(dialog.getByRole("button", { name: "Send a test" }));
+
+    expect(await dialog.findByText("Test sent. Check the channel.")).toBeVisible();
+    expect(requests.filter(({ path }) => path === "/api/admin/lead-notifications/test")).toHaveLength(1);
+    await user.click(dialog.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("says how to set them up when they are not, and offers no test", async () => {
+    createFakeServer({ notificationKind: "none" });
+    const { user } = renderAdmin();
+    const dialog = await openDialog(user);
+
+    expect(await dialog.findByText("Notifications are not set up.")).toBeVisible();
+    expect(dialog.getByText(notSetUp)).toBeVisible();
+    expect(dialog.queryByRole("button", { name: "Send a test" })).not.toBeInTheDocument();
+  });
+
+  it("says why a test failed, until the next one", async () => {
+    const { state } = createFakeServer({
+      notificationKind: "slack",
+      deliveryError: "Webhook delivery failed: HTTP 404",
+    });
+    const { user } = renderAdmin();
+    const dialog = await openDialog(user);
+
+    await user.click(await dialog.findByRole("button", { name: "Send a test" }));
+    expect(await dialog.findByText("The test failed: Webhook delivery failed: HTTP 404")).toBeVisible();
+
+    state.deliveryError = undefined;
+    await user.click(dialog.getByRole("button", { name: "Send a test" }));
+    expect(await dialog.findByText("Test sent. Check the channel.")).toBeVisible();
+    expect(dialog.queryByText(/The test failed/)).not.toBeInTheDocument();
+  });
+
+  it("says how to set notifications up when the test finds that they no longer are", async () => {
+    const { state } = createFakeServer({ notificationKind: "slack" });
+    const { user } = renderAdmin();
+    const dialog = await openDialog(user);
+    await dialog.findByText("New leads are sent to Slack.");
+    state.notificationKind = "none";
+
+    await user.click(dialog.getByRole("button", { name: "Send a test" }));
+
+    expect(await dialog.findByText(notSetUp)).toBeVisible();
+    expect(dialog.queryByText("New leads are sent to Slack.")).not.toBeInTheDocument();
+  });
+
+  it("shows the server's message when it cannot be loaded or the test is refused", async () => {
+    const { failNext } = createFakeServer({ notificationKind: "slack" });
+    failNext("GET", "/api/admin/lead-notifications", 500, "SERVER_ERROR", "The database is unavailable");
+    const { user } = renderAdmin();
+    const dialog = await openDialog(user);
+    expect(await dialog.findByText("The database is unavailable")).toBeVisible();
+    expect(dialog.queryByText("Loading...")).not.toBeInTheDocument();
+    await user.click(dialog.getByRole("button", { name: "Close" }));
+
+    const reopened = await openDialog(user);
+    failNext("POST", "/api/admin/lead-notifications/test", 429, "RATE_LIMITED", "Too many requests");
+    await user.click(await reopened.findByRole("button", { name: "Send a test" }));
+
+    expect(await reopened.findByText("Too many requests")).toBeVisible();
+    expect(reopened.getByText("New leads are sent to Slack.")).toBeVisible();
   });
 });
 
