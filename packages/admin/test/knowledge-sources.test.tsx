@@ -274,7 +274,8 @@ describe("sources", () => {
 
     const row = await findRow("harbor.example");
     expect(screen.queryByText("Skipped /menu.pdf")).not.toBeInTheDocument();
-    await user.click(within(row).getByRole("button", { name: "2 warnings" }));
+    expect(within(row).getByText("2 warnings")).toBeVisible();
+    await user.click(within(row).getByRole("button", { name: "2 warnings for harbor.example" }));
 
     const dialog = await screen.findByRole("dialog", { name: "Warnings for harbor.example" });
     expect(

@@ -8,7 +8,11 @@ export function WarningsDialog({ source }: { source: ContentSource }) {
   return (
     <Dialog>
       <DialogTrigger asChild>
-        <Button variant="ghost" size="sm">
+        <Button
+          variant="ghost"
+          size="sm"
+          aria-label={`${countOf(source.warnings.length, "warning")} for ${source.name}`}
+        >
           {countOf(source.warnings.length, "warning")}
         </Button>
       </DialogTrigger>

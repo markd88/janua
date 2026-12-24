@@ -5,15 +5,19 @@ import { SourceRow } from "./source-row.js";
 export function SourceTable({ sources }: { sources: ContentSource[] }) {
   return (
     <div className="min-w-0">
-      <Table aria-label="Sources table" className="min-w-248 table-fixed">
+      {/* Narrower cells than in other tables, so that this one fits beside the sidebar in a window of 1280 px. */}
+      <Table
+        aria-label="Sources table"
+        className="min-w-236 table-fixed [&_td]:px-3 [&_td:last-child]:px-2 [&_th]:px-3 [&_th:last-child]:px-2"
+      >
         <TableHeader>
           <TableRow>
             <TableHead>Name</TableHead>
-            <TableHead className="w-24">Type</TableHead>
-            <TableHead className="w-56">Status</TableHead>
-            <TableHead className="w-24">Passages</TableHead>
-            <TableHead className="w-44">Updated</TableHead>
-            <TableHead className="w-44 text-right">Actions</TableHead>
+            <TableHead className="w-20">Type</TableHead>
+            <TableHead className="w-64">Status</TableHead>
+            <TableHead className="w-22">Passages</TableHead>
+            <TableHead className="w-38">Updated</TableHead>
+            <TableHead className="w-42 text-right">Actions</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>

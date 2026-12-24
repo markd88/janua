@@ -29,16 +29,16 @@ export function SourceRow({ source }: { source: ContentSource }) {
           <span className={cn("rounded-md border px-2 py-0.5 text-[0.8125rem] font-medium", tag.className)}>
             {tag.label}
           </span>
-          {source.status === "failed" ? (
-            <span className="line-clamp-3 min-w-0 flex-1 text-muted-foreground wrap-anywhere" title={source.error}>
-              {source.error}
-            </span>
-          ) : null}
           {!isBeingRead(source) && source.warnings.length > 0 ? <WarningsDialog source={source} /> : null}
         </div>
+        {source.status === "failed" ? (
+          <div className="mt-1 line-clamp-2 text-muted-foreground wrap-anywhere" title={source.error}>
+            {source.error}
+          </div>
+        ) : null}
       </TableCell>
       <TableCell className="text-muted-foreground tabular-nums">{hasContent ? source.passageCount : "—"}</TableCell>
-      <TableCell className="whitespace-nowrap text-muted-foreground tabular-nums">
+      <TableCell className="text-muted-foreground tabular-nums">
         {hasContent ? <span title={formatDate(source.updatedAt)}>{formatShortDate(source.updatedAt)}</span> : "—"}
       </TableCell>
       <TableCell>
