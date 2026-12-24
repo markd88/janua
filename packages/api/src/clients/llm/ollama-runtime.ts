@@ -1,4 +1,6 @@
-import { ModelUnavailableError } from "./llm-types.js";
+import { withTimeLimit } from "../../common/time/time-limit.js";
+import { REQUEST_TIMEOUT_MS } from "./embedding-util.js";
+import { LlmRequestError, ModelUnavailableError } from "./llm-types.js";
 
 export interface OllamaRuntimeOptions {
   baseUrl: string;
@@ -30,12 +32,7 @@ export class OllamaRuntime {
 
   async health(): Promise<OllamaHealth> {
     try {
-      const response = await this.fetchImpl(`${this.baseUrl}/api/tags`);
-      if (!response.ok) {
-        return { ok: false, modelInstalled: false, message: `Ollama tags failed: ${response.status}` };
-      }
-      const body = (await response.json()) as { models?: Array<{ name?: string }> };
-      const modelInstalled = (body.models ?? []).some(({ name }) => this.isModel(name));
+      const modelInstalled = await this.isInstalled();
       return {
         ok: true,
         modelInstalled,
@@ -50,22 +47,19 @@ export class OllamaRuntime {
     const health = await this.health();
     if (!health.ok || health.modelInstalled) return health;
 
-    const response = await this.fetchImpl(`${this.baseUrl}/api/pull`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: this.options.model, stream: false }),
-    });
-    if (!response.ok) {
-      return { ok: false, modelInstalled: false, message: `Ollama pull failed: ${response.status}` };
+    try {
+      await this.pull();
+    } catch (error) {
+      return { ok: false, modelInstalled: false, message: errorMessage(error) };
     }
     return this.health();
   }
 
-  /** Pulls the model if it is missing. Throws if it is still not there afterwards. */
+  /** Pulls the model if it is missing. Unlike `ensureModel`, throws what went wrong. */
   async requireModel(): Promise<void> {
-    const { modelInstalled, message } = await this.ensureModel();
-    if (!modelInstalled)
-      throw new ModelUnavailableError(`${this.options.model} is not available in Ollama: ${message}`);
+    if (await this.isInstalled()) return;
+    await this.pull();
+    if (!(await this.isInstalled())) throw new ModelUnavailableError(`Model ${this.options.model} is not installed`);
   }
 
   async prewarm(): Promise<OllamaHealth> {
@@ -118,6 +112,29 @@ export class OllamaRuntime {
     };
   }
 
+  private isInstalled(): Promise<boolean> {
+    return withTimeLimit(REQUEST_TIMEOUT_MS, async (signal) => {
+      const response = await this.fetchImpl(`${this.baseUrl}/api/tags`, { signal });
+      if (!response.ok) {
+        throw new LlmRequestError(`Ollama tags failed: ${response.status}`, { status: response.status });
+      }
+      const body = (await response.json()) as { models?: Array<{ name?: string }> };
+      return (body.models ?? []).some(({ name }) => this.isModel(name));
+    });
+  }
+
+  /** Can take minutes, so it has only the limit of `fetch` itself: 5 minutes without an answer. */
+  private async pull(): Promise<void> {
+    const response = await this.fetchImpl(`${this.baseUrl}/api/pull`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: this.options.model, stream: false }),
+    });
+    if (!response.ok) {
+      throw new LlmRequestError(`Ollama pull failed: ${response.status}`, { status: response.status });
+    }
+  }
+
   /** Ollama lists a model that was pulled without a tag as its latest version. */
   private isModel(name: string | undefined): boolean {
     return name === this.options.model || name === `${this.options.model}:latest`;
@@ -132,6 +149,7 @@ function countApproxTokens(text: string): number {
   return Math.max(1, text.trim().split(/\s+/).filter(Boolean).length);
 }
 
+/** Not the message of a failed fetch: it can repeat the address, which may hold a password. */
 function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : "Ollama is unavailable";
+  return error instanceof LlmRequestError ? error.message : "Ollama could not be reached";
 }

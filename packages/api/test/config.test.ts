@@ -99,6 +99,7 @@ describe("loadConfig", () => {
         JANUA_LEAD_WEBHOOK_URL: "https://hooks.example/env",
         JANUA_INTENT_TRIGGER_WORDS: "demo, quote",
         JANUA_EMBEDDING_MODEL: "all-minilm",
+        JANUA_SEARCH_MIN_SIMILARITY: "0.6",
         JANUA_AGENT_TRACE: "1",
         JANUA_ADMIN_DIST_DIR: "/srv/admin",
         JANUA_MIGRATIONS_DIR: "/srv/migrations",
@@ -120,6 +121,7 @@ describe("loadConfig", () => {
       admin: { apiKey: "api-secret" },
       leadCapture: { webhookUrl: "https://hooks.example/env", triggerWords: ["demo", "quote"] },
       llm: { embeddingModel: "all-minilm" },
+      search: { minSimilarity: 0.6 },
       trace: { enabled: true, raw: false },
       staticDirs: { admin: "/srv/admin" },
       migrationsDir: "/srv/migrations",
@@ -147,6 +149,7 @@ describe("loadConfig", () => {
         "JANUA_ADMIN_LOGIN_RATE_LIMIT_MAX",
         "JANUA_SECURITY_HEADERS_ENABLED",
         "JANUA_EMBEDDING_MODEL",
+        "JANUA_SEARCH_MIN_SIMILARITY",
       ]),
     );
 
@@ -243,6 +246,19 @@ describe("loadConfig", () => {
       /JANUA_ADMIN_LOGIN_RATE_LIMIT_MAX/,
     );
   });
+
+  test.each(["0", "0.42", "1"])("accepts a minimum similarity of %s", (value) => {
+    expect(loadConfig({ JANUA_SEARCH_MIN_SIMILARITY: value }, { cwd: dir }).search.minSimilarity).toBe(Number(value));
+  });
+
+  test.each(["1.1", "-0.1", "35%", "0x1", "high"])(
+    "a minimum similarity of %s fails and names the variable",
+    (value) => {
+      expect(issuesOf({ JANUA_SEARCH_MIN_SIMILARITY: value })).toEqual([
+        "JANUA_SEARCH_MIN_SIMILARITY: must be a number from 0 to 1",
+      ]);
+    },
+  );
 
   test("an unknown provider fails and lists the valid ones", () => {
     expect(() => loadConfig({ JANUA_LLM_PROVIDER: "claude" }, { cwd: dir })).toThrow(/fake.*ollama.*openai/);

@@ -7,6 +7,7 @@
     "dev": "tsx watch src/server.ts",
     "start": "node dist/server.js",
     "gen:openapi": "tsx src/openapi/generate.ts",
+    "measure:similarity": "tsx scripts/measure-similarity.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "test": "vitest run"

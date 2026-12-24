@@ -43,6 +43,8 @@ export interface BuiltContext {
   context: KnowledgeContext;
   /** Whether the search found anything for the message. */
   matched: boolean;
+  /** Whether something shares a word with the message. A match by meaning alone is weaker evidence. */
+  matchedByWords: boolean;
   /** Whether the demo business info and FAQ are left out. */
   demoLeftOut: boolean;
   /** Some of the sources that have passages. Like the texts below, each is on one line and cut to a length. */
@@ -152,6 +154,7 @@ export function createKnowledgeService({
         qaPairs,
         context: buildKnowledgeContext({ businessInfo, items, otherFaqs }),
         matched: items.length > 0,
+        matchedByWords: items.some((item) => item.byWords),
         demoLeftOut,
         sourceNames: sources.slice(0, MAX_SOURCE_NAMES).map(({ name }) => oneLine(name, MAX_NAME_CHARACTERS)),
         pageTitles: passageDao.listPageTitles(MAX_PAGE_TITLES).map((title) => oneLine(title, MAX_NAME_CHARACTERS)),

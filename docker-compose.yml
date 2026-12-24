@@ -43,6 +43,7 @@ services:
       OLLAMA_BASE_URL: "http://ollama:11434"
       OLLAMA_MODEL: "${OLLAMA_MODEL:-llama3.2:3b}"
       JANUA_EMBEDDING_MODEL: "${JANUA_EMBEDDING_MODEL:-}"
+      JANUA_SEARCH_MIN_SIMILARITY: "${JANUA_SEARCH_MIN_SIMILARITY:-}"
       OPENAI_API_KEY: "${OPENAI_API_KEY:-}"
       OPENAI_MODEL: "${OPENAI_MODEL:-gpt-4o-mini}"
       OPENAI_BASE_URL: "${OPENAI_BASE_URL:-https://api.openai.com/v1}"

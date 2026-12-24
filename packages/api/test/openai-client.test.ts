@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FakeLlmClient } from "../src/clients/llm/fake-client.js";
 import type { LlmClient } from "../src/clients/llm/llm-types.js";
+import { OllamaClient } from "../src/clients/llm/ollama-client.js";
 import { OpenAiClient } from "../src/clients/llm/openai-client.js";
 
 afterEach(() => {
@@ -100,7 +101,10 @@ describe("OpenAiClient.embed", () => {
   it("asks for text-embedding-3-small and returns normalised vectors in the order of the texts", async () => {
     const requests = stubEmbeddings();
 
-    const { model, vectors } = await new OpenAiClient({ apiKey: "test-key", model: "gpt-test" }).embed(["up", "b"]);
+    const { model, vectors } = await new OpenAiClient({ apiKey: "test-key", model: "gpt-test" }).embed(
+      ["up", "b"],
+      "query",
+    );
 
     expect(model).toBe("text-embedding-3-small");
     expect(vectors).toEqual([Float32Array.from([0, 1]), Float32Array.from([0.6, 0.8])]);
@@ -125,7 +129,7 @@ describe("OpenAiClient.embed", () => {
       embeddingModel: "text-embedding-3-large",
     });
 
-    expect((await client.embed(["a"])).model).toBe("text-embedding-3-large");
+    expect((await client.embed(["a"], "document")).model).toBe("text-embedding-3-large");
     expect(requests).toMatchObject([
       { url: "https://llm.example/v1/embeddings", body: { model: "text-embedding-3-large" } },
     ]);
@@ -135,7 +139,7 @@ describe("OpenAiClient.embed", () => {
     const requests = stubEmbeddings();
     const texts = Array.from({ length: 130 }, (_, index) => (index === 129 ? "up" : `text ${index}`));
 
-    const { vectors } = await new OpenAiClient({ apiKey: "test-key", model: "gpt-test" }).embed(texts);
+    const { vectors } = await new OpenAiClient({ apiKey: "test-key", model: "gpt-test" }).embed(texts, "document");
 
     expect(requests.map(({ body }) => body.input.length)).toEqual([64, 64, 2]);
     expect(requests.flatMap(({ body }) => body.input)).toEqual(texts);
@@ -149,7 +153,7 @@ describe("OpenAiClient.embed", () => {
       vi.fn(async () => Response.json({ error: { message: "No quota", code: "insufficient_quota" } }, { status: 429 })),
     );
 
-    const embedding = new OpenAiClient({ apiKey: "test-key", model: "gpt-test" }).embed(["a"]);
+    const embedding = new OpenAiClient({ apiKey: "test-key", model: "gpt-test" }).embed(["a"], "document");
 
     await expect(embedding).rejects.toMatchObject({ name: "LlmRequestError", status: 429, code: "insufficient_quota" });
   });
@@ -160,7 +164,55 @@ describe("OpenAiClient.embed", () => {
       vi.fn(async () => Response.json({ data: [{ index: 0, embedding: [1] }] })),
     );
 
-    await expect(new OpenAiClient({ apiKey: "k", model: "m" }).embed(["a", "b"])).rejects.toThrow("1 vectors for 2");
+    await expect(new OpenAiClient({ apiKey: "k", model: "m" }).embed(["a", "b"], "document")).rejects.toThrow(
+      "1 vectors for 2",
+    );
+  });
+});
+
+describe("A model provider that does not answer", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** Stubs `fetch` with a server that never answers. Rejects as fetch does when the request is aborted. */
+  function stubHangingFetch() {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        (_url: string, init?: RequestInit) =>
+          new Promise((_, reject) => {
+            const { signal } = init ?? {};
+            signal?.addEventListener("abort", () => reject(signal.reason));
+          }),
+      ),
+    );
+  }
+
+  it.each([
+    ["OpenAI", new OpenAiClient({ apiKey: "k", model: "m" })],
+    ["Ollama", new OllamaClient({ baseUrl: "http://ollama.local", model: "m" })],
+  ])("has 60 seconds for a batch: %s", async (_name, client) => {
+    vi.useFakeTimers();
+    stubHangingFetch();
+    const failed = vi.fn();
+    client.embed(["a"], "document").catch(failed);
+
+    await vi.advanceTimersByTimeAsync(59_999);
+    expect(failed).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(failed).toHaveBeenCalledWith(expect.objectContaining({ name: "TimeoutError" }));
+  });
+
+  it("is no longer asked when the caller gives up", async () => {
+    stubHangingFetch();
+    const caller = new AbortController();
+    const embedding = new OpenAiClient({ apiKey: "k", model: "m" }).embed(["a"], "query", caller.signal);
+
+    caller.abort(new Error("gave up"));
+
+    await expect(embedding).rejects.toThrow("gave up");
   });
 });
 

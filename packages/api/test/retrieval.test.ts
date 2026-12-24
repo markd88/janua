@@ -10,6 +10,7 @@ import { createPassageDao } from "../src/knowledge/passage-dao.js";
 import { createRetrievalService } from "../src/knowledge/retrieval-service.js";
 import { createSourceDao } from "../src/knowledge/source-dao.js";
 import { createSourceService } from "../src/knowledge/source-service.js";
+import { minSimilarityFor } from "../src/knowledge/similarity-threshold-util.js";
 import { FakeEmbedder } from "./fake-embedder.js";
 import { BUSINESS_TEXTS, RETRIEVAL_QUESTIONS } from "./retrieval-questions.js";
 
@@ -18,12 +19,14 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+const MODEL = new FakeEmbedder().embeddingModel;
+
 /** The knowledge services on an empty database, or on the given one. */
-function setUp(llm: LlmClient = new FakeLlmClient(), db = openDatabase(":memory:")) {
+function setUp(llm: LlmClient = new FakeLlmClient(), db = openDatabase(":memory:"), minSimilarity?: number) {
   const knowledgeDao = createKnowledgeDao(db);
   const sourceDao = createSourceDao(db);
   const passageDao = createPassageDao(db);
-  const retrievalService = createRetrievalService({ knowledgeDao, passageDao, sourceDao, llm });
+  const retrievalService = createRetrievalService({ knowledgeDao, passageDao, sourceDao, llm, minSimilarity });
   return {
     db,
     knowledgeDao,
@@ -570,13 +573,54 @@ describe("search by meaning", () => {
     const spa = setUp(new FakeEmbedder());
     await spa.sourceService.add(PRICING);
     spa.knowledgeService.createQaPair({ question: "Are pets welcome?", answer: "Only guide dogs.", tags: [] });
-    await vi.waitFor(() => expect(spa.knowledgeDao.listVectors("fake-embedding-1")).toHaveLength(1));
+    await vi.waitFor(() => expect(spa.knowledgeDao.listVectors(MODEL)).toHaveLength(1));
 
     const { matched, context } = await spa.knowledgeService.buildContext(question);
 
     expect(matched).toBe(false);
     expect(context.promptPart).not.toContain("Page: ");
     expect(context.sources.some((source) => source.type === "text")).toBe(false);
+    // The model does see something in common, so it is the threshold that keeps the passage out.
+    const lenient = setUp(new FakeEmbedder(), spa.db, 0.01);
+    expect(await find(lenient, question)).toContain("Pricing");
+  });
+
+  it.each([
+    ["text-embedding-3-small", 0.35],
+    ["nomic-embed-text", 0.55],
+    ["nomic-embed-text:v1.5", 0.55],
+    ["all-minilm", 0.5],
+  ])("asks of %s a similarity of %d", (model, threshold) => {
+    expect(minSimilarityFor(model)).toBe(threshold);
+  });
+
+  it("uses the similarity that is configured instead of the model's", async () => {
+    const strict = setUp(new FakeEmbedder(), undefined, 0.99);
+    await strict.sourceService.add(PRICING);
+
+    expect(await find(strict, "how much")).toEqual([]);
+  });
+
+  it("tells the model which texts are documents and which is a question", async () => {
+    const llm = new FakeEmbedder();
+    const spa = setUp(llm);
+    await spa.sourceService.add(PRICING);
+    await find(spa, "how much");
+
+    expect(llm.calls.map(({ kind }) => kind)).toEqual(["document", "query"]);
+  });
+
+  it("says whether a match was by words, or by meaning alone", async () => {
+    const spa = setUp(new FakeEmbedder());
+    await spa.sourceService.add(PRICING);
+    const match = async (question: string) => {
+      const { matched, matchedByWords } = await spa.knowledgeService.buildContext(question);
+      return { matched, matchedByWords };
+    };
+
+    expect(await match("how much")).toEqual({ matched: true, matchedByWords: false });
+    expect(await match("massage")).toEqual({ matched: true, matchedByWords: true });
+    expect(await match("hello")).toEqual({ matched: false, matchedByWords: false });
   });
 
   it.each(RETRIEVAL_QUESTIONS)("finds $finds for $question", async ({ question, finds }) => {
@@ -614,6 +658,7 @@ describe("search by meaning", () => {
     await vi.advanceTimersByTimeAsync(1);
 
     expect(done).toBe(true);
+    expect(llm.calls.at(-1)?.signal?.aborted).toBe(true);
     expect((await building).context.promptPart).toContain(PRICING.text);
     await vi.advanceTimersByTimeAsync(5_000);
   });
@@ -662,16 +707,16 @@ describe("search by meaning", () => {
     spa.knowledgeService.updateQaPair(id, { question: "Parking?", answer: "Behind.", tags: [] });
 
     await vi.advanceTimersByTimeAsync(60);
-    expect(spa.knowledgeDao.hasVectors()).toBe(false);
+    expect(spa.knowledgeDao.hasVectors(MODEL)).toBe(false);
     await vi.advanceTimersByTimeAsync(100);
-    expect(spa.knowledgeDao.hasVectors()).toBe(true);
+    expect(spa.knowledgeDao.hasVectors(MODEL)).toBe(true);
   });
 
   it("answers a merchant with only FAQs from one that matches by meaning, and keeps the others after it", async () => {
     const spa = setUp(new FakeEmbedder());
     spa.knowledgeService.createQaPair({ question: "Pets?", answer: "Welcome.", tags: [] });
     await addFaqs(spa.knowledgeService, [["Do you have parking?", "Yes."]]);
-    await vi.waitFor(() => expect(spa.knowledgeDao.listVectors("fake-embedding-1")).toHaveLength(2));
+    await vi.waitFor(() => expect(spa.knowledgeDao.listVectors(MODEL)).toHaveLength(2));
 
     const { context, matched } = await spa.knowledgeService.buildContext("my puppy");
 
@@ -733,11 +778,12 @@ describe("embedding the sources", () => {
   it.each([
     [
       new LlmRequestError("OpenAI request failed: 401 - bad key sk-1", { status: 401, code: "invalid_api_key" }),
-      "the model provider answered with HTTP 401 (invalid_api_key)",
+      "the model service refused the request (401)",
     ],
-    [networkError, "the model provider could not be reached (ECONNREFUSED)"],
-    [new ModelUnavailableError("Ollama pull failed: 500"), "Ollama pull failed: 500"],
-    [new Error("secret"), "the embedding request failed (Error)"],
+    [networkError, "the model service did not answer"],
+    [new DOMException("No result", "TimeoutError"), "the model service did not answer"],
+    [new ModelUnavailableError("secret"), "the embedding model is not installed"],
+    [new Error("secret"), "the request to the model service failed"],
   ])("adds the source ready, with a warning, when embedding fails with %s", async (failure, reason) => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     const llm = new FakeEmbedder();
@@ -775,9 +821,9 @@ describe("embedding the sources", () => {
     await vi.advanceTimersByTimeAsync(10_000);
 
     expect(await adding).toMatchObject({ status: "ready", warnings: [] });
-    expect(spa.passageDao.hasVectors()).toBe(false);
+    expect(spa.passageDao.hasVectors(MODEL)).toBe(false);
     await vi.advanceTimersByTimeAsync(50_000);
-    expect(spa.passageDao.hasVectors()).toBe(true);
+    expect(spa.passageDao.hasVectors(MODEL)).toBe(true);
   });
 
   it("judges a source by its latest text when an earlier one is still being embedded", async () => {
@@ -797,7 +843,7 @@ describe("embedding the sources", () => {
     await Promise.all([adding, editing]);
 
     expect(warningsOf(spa)).toEqual([{ status: "ready", warnings: [] }]);
-    expect(spa.passageDao.listVectors("fake-embedding-1")).toHaveLength(1);
+    expect(spa.passageDao.listVectors(MODEL)).toHaveLength(1);
   });
 
   it("ignores the vectors of another model until they are made again, and then makes only those", async () => {
@@ -806,25 +852,25 @@ describe("embedding the sources", () => {
     before.knowledgeDao.create({ question: "Pets?", answer: "Welcome.", tags: [] });
     await before.retrievalService.reembedOutdated();
     const llm = new FakeEmbedder();
-    llm.model = "fake-embedding-2";
+    llm.embeddingModel = "fake-embedding-2";
     const spa = setUp(llm, before.db);
 
     expect((await spa.retrievalService.search("how much")).matched).toBe(false);
     expect((await spa.retrievalService.search("massage")).matched).toBe(true);
-    expect(spa.passageDao.listVectors("fake-embedding-1")).toHaveLength(1);
+    expect(spa.passageDao.listVectors(MODEL)).toHaveLength(1);
 
     await spa.retrievalService.reembedOutdated();
 
     expect((await spa.retrievalService.search("how much")).matched).toBe(true);
     expect((await spa.retrievalService.search("my puppy")).matched).toBe(true);
-    expect(spa.passageDao.listVectors("fake-embedding-1")).toEqual([]);
+    expect(spa.passageDao.listVectors(MODEL)).toEqual([]);
 
     const embeddedBefore = llm.embedded.length;
     await spa.retrievalService.reembedOutdated();
     expect(llm.embedded.slice(embeddedBefore).join()).not.toMatch(/massage|Pets/);
   });
 
-  it("says that search by meaning is off for the sources without vectors when the model fails at startup", async () => {
+  it("warns the sources without vectors when the model fails at startup", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     const inDemoMode = setUp();
     await inDemoMode.sourceService.add(PRICING);
@@ -834,9 +880,89 @@ describe("embedding the sources", () => {
 
     await spa.retrievalService.reembedOutdated();
 
-    expect(warningsOf(spa)).toEqual([
-      { status: "ready", warnings: [`${OFF}the model provider could not be reached (ECONNREFUSED)`] },
-    ]);
+    expect(warningsOf(spa)).toEqual([{ status: "ready", warnings: [`${OFF}the model service did not answer`] }]);
+  });
+
+  it("warns the sources with vectors of another model when the model fails at startup", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const before = setUp(new FakeEmbedder());
+    await before.sourceService.add(PRICING);
+    const llm = new FakeEmbedder();
+    llm.embeddingModel = "fake-embedding-2";
+    llm.failure = networkError;
+    const spa = setUp(llm, before.db);
+
+    await spa.retrievalService.reembedOutdated();
+
+    expect(warningsOf(spa)).toEqual([{ status: "ready", warnings: [`${OFF}the model service did not answer`] }]);
+    spa.retrievalService.stop();
+  });
+
+  it("tries again after 30 seconds, then after twice as long up to 10 minutes, until everything is embedded", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.useFakeTimers();
+    const inDemoMode = setUp();
+    await inDemoMode.sourceService.add(PRICING);
+    const llm = new FakeEmbedder();
+    llm.failure = networkError;
+    const spa = setUp(llm, inDemoMode.db);
+
+    await spa.retrievalService.reembedOutdated();
+    let attempts = 1;
+    expect(llm.calls).toHaveLength(attempts);
+    for (const seconds of [30, 60, 120, 240, 480, 600, 600]) {
+      await vi.advanceTimersByTimeAsync(seconds * 1_000 - 1);
+      expect(llm.calls).toHaveLength(attempts);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(llm.calls).toHaveLength((attempts += 1));
+    }
+    expect(warningsOf(spa)[0].warnings).toHaveLength(1);
+
+    llm.failure = undefined;
+    await vi.advanceTimersByTimeAsync(600_000);
+
+    expect(warningsOf(spa)).toEqual([{ status: "ready", warnings: [] }]);
+    expect(spa.passageDao.listVectors(MODEL)).toHaveLength(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("does not try again once it is stopped, also when it is stopped during an attempt", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.useFakeTimers();
+    const llm = new FakeEmbedder();
+    llm.failure = networkError;
+    const spa = setUp(llm);
+    spa.knowledgeDao.create({ question: "Pets?", answer: "Welcome.", tags: [] });
+
+    await spa.retrievalService.reembedOutdated();
+    expect(vi.getTimerCount()).toBe(1);
+    const attempt = spa.retrievalService.reembedOutdated();
+    spa.retrievalService.stop();
+    await attempt;
+
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("removes a warning that no longer holds, also when there is nothing to embed", async () => {
+    const llm = new FakeEmbedder();
+    const spa = setUp(llm);
+    const { id } = await spa.sourceService.add(PRICING);
+    spa.sourceDao.setWarnings(id, [`${OFF}the model service did not answer`]);
+    const calls = llm.calls.length;
+
+    await spa.retrievalService.reembedOutdated();
+
+    expect(warningsOf(spa)).toEqual([{ status: "ready", warnings: [] }]);
+    expect(llm.calls).toHaveLength(calls);
+  });
+
+  it("does not reject when the database fails at startup", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const spa = setUp(new FakeEmbedder());
+    spa.db.$client.close();
+
+    await expect(spa.retrievalService.reembedOutdated()).resolves.toBeUndefined();
+    spa.retrievalService.stop();
   });
 
   it("leaves everything as it is when the provider has no embedding model", async () => {
@@ -845,6 +971,6 @@ describe("embedding the sources", () => {
     await spa.retrievalService.reembedOutdated();
 
     expect(warningsOf(spa)).toEqual([{ status: "ready", warnings: [] }]);
-    expect(spa.passageDao.hasVectors()).toBe(false);
+    expect(spa.passageDao.hasVectors(MODEL)).toBe(false);
   });
 });

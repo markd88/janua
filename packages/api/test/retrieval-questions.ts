@@ -6,7 +6,7 @@ export const BUSINESS_TEXTS: Record<string, string> = {
   Parking: "Free spots behind the building.",
   Cancellation: "Tell us one day ahead, or half is charged.",
   "Gift cards": "Any value, by email.",
-  Story: "Anna founded the salon with her puppy after years as nurse.",
+  Story: "Anna founded the salon with her puppy after years as nurse in Boston and Chicago.",
 };
 
 /** What visitors ask, and the names of the texts that must be found, in any order. Nothing else may be found. */

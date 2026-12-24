@@ -32,13 +32,13 @@ describe("OllamaClient.embed", () => {
   it("asks for the embeddings of nomic-embed-text and normalises them", async () => {
     const calls = stubOllama({ "/api/tags": () => Response.json(PULLED), "/api/embed": embedAll });
 
-    const { model, vectors } = await createClient().embed(["a", "b"]);
+    const { model, vectors } = await createClient().embed(["a", "b"], "document");
 
     expect(model).toBe("nomic-embed-text");
     expect(vectors).toEqual([Float32Array.from([0.6, 0.8]), Float32Array.from([0.6, 0.8])]);
     expect(calls).toEqual([
       { path: "/api/tags", body: undefined },
-      { path: "/api/embed", body: { model: "nomic-embed-text", input: ["a", "b"] } },
+      { path: "/api/embed", body: { model: "nomic-embed-text", input: ["search_document: a", "search_document: b"] } },
     ]);
   });
 
@@ -54,8 +54,8 @@ describe("OllamaClient.embed", () => {
     });
     const client = createClient("all-minilm");
 
-    await Promise.all([client.embed(["a"]), client.embed(["b"])]);
-    await client.embed(["c"]);
+    await Promise.all([client.embed(["a"], "document"), client.embed(["b"], "document")]);
+    await client.embed(["c"], "document");
 
     expect(calls.filter(({ path }) => path === "/api/pull").map(({ body }) => body.name)).toEqual(["all-minilm"]);
     expect(calls.filter(({ path }) => path === "/api/embed")).toHaveLength(3);
@@ -70,16 +70,19 @@ describe("OllamaClient.embed", () => {
     });
     const client = createClient();
 
-    await expect(client.embed(["a"])).rejects.toThrow("Ollama pull failed: 500");
+    await expect(client.embed(["a"], "document")).rejects.toThrow("Ollama pull failed: 500");
 
     tags = PULLED;
-    await expect(client.embed(["a"])).resolves.toMatchObject({ model: "nomic-embed-text" });
+    await expect(client.embed(["a"], "document")).resolves.toMatchObject({ model: "nomic-embed-text" });
   });
 
   it("sends more than 64 texts in batches of 64", async () => {
     const calls = stubOllama({ "/api/tags": () => Response.json(PULLED), "/api/embed": embedAll });
 
-    const { vectors } = await createClient().embed(Array.from({ length: 65 }, (_, index) => `text ${index}`));
+    const { vectors } = await createClient().embed(
+      Array.from({ length: 65 }, (_, index) => `text ${index}`),
+      "document",
+    );
 
     expect(vectors).toHaveLength(65);
     expect(calls.flatMap(({ body }) => (body ? [body.input.length] : []))).toEqual([64, 1]);
@@ -88,6 +91,27 @@ describe("OllamaClient.embed", () => {
   it("throws an LlmRequestError when Ollama refuses", async () => {
     stubOllama({ "/api/tags": () => Response.json(PULLED), "/api/embed": () => new Response("", { status: 503 }) });
 
-    await expect(createClient().embed(["a"])).rejects.toMatchObject({ name: "LlmRequestError", status: 503 });
+    await expect(createClient().embed(["a"], "document")).rejects.toMatchObject({
+      name: "LlmRequestError",
+      status: 503,
+    });
+  });
+
+  it("marks a question as one for nomic-embed-text, in any version, and for no other model", async () => {
+    const models = ["nomic-embed-text:latest", "nomic-embed-text:v1.5", "all-minilm:latest"];
+    const calls = stubOllama({
+      "/api/tags": () => Response.json({ models: models.map((name) => ({ name })) }),
+      "/api/embed": embedAll,
+    });
+
+    for (const model of [undefined, "nomic-embed-text:v1.5", "all-minilm"]) {
+      await createClient(model).embed(["how much"], "query");
+    }
+
+    expect(calls.flatMap(({ body }) => (body ? [body.input[0]] : []))).toEqual([
+      "search_query: how much",
+      "search_query: how much",
+      "how much",
+    ]);
   });
 });

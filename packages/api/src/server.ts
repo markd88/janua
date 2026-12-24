@@ -1,12 +1,9 @@
 import { serve } from "@hono/node-server";
 import { cpus, totalmem } from "node:os";
-import { FakeLlmClient } from "./clients/llm/fake-client.js";
-import { OllamaClient } from "./clients/llm/ollama-client.js";
+import { createLlmClient } from "./clients/llm/create-llm-client.js";
 import { OllamaRuntime } from "./clients/llm/ollama-runtime.js";
-import { OpenAiClient } from "./clients/llm/openai-client.js";
 import { openDatabase, OutdatedDatabaseError, type Database } from "./db/database.js";
 import { recommendOllamaModel } from "./clients/llm/hardware-util.js";
-import type { LlmClient } from "./clients/llm/llm-types.js";
 import { createApp, createServices, type AppDependencies } from "./app.js";
 import { ConfigError, loadConfig, type AppConfig } from "./common/config/config.js";
 import { runFirstRunSetup } from "./site/first-run-service.js";
@@ -19,7 +16,7 @@ const dependencies: AppDependencies = {
   requestLogging: true,
 };
 const services = createServices(dependencies);
-const { adminAuthService, conversationService, siteService } = services;
+const { adminAuthService, conversationService, retrievalService, siteService } = services;
 const ollamaRuntime = createOllamaRuntime(config.llm);
 const hardwareRecommendation = detectHardwareRecommendation();
 const adminAccount = adminAuthService.ensureAccount();
@@ -34,6 +31,7 @@ await runFirstRunSetup(siteService, {
   usingDefaultCredentials,
 });
 startConversationCleanup(config.conversationCleanup);
+stopJobsOnShutdown();
 
 serve(
   {
@@ -93,7 +91,7 @@ serve(
       });
     }
     // Not waited for: until it is done, what has no vector of the current model is found by words only.
-    void services.retrievalService.reembedOutdated();
+    void retrievalService.reembedOutdated();
     console.log(
       JSON.stringify({
         ts: new Date().toISOString(),
@@ -104,6 +102,16 @@ serve(
     );
   },
 );
+
+/** Ends the process as the signal would without a handler. */
+function stopJobsOnShutdown(): void {
+  for (const signal of ["SIGINT", "SIGTERM"] as const) {
+    process.once(signal, () => {
+      retrievalService.stop();
+      process.kill(process.pid, signal);
+    });
+  }
+}
 
 function loadConfigOrExit(): AppConfig {
   try {
@@ -123,26 +131,6 @@ function openDatabaseOrExit({ databasePath, migrationsDir }: AppConfig): Databas
     console.error(`Database error: ${error.message}`);
     process.exit(1);
   }
-}
-
-function createLlmClient(llm: AppConfig["llm"]): LlmClient {
-  if (llm.provider === "ollama") {
-    return new OllamaClient({
-      baseUrl: llm.ollamaBaseUrl,
-      model: llm.ollamaModel,
-      embeddingModel: llm.embeddingModel,
-    });
-  }
-  if (llm.provider === "openai") {
-    return new OpenAiClient({
-      // loadConfig rejects the openai provider without a key.
-      apiKey: llm.openaiApiKey ?? "",
-      model: llm.openaiModel,
-      baseUrl: llm.openaiBaseUrl,
-      embeddingModel: llm.embeddingModel,
-    });
-  }
-  return new FakeLlmClient();
 }
 
 function createOllamaRuntime(llm: AppConfig["llm"]): OllamaRuntime | undefined {

@@ -9,6 +9,7 @@ import { AgentTraceTurn } from "../src/common/trace/agent-trace.js";
 import { DEMO_BUSINESS_INFO } from "../src/knowledge/knowledge-types.js";
 import { createPassageDao } from "../src/knowledge/passage-dao.js";
 import { createSourceDao } from "../src/knowledge/source-dao.js";
+import { FakeEmbedder } from "./fake-embedder.js";
 import { createTestApp } from "./test-app.js";
 
 afterEach(() => {
@@ -473,7 +474,7 @@ describe("The check 'is this about the business?'", () => {
       .join("");
   }
 
-  it("never turns away a message the search found something for", async () => {
+  it("never turns away a message that shares a word with a passage", async () => {
     const llm = new QueuedLLMProvider([unrelated, "A massage costs $80."]);
     const { app, services } = createTestApp({ llm });
     await services.sourceService.add({ type: "text", name: "Price list", text: "A massage costs $80." });
@@ -481,6 +482,34 @@ describe("The check 'is this about the business?'", () => {
     const events = await postChatAndCollect(app, { ...visitor, message: "How much is a massage?" });
 
     expect(tokens(events)).toBe("A massage costs $80.");
+  });
+
+  /** Has an embedding model, and answers with the queued texts. */
+  function createQueuedEmbedder(...answers: string[]) {
+    const queue = new QueuedLLMProvider(answers);
+    return Object.assign(new FakeEmbedder(), { chat: queue.chat.bind(queue) });
+  }
+
+  it("decides about a message that matches by meaning alone", async () => {
+    const text = "Swedish massage 80 dollars.";
+    const related = JSON.stringify({ related: true, confidence: 0.9, reason: "Prices.", redirectMessage: null });
+    const answer = async (verdict: string) => {
+      const llm = createQueuedEmbedder(verdict, "80 dollars.");
+      const chat = vi.spyOn(llm, "chat");
+      const { app, services } = createTestApp({ llm });
+      await services.sourceService.add({ type: "text", name: "Pricing", text });
+      const events = await postChatAndCollect(app, { ...visitor, message: "how much" });
+      return { said: tokens(events), prompts: chat.mock.calls.map(([messages]) => JSON.stringify(messages)) };
+    };
+
+    const turnedAway = await answer(unrelated);
+    expect(turnedAway.said).toBe("No.");
+    // The check was shown the passage.
+    expect(turnedAway.prompts[0]).toContain(text);
+
+    const answered = await answer(related);
+    expect(answered.said).toBe("80 dollars.");
+    expect(answered.prompts[1]).toContain(text);
   });
 
   it("turns away an unrelated message the search found nothing for", async () => {

@@ -17,13 +17,23 @@ export interface ChatChunk {
   usage?: { totalTokens: number };
 }
 
-export interface LlmClient {
-  chat(messages: Message[], options?: ChatOptions): AsyncIterable<ChatChunk>;
-  /** Absent when the provider has no embedding model. Vectors are normalised to length 1, in the order of the texts. */
-  embed?(texts: string[]): Promise<{ model: string; vectors: Float32Array[] }>;
+/** Some models want to know whether a text is to be found, or is what to look for. */
+export type EmbeddingKind = "document" | "query";
+
+export interface Embeddings {
+  model: string;
+  vectors: Float32Array[];
 }
 
-/** The provider does not have the model, and could not get it. The message is safe to show in the Admin. */
+export interface LlmClient {
+  chat(messages: Message[], options?: ChatOptions): AsyncIterable<ChatChunk>;
+  /** The model that `embed` uses. Absent, like `embed`, when the provider has no embedding model. */
+  readonly embeddingModel?: string;
+  /** Vectors are normalised to length 1, in the order of the texts. */
+  embed?(texts: string[], kind: EmbeddingKind, signal?: AbortSignal): Promise<Embeddings>;
+}
+
+/** The provider does not have the model, also after trying to get it. */
 export class ModelUnavailableError extends Error {
   constructor(message: string) {
     super(message);

@@ -247,11 +247,11 @@ export function createChatService({
       );
 
       // Read once, before the first model call, so the whole turn sees the same knowledge.
-      const { context: knowledge, matched, ...known } = await knowledgeService.buildContext(message);
+      const { context: knowledge, matchedByWords, ...known } = await knowledgeService.buildContext(message);
       const { businessInfo, qaPairs } = known;
 
       const intent = await classifyBusinessIntent({ ...known, history, message, llm });
-      const redirectMessage = offTopicRedirect(intent, matched);
+      const redirectMessage = offTopicRedirect(intent, matchedByWords);
       traceIntent(trace, intent, redirectMessage);
       if (redirectMessage) return redirectOffTopic(turn, redirectMessage);
 
@@ -280,11 +280,12 @@ function selectedModelName(config: AppConfig): string {
 }
 
 /**
- * The reply to an unrelated message, or undefined when the message should be answered. A message the search found
- * something for is always answered: that is better evidence than the model's guess.
+ * The reply to an unrelated message, or undefined when the message should be answered. A message that shares a
+ * word with an FAQ or a passage is always answered: that is better evidence than the model's guess. A match by meaning
+ * alone is not, because what counts as similar is itself a guess.
  */
-function offTopicRedirect(intent: BusinessIntentResult, matched: boolean): string | undefined {
-  if (matched || intent.failed || intent.related) return undefined;
+function offTopicRedirect(intent: BusinessIntentResult, matchedByWords: boolean): string | undefined {
+  if (matchedByWords || intent.failed || intent.related) return undefined;
   return intent.redirectMessage || undefined;
 }
 

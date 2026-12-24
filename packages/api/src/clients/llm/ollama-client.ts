@@ -1,8 +1,19 @@
 import { embedInBatches } from "./embedding-util.js";
-import { LlmRequestError, type ChatChunk, type LlmClient, type Message } from "./llm-types.js";
+import {
+  LlmRequestError,
+  type ChatChunk,
+  type EmbeddingKind,
+  type Embeddings,
+  type LlmClient,
+  type Message,
+} from "./llm-types.js";
 import { OllamaRuntime } from "./ollama-runtime.js";
 
 const DEFAULT_EMBEDDING_MODEL = "nomic-embed-text";
+/** What a model expects before each text. */
+const PREFIXES: Record<string, Record<EmbeddingKind, string>> = {
+  "nomic-embed-text": { document: "search_document: ", query: "search_query: " },
+};
 
 export interface OllamaClientOptions {
   baseUrl: string;
@@ -12,10 +23,13 @@ export interface OllamaClientOptions {
 }
 
 export class OllamaClient implements LlmClient {
+  readonly embeddingModel: string;
   /** Settles when the embedding model is there. Shared, so that it is pulled once. */
   private embeddingModelReady?: Promise<void>;
 
-  constructor(private readonly options: OllamaClientOptions) {}
+  constructor(private readonly options: OllamaClientOptions) {
+    this.embeddingModel = options.embeddingModel ?? DEFAULT_EMBEDDING_MODEL;
+  }
 
   async *chat(messages: Message[]): AsyncIterable<ChatChunk> {
     const response = await this.post("/api/chat", {
@@ -54,30 +68,39 @@ export class OllamaClient implements LlmClient {
   }
 
   /** Pulls the embedding model first if it is missing, which can take minutes. */
-  async embed(texts: string[]): Promise<{ model: string; vectors: Float32Array[] }> {
-    const { baseUrl, embeddingModel: model = DEFAULT_EMBEDDING_MODEL } = this.options;
-    this.embeddingModelReady ??= new OllamaRuntime({ baseUrl, model }).requireModel();
+  async embed(texts: string[], kind: EmbeddingKind, signal?: AbortSignal): Promise<Embeddings> {
+    const model = this.embeddingModel;
+    const prefix = PREFIXES[model.split(":")[0]]?.[kind] ?? "";
+    const ready = (this.embeddingModelReady ??= new OllamaRuntime({
+      baseUrl: this.options.baseUrl,
+      model,
+    }).requireModel());
     try {
-      await this.embeddingModelReady;
-      const vectors = await embedInBatches(texts, async (input) => {
-        const response = await this.post("/api/embed", { model, input });
-        const { embeddings } = (await response.json()) as { embeddings: number[][] };
-        return embeddings;
-      });
+      await ready;
+      const vectors = await embedInBatches(
+        texts.map((text) => `${prefix}${text}`),
+        async (input, limited) => {
+          const response = await this.post("/api/embed", { model, input }, limited);
+          const { embeddings } = (await response.json()) as { embeddings: number[][] };
+          return embeddings;
+        },
+        signal,
+      );
       return { model, vectors };
     } catch (error) {
       // The model may be missing, or have been removed since: the next call looks again.
-      this.embeddingModelReady = undefined;
+      if (this.embeddingModelReady === ready) this.embeddingModelReady = undefined;
       throw error;
     }
   }
 
   /** Throws LlmRequestError unless the answer is a success. */
-  private async post(path: string, body: unknown): Promise<Response> {
+  private async post(path: string, body: unknown, signal?: AbortSignal): Promise<Response> {
     const response = await fetch(`${this.options.baseUrl.replace(/\/$/, "")}${path}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
+      signal,
     });
     if (!response.ok) throw requestError(response);
     return response;

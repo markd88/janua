@@ -1,5 +1,12 @@
 import { embedInBatches } from "./embedding-util.js";
-import { LlmRequestError, type ChatChunk, type LlmClient, type Message } from "./llm-types.js";
+import {
+  LlmRequestError,
+  type ChatChunk,
+  type EmbeddingKind,
+  type Embeddings,
+  type LlmClient,
+  type Message,
+} from "./llm-types.js";
 
 const DEFAULT_EMBEDDING_MODEL = "text-embedding-3-small";
 
@@ -12,7 +19,11 @@ export interface OpenAiClientOptions {
 }
 
 export class OpenAiClient implements LlmClient {
-  constructor(private readonly options: OpenAiClientOptions) {}
+  readonly embeddingModel: string;
+
+  constructor(private readonly options: OpenAiClientOptions) {
+    this.embeddingModel = options.embeddingModel ?? DEFAULT_EMBEDDING_MODEL;
+  }
 
   async *chat(messages: Message[]): AsyncIterable<ChatChunk> {
     const response = await this.post("/chat/completions", {
@@ -59,18 +70,22 @@ export class OpenAiClient implements LlmClient {
     yield { content: "", done: true };
   }
 
-  async embed(texts: string[]): Promise<{ model: string; vectors: Float32Array[] }> {
-    const model = this.options.embeddingModel ?? DEFAULT_EMBEDDING_MODEL;
-    const vectors = await embedInBatches(texts, async (input) => {
-      const response = await this.post("/embeddings", { model, input });
-      const { data } = (await response.json()) as { data: Array<{ index: number; embedding: number[] }> };
-      return data.sort((a, b) => a.index - b.index).map((item) => item.embedding);
-    });
+  async embed(texts: string[], _kind: EmbeddingKind, signal?: AbortSignal): Promise<Embeddings> {
+    const model = this.embeddingModel;
+    const vectors = await embedInBatches(
+      texts,
+      async (input, limited) => {
+        const response = await this.post("/embeddings", { model, input }, limited);
+        const { data } = (await response.json()) as { data: Array<{ index: number; embedding: number[] }> };
+        return data.sort((a, b) => a.index - b.index).map((item) => item.embedding);
+      },
+      signal,
+    );
     return { model, vectors };
   }
 
   /** Throws LlmRequestError unless the answer is a success. */
-  private async post(path: string, body: unknown): Promise<Response> {
+  private async post(path: string, body: unknown, signal?: AbortSignal): Promise<Response> {
     const baseUrl = (this.options.baseUrl ?? "https://api.openai.com/v1").replace(/\/$/, "");
     const response = await fetch(`${baseUrl}${path}`, {
       method: "POST",
@@ -79,6 +94,7 @@ export class OpenAiClient implements LlmClient {
         "Content-Type": "application/json",
       },
       body: JSON.stringify(body),
+      signal,
     });
     if (response.ok) return response;
     const { status } = response;

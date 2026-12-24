@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import type { Hono } from "hono";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { OllamaClient } from "../src/clients/llm/ollama-client.js";
 import { createPassageDao } from "../src/knowledge/passage-dao.js";
 import { createSourceDao } from "../src/knowledge/source-dao.js";
 import { FakeEmbedder } from "./fake-embedder.js";
@@ -22,6 +23,7 @@ async function list(app: Hono) {
 }
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
@@ -69,6 +71,20 @@ describe("Knowledge sources API", () => {
     const edited = await send(app, "PUT", `${PATH}/${source.id}`, { name: "New", text: "A sauna costs $20." });
     expect(edited.status).toBe(200);
     expect((await edited.json()).source).toMatchObject({ name: "New", status: "ready", warnings });
+  });
+
+  it("never shows the address of the model service, which can hold a password", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const baseUrl = "http://user:secret@ollama.internal:11434";
+    const message = `Request cannot be constructed from a URL that includes credentials: ${baseUrl}/api/tags`;
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError(message)));
+    const { app, db } = createTestApp({ llm: new OllamaClient({ baseUrl, model: "llama3.2:3b" }) });
+
+    const answer = await (await send(app, "POST", PATH, PRICES)).text();
+
+    const stored = createSourceDao(db).list()[0].warnings;
+    expect(stored).toEqual(["Search by meaning is off for this source: the request to the model service failed"]);
+    expect(`${answer} ${stored.join()} ${log.mock.calls.join()}`).not.toMatch(/secret|ollama\.internal/);
   });
 
   it("says whether the demo business info is being left out for the sources", async () => {

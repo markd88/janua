@@ -1,11 +1,8 @@
 import { isNull, ne, or, type Column, type SQL } from "drizzle-orm";
 
-/**
- * Rows without a vector and, with `model`, also those whose vector is of another model. `embedding_model` is set and
- * cleared together with `embedding`.
- */
-export function needsVector(embeddingModel: Column, model?: string): SQL | undefined {
-  return model === undefined ? isNull(embeddingModel) : or(isNull(embeddingModel), ne(embeddingModel, model));
+/** Rows without a vector of the model. `embedding_model` is set and cleared together with `embedding`. */
+export function needsVector(embeddingModel: Column, model: string): SQL | undefined {
+  return or(isNull(embeddingModel), ne(embeddingModel, model));
 }
 
 export function vectorToBlob(vector: Float32Array): Buffer {

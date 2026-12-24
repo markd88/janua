@@ -62,7 +62,13 @@ export function createServices({ config, db, llm, notify = deliverLeadWebhook }:
   const knowledgeDao = createKnowledgeDao(db);
   const passageDao = createPassageDao(db);
   const sourceDao = createSourceDao(db);
-  const retrievalService = createRetrievalService({ knowledgeDao, passageDao, sourceDao, llm });
+  const retrievalService = createRetrievalService({
+    knowledgeDao,
+    passageDao,
+    sourceDao,
+    llm,
+    minSimilarity: config.search.minSimilarity,
+  });
   const knowledgeService = createKnowledgeService({
     businessInfoDao: createBusinessInfoDao(db),
     knowledgeDao,

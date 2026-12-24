@@ -40,6 +40,18 @@ describe("OllamaRuntime", () => {
     expect((await runtime("nomic-embed-text:v1").health()).modelInstalled).toBe(false);
   });
 
+  it("does not repeat the address, which can hold a password, when Ollama cannot be reached", async () => {
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockRejectedValue(
+        new TypeError("Request cannot be constructed from a URL that includes credentials: http://u:secret@o"),
+      );
+
+    const { ok, message } = await new OllamaRuntime({ baseUrl: "http://u:secret@o", model: "m", fetchImpl }).health();
+
+    expect({ ok, message }).toEqual({ ok: false, message: "Ollama could not be reached" });
+  });
+
   it("reports benchmark throughput and slow warnings", async () => {
     const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(
       new Response(JSON.stringify({ response: "hello world", eval_count: 4, eval_duration: 1_000_000_000 }), {

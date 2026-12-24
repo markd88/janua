@@ -38,6 +38,10 @@ export interface AppConfig {
     /** Undefined for the default of the provider's client. */
     embeddingModel?: string;
   };
+  search: {
+    /** Undefined for the value that suits the embedding model. */
+    minSimilarity?: number;
+  };
   leadCapture: { triggerWords: string[]; webhookUrl: string };
   prompts: PromptTemplates;
   trace: { enabled: boolean; raw: boolean; path?: string };

@@ -93,18 +93,8 @@ export function createPassageDao(db: Database) {
         .map(({ passage, source }) => ({ passage: toPassage(passage), source }));
     },
 
-    /** The sources with a passage that `listToEmbed` returns. */
-    listSourcesToEmbed(model?: string): string[] {
-      return db
-        .selectDistinct({ sourceId: knowledgePassages.sourceId })
-        .from(knowledgePassages)
-        .where(needsVector(knowledgePassages.embeddingModel, model))
-        .all()
-        .map((row) => row.sourceId);
-    },
-
-    /** The passages of the source without a vector and, with `model`, also those with a vector of another model. */
-    listToEmbed(sourceId: string, model?: string): Passage[] {
+    /** The passages of the source without a vector of the model. */
+    listToEmbed(sourceId: string, model: string): Passage[] {
       return db
         .select(passageColumns)
         .from(knowledgePassages)
@@ -125,11 +115,11 @@ export function createPassageDao(db: Database) {
       });
     },
 
-    hasVectors(): boolean {
+    hasVectors(model: string): boolean {
       const found = db
         .select({ id: knowledgePassages.id })
         .from(knowledgePassages)
-        .where(isNotNull(knowledgePassages.embeddingModel))
+        .where(eq(knowledgePassages.embeddingModel, model))
         .limit(1)
         .get();
       return found !== undefined;

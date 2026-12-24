@@ -45,6 +45,14 @@ function integer(min: number, max = Number.MAX_SAFE_INTEGER) {
     .optional();
 }
 
+const FRACTION_ERROR = "must be a number from 0 to 1";
+const fraction = z
+  .string()
+  .regex(/^\d+(\.\d+)?$/, { error: FRACTION_ERROR })
+  .transform(Number)
+  .pipe(z.number().max(1, { error: FRACTION_ERROR }))
+  .optional();
+
 // The format of hashPassword in admin-auth: 64 bytes as base64url. Any other value would refuse every password.
 const passwordHash = z
   .string()
@@ -103,6 +111,7 @@ const envSchema = z.object({
   OPENAI_MODEL: text,
   OPENAI_API_KEY: text,
   JANUA_EMBEDDING_MODEL: text,
+  JANUA_SEARCH_MIN_SIMILARITY: fraction,
   JANUA_LEAD_WEBHOOK_URL: text.superRefine(checkWebhookUrl),
   JANUA_INTENT_TRIGGER_WORDS: text,
   JANUA_AGENT_TRACE: flag,
@@ -216,6 +225,7 @@ export function loadConfig(env: NodeJS.ProcessEnv, options: { cwd?: string } = {
       openaiApiKey: vars.OPENAI_API_KEY,
       embeddingModel: vars.JANUA_EMBEDDING_MODEL,
     },
+    search: { minSimilarity: vars.JANUA_SEARCH_MIN_SIMILARITY },
     leadCapture: {
       triggerWords:
         file.leadCapture?.triggerWords ?? splitList(vars.JANUA_INTENT_TRIGGER_WORDS) ?? DEFAULT_TRIGGER_WORDS,

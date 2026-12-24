@@ -1,17 +1,18 @@
+import { isDeepStrictEqual } from "node:util";
 import { ModelUnavailableError, type LlmClient } from "../clients/llm/llm-types.js";
 import { failureDetails, logFailure } from "../common/error/log-failure.js";
+import { withTimeLimit } from "../common/time/time-limit.js";
 import type { KnowledgeDao } from "./knowledge-dao.js";
 import type { Passage, QaPair, SourceSummary } from "./knowledge-types.js";
 import type { PassageDao } from "./passage-dao.js";
 import { isSameWord, questionWords, wordsOf } from "./question-words-util.js";
 import { fuseRanks } from "./rank-fusion.js";
 import type { SourceDao } from "./source-dao.js";
+import { minSimilarityFor } from "./similarity-threshold-util.js";
 import { createVectorIndex } from "./vector-index.js";
 
 const WORD_SEARCH_LIMIT = 20;
 const MEANING_SEARCH_LIMIT = 20;
-/** Texts less similar than this are not about the same thing. */
-const MIN_SIMILARITY = 0.35;
 const MAX_PASSAGES_PER_PAGE = 3;
 /** An FAQ is an answer the merchant wrote on purpose. */
 const FAQ_BOOST = 1.5;
@@ -20,10 +21,15 @@ const QUESTION_TIMEOUT_MS = 3_000;
 const SOURCE_WAIT_MS = 10_000;
 /** Embedding models refuse or cut longer texts. The heading of a passage and an FAQ have no lower limit of their own. */
 const MAX_EMBEDDED_CHARACTERS = 4_000;
+const FIRST_RETRY_MS = 30_000;
+const MAX_RETRY_MS = 10 * 60_000;
 const MEANING_OFF_WARNING = "Search by meaning is off for this source: ";
 
 export type RetrievedItem =
   { kind: "faq"; pair: QaPair } | { kind: "passage"; passage: Passage; source: SourceSummary };
+
+/** `byWords` is false for an item that was found by its meaning alone. */
+export type SearchResult = RetrievedItem & { byWords: boolean };
 
 interface RankedItem {
   key: string;
@@ -39,17 +45,23 @@ export function createRetrievalService({
   passageDao,
   sourceDao,
   llm,
+  minSimilarity,
 }: {
   knowledgeDao: KnowledgeDao;
   passageDao: PassageDao;
   sourceDao: SourceDao;
   llm: LlmClient;
+  /** Replaces the minimum that suits the embedding model. */
+  minSimilarity?: number;
 }) {
+  const { embeddingModel: currentModel } = llm;
   const embed = llm.embed?.bind(llm);
   const index = createVectorIndex();
   /** The model whose vectors the index holds. Undefined when they have to be loaded before the next search. */
   let indexedModel: string | undefined;
-  let lastJob = Promise.resolve();
+  let lastJob: Promise<unknown> = Promise.resolve();
+  let retryTimer: NodeJS.Timeout | undefined;
+  let isStopped = false;
 
   function resetIndex(): void {
     indexedModel = undefined;
@@ -67,21 +79,35 @@ export function createRetrievalService({
 
   /** The keys of the nearest FAQs and passages, nearest first. None if the question cannot be embedded in time. */
   async function searchByMeaning(question: string): Promise<string[]> {
-    if (!embed || !(knowledgeDao.hasVectors() || passageDao.hasVectors())) return [];
+    if (!embed || !currentModel) return [];
+    if (!knowledgeDao.hasVectors(currentModel) && !passageDao.hasVectors(currentModel)) return [];
     try {
-      const { model, vectors } = await withinTime(embed([question]), QUESTION_TIMEOUT_MS);
+      const { model, vectors } = await withTimeLimit(QUESTION_TIMEOUT_MS, (signal) =>
+        embed([question], "query", signal),
+      );
       loadIndex(model);
-      return index.search(vectors[0], MEANING_SEARCH_LIMIT, MIN_SIMILARITY).map(({ key }) => key);
+      const threshold = minSimilarity ?? minSimilarityFor(model);
+      return index.search(vectors[0], MEANING_SEARCH_LIMIT, threshold).map(({ key }) => key);
     } catch (error) {
       logFailure("knowledge.search_failed", error, { step: "meaning" });
       return [];
     }
   }
 
-  /** Runs one job after the other, so that the last one for a source or an FAQ sees its latest text. Never rejects. */
-  function enqueue(job: () => Promise<void>): Promise<void> {
-    lastJob = lastJob.then(job).catch((error) => logFailure("knowledge.embedding_failed", error));
-    return lastJob;
+  /**
+   * Runs one job after the other, so that the last one for a source or an FAQ sees its latest text. Never rejects:
+   * resolves to whether the job succeeded.
+   */
+  function enqueue(job: () => Promise<void>): Promise<boolean> {
+    const done = lastJob.then(job).then(
+      () => true,
+      (error) => {
+        logFailure("knowledge.embedding_failed", error);
+        return false;
+      },
+    );
+    lastJob = done;
+    return done;
   }
 
   /** Replaces the warning that search by meaning is off, or removes it when there is no failure. */
@@ -90,32 +116,59 @@ export function createRetrievalService({
     if (!source) return;
     const warnings = source.warnings.filter((warning) => !warning.startsWith(MEANING_OFF_WARNING));
     if (failure !== undefined) warnings.push(`${MEANING_OFF_WARNING}${describeFailure(failure)}`);
-    sourceDao.setWarnings(sourceId, warnings);
+    if (!isDeepStrictEqual(warnings, source.warnings)) sourceDao.setWarnings(sourceId, warnings);
   }
 
-  async function embedPassages(embedTexts: NonNullable<LlmClient["embed"]>, sourceId: string, model?: string) {
-    const passages = passageDao.listToEmbed(sourceId, model);
-    if (passages.length === 0) return;
+  /** Gives the source's passages the vectors they lack, and sets or removes its warning. */
+  async function embedPassages(sourceId: string): Promise<void> {
+    if (!embed || !currentModel) return;
     try {
-      const embedded = await embedTexts(passages.map(passageText));
-      passageDao.setVectors(
-        embedded.model,
-        passages.map(({ id }, position) => ({ id, vector: embedded.vectors[position] })),
-      );
-      resetIndex();
-      setMeaningWarning(sourceId);
+      const passages = passageDao.listToEmbed(sourceId, currentModel);
+      if (passages.length > 0) {
+        const { model, vectors } = await embed(passages.map(passageText), "document");
+        passageDao.setVectors(
+          model,
+          passages.map(({ id }, position) => ({ id, vector: vectors[position] })),
+        );
+        resetIndex();
+      }
     } catch (error) {
-      logFailure("knowledge.embedding_failed", error, { sourceId });
       setMeaningWarning(sourceId, error);
+      throw error;
     }
+    setMeaningWarning(sourceId);
   }
 
-  async function embedPairs(embedTexts: NonNullable<LlmClient["embed"]>, model?: string) {
-    const pairs = knowledgeDao.listToEmbed(model);
+  async function embedPairs(): Promise<void> {
+    if (!embed || !currentModel) return;
+    const pairs = knowledgeDao.listToEmbed(currentModel);
     if (pairs.length === 0) return;
-    const embedded = await embedTexts(pairs.map(pairText));
-    pairs.forEach((pair, position) => knowledgeDao.setVector(pair, embedded.model, embedded.vectors[position]));
+    const { model, vectors } = await embed(pairs.map(pairText), "document");
+    pairs.forEach((pair, position) => knowledgeDao.setVector(pair, model, vectors[position]));
     resetIndex();
+  }
+
+  /** Whether everything has a vector of the current model afterwards. */
+  async function embedOutdated(): Promise<boolean> {
+    let succeeded = await enqueue(embedPairs);
+    for (const { id } of sourceDao.listWithPassages()) {
+      // Queued one by one, so that a source the merchant saves meanwhile is next in line.
+      succeeded = (await enqueue(() => embedPassages(id))) && succeeded;
+    }
+    return succeeded;
+  }
+
+  async function embedOutdatedUntilDone(retryMs: number): Promise<void> {
+    let succeeded = false;
+    try {
+      succeeded = await embedOutdated();
+    } catch (error) {
+      logFailure("knowledge.embedding_failed", error);
+    }
+    if (succeeded || isStopped) return;
+    clearTimeout(retryTimer);
+    retryTimer = setTimeout(() => void embedOutdatedUntilDone(Math.min(retryMs * 2, MAX_RETRY_MS)), retryMs);
+    retryTimer.unref();
   }
 
   return {
@@ -126,7 +179,7 @@ export function createRetrievalService({
     resetIndex,
 
     /** The FAQs and passages that match the question, best first. `matched` says whether there are any. */
-    async search(question: string): Promise<{ items: RetrievedItem[]; matched: boolean }> {
+    async search(question: string): Promise<{ items: SearchResult[]; matched: boolean }> {
       const nearestKeys = await searchByMeaning(question);
 
       // Nothing is awaited from here on, so all of it is read from the same state of the database.
@@ -138,12 +191,15 @@ export function createRetrievalService({
           entry,
         ]),
       );
+      const faqsByWords = searchFaqsByWords(pairs, question).map(rankFaq);
+      const passagesByWords = passageDao.searchByWords(question, WORD_SEARCH_LIMIT).map(rankPassage);
+      const keysByWords = new Set([...faqsByWords, ...passagesByWords].map(({ key }) => key));
       const results = fuseRanks<RetrievedItem>([
-        searchFaqsByWords(pairs, question).map(rankFaq),
-        passageDao.searchByWords(question, WORD_SEARCH_LIMIT).map(rankPassage),
+        faqsByWords,
+        passagesByWords,
         nearestKeys.flatMap((key) => byKey.get(key) ?? []),
       ]);
-      const items = limitPerPage(results.map((result) => result.item));
+      const items = limitPerPage(results.map(({ key, item }) => ({ ...item, byWords: keysByWords.has(key) })));
       return { items, matched: items.length > 0 };
     },
 
@@ -154,32 +210,29 @@ export function createRetrievalService({
     async embedSource(sourceId: string): Promise<void> {
       resetIndex();
       if (!embed) return;
-      const job = enqueue(() => embedPassages(embed, sourceId));
+      const job = enqueue(() => embedPassages(sourceId));
       // It never fails, so the only error is that it takes longer.
-      await withinTime(job, SOURCE_WAIT_MS).catch(() => undefined);
+      await withTimeLimit(SOURCE_WAIT_MS, () => job).catch(() => undefined);
     },
 
     /** Gives new and changed FAQs their vectors. A failure is logged. */
     async embedFaqs(): Promise<void> {
       resetIndex();
-      if (embed) await enqueue(() => embedPairs(embed));
+      await enqueue(embedPairs);
     },
 
-    /** Gives a vector of the current model to everything that has none, also after a change of model. Never rejects. */
+    /**
+     * Gives everything that lacks one a vector of the current model, also after a change of model. Resolves after the
+     * first attempt and never rejects. While something fails, tries again later, waiting longer each time.
+     */
     async reembedOutdated(): Promise<void> {
-      if (!embed || (passageDao.countAll() === 0 && knowledgeDao.list().length === 0)) return;
-      try {
-        // Only an answer says which model is the current one.
-        const { model } = await embed(["model"]);
-        const sourceIds = passageDao.listSourcesToEmbed(model);
-        await Promise.all([
-          enqueue(() => embedPairs(embed, model)),
-          ...sourceIds.map((sourceId) => enqueue(() => embedPassages(embed, sourceId, model))),
-        ]);
-      } catch (error) {
-        logFailure("knowledge.embedding_failed", error);
-        for (const sourceId of passageDao.listSourcesToEmbed()) setMeaningWarning(sourceId, error);
-      }
+      if (embed && !isStopped) await embedOutdatedUntilDone(FIRST_RETRY_MS);
+    },
+
+    /** Ends the attempts of `reembedOutdated`. */
+    stop(): void {
+      isStopped = true;
+      clearTimeout(retryTimer);
     },
   };
 }
@@ -224,7 +277,7 @@ function scorePair(pair: QaPair, words: string[]): number {
 }
 
 /** A text source counts as one page. */
-function limitPerPage(items: RetrievedItem[]): RetrievedItem[] {
+function limitPerPage(items: SearchResult[]): SearchResult[] {
   const counts = new Map<string, number>();
   return items.filter((item) => {
     if (item.kind === "faq") return true;
@@ -235,7 +288,12 @@ function limitPerPage(items: RetrievedItem[]): RetrievedItem[] {
   });
 }
 
-function passageText({ pageTitle, heading, content }: Passage): string {
+/** What is embedded of a passage. */
+export function passageText({
+  pageTitle,
+  heading,
+  content,
+}: Pick<Passage, "pageTitle" | "heading" | "content">): string {
   return [pageTitle, heading, content].filter(Boolean).join("\n").slice(0, MAX_EMBEDDED_CHARACTERS);
 }
 
@@ -243,24 +301,14 @@ function pairText({ question, answer }: QaPair): string {
   return `${question}\n${answer}`.slice(0, MAX_EMBEDDED_CHARACTERS);
 }
 
-/** A reason to show the merchant. Leaves out the message of an unknown error, which can hold a secret. */
-function describeFailure(error: unknown): string {
-  if (error instanceof ModelUnavailableError) return error.message;
-  const { status, code, errorType } = failureDetails(error);
-  if (status) return `the model provider answered with HTTP ${status}${code ? ` (${code})` : ""}`;
-  if (code) return `the model provider could not be reached (${code})`;
-  return `the embedding request failed (${errorType})`;
-}
+/** A network error of Node or of its fetch, such as ECONNREFUSED. */
+const NETWORK_ERROR = /^(E[A-Z]+$|EAI_|UND_ERR_)/;
 
-/** Resolves or rejects as the work does, or rejects once the time is up. The work itself is not stopped. */
-async function withinTime<T>(work: Promise<T>, timeoutMs: number): Promise<T> {
-  let timer: NodeJS.Timeout | undefined;
-  const timeUp = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new DOMException(`No result in ${timeoutMs} ms`, "TimeoutError")), timeoutMs);
-  });
-  try {
-    return await Promise.race([work, timeUp]);
-  } finally {
-    clearTimeout(timer);
-  }
+/** A reason to show the merchant. One of a few fixed texts, because the error's own can hold a password or a key. */
+function describeFailure(error: unknown): string {
+  if (error instanceof ModelUnavailableError) return "the embedding model is not installed";
+  const { status, code, errorType } = failureDetails(error);
+  if (status) return `the model service refused the request (${status})`;
+  if (errorType === "TimeoutError" || (code && NETWORK_ERROR.test(code))) return "the model service did not answer";
+  return "the request to the model service failed";
 }

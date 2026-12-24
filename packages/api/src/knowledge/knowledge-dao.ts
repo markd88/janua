@@ -1,4 +1,4 @@
-import { and, desc, eq, isNotNull } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import type { Database } from "../db/database.js";
 import { knowledge, settings } from "../db/schema.js";
@@ -63,8 +63,8 @@ export function createKnowledgeDao(db: Database) {
       return db.delete(knowledge).where(eq(knowledge.id, id)).run().changes > 0;
     },
 
-    /** The FAQs without a vector and, with `model`, also those with a vector of another model. */
-    listToEmbed(model?: string): QaPair[] {
+    /** The FAQs without a vector of the model. */
+    listToEmbed(model: string): QaPair[] {
       return db
         .select(qaPairColumns)
         .from(knowledge)
@@ -81,9 +81,9 @@ export function createKnowledgeDao(db: Database) {
         .run();
     },
 
-    hasVectors(): boolean {
+    hasVectors(model: string): boolean {
       return (
-        db.select({ id: knowledge.id }).from(knowledge).where(isNotNull(knowledge.embeddingModel)).limit(1).get() !==
+        db.select({ id: knowledge.id }).from(knowledge).where(eq(knowledge.embeddingModel, model)).limit(1).get() !==
         undefined
       );
     },
