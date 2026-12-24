@@ -3,7 +3,12 @@ export type SourceLink = { url: string; title: string };
 const MAX_LINKS = 3;
 const MAX_TITLE_CHARACTERS = 60;
 
-/** The pages to link under an answer, from the `sources` the server sent with it. Anything unexpected is left out. */
+/** The pages to link under an answer. None under a blank one, whose place is taken by a text that came from no page. */
+export function answerLinks({ content, sources }: { content: string; sources?: unknown }): SourceLink[] {
+  return content.trim() ? sourceLinks(sources) : [];
+}
+
+/** The pages to link, from the `sources` the server sent with it. Anything unexpected is left out. */
 export function sourceLinks(sources: unknown): SourceLink[] {
   if (!Array.isArray(sources)) return [];
   const links = new Map<string, SourceLink>();

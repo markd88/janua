@@ -1,4 +1,4 @@
-import { sourceLinks } from "./source-links.js";
+import { answerLinks } from "./source-links.js";
 
 type WidgetConfig = {
   color: string;
@@ -124,7 +124,7 @@ class JanuaWidget {
 
     for (const message of body.messages) {
       const bubble = this.addMessage(message.role, message.content);
-      if (message.role === "assistant") this.showSources(bubble, message.sources);
+      if (message.role === "assistant") this.showSources(bubble, message);
     }
   }
 
@@ -245,9 +245,9 @@ class JanuaWidget {
           assistantBubble.textContent += token;
           this.scrollToBottom();
         }
-        // An empty answer is replaced by a general reply below, which came from no page.
-        if (event.event === "sources" && content.trim()) {
-          this.showSources(assistantBubble, safeJson<{ sources?: unknown }>(event.data, {}).sources);
+        if (event.event === "sources") {
+          const { sources } = safeJson<{ sources?: unknown }>(event.data, {});
+          this.showSources(assistantBubble, { content, sources });
         }
         if (event.event === "lead") {
           this.showLeadForm(message);
@@ -279,7 +279,7 @@ class JanuaWidget {
 
   private async retryOrFail(message: string, assistantBubble: HTMLDivElement, attempt: number): Promise<void> {
     // The links of an answer that is being asked for again must not stay under what replaces it.
-    this.showSources(assistantBubble, []);
+    this.showSources(assistantBubble, { content: "" });
     if (attempt >= MAX_AUTO_RETRIES) {
       assistantBubble.removeAttribute("aria-label");
       assistantBubble.textContent = ASSISTANT_UNAVAILABLE_MESSAGE;
@@ -293,9 +293,9 @@ class JanuaWidget {
   }
 
   /** Lists the pages an answer came from under its bubble, in place of any that were listed there. */
-  private showSources(bubble: HTMLDivElement, sources: unknown): void {
+  private showSources(bubble: HTMLDivElement, answer: { content: string; sources?: unknown }): void {
     if (bubble.nextElementSibling?.classList.contains("janua-widget__sources")) bubble.nextElementSibling.remove();
-    const links = this.showsSources ? sourceLinks(sources) : [];
+    const links = this.showsSources ? answerLinks(answer) : [];
     if (links.length === 0) return;
     const row = document.createElement("div");
     row.className = "janua-widget__sources";

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { sourceLinks } from "../src/source-links.js";
+import { answerLinks, sourceLinks } from "../src/source-links.js";
 
 const page = (url: string, title = "A page") => ({ type: "page", url, title });
 
@@ -61,5 +61,14 @@ describe("sourceLinks", () => {
       { url: "https://example.com/prices?x=1#top", title: "example.com/prices" },
     ]);
     expect(sourceLinks([{ type: "page", url: "https://example.com/" }])[0]!.title).toBe("example.com/");
+  });
+});
+
+describe("answerLinks", () => {
+  it("gives the pages of an answer, and none for a blank one", () => {
+    const sources = [page("https://example.com/a", "A")];
+    expect(answerLinks({ content: "Yes.", sources })).toEqual([{ url: "https://example.com/a", title: "A" }]);
+    for (const content of ["", " \n "]) expect(answerLinks({ content, sources })).toEqual([]);
+    expect(answerLinks({ content: "Yes." })).toEqual([]);
   });
 });
