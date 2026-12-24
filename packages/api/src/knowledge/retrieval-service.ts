@@ -61,6 +61,8 @@ export function createRetrievalService({
   let indexedModel: string | undefined;
   let lastJob: Promise<unknown> = Promise.resolve();
   let retryTimer: NodeJS.Timeout | undefined;
+  /** How long the next retry waits. */
+  let retryMs = FIRST_RETRY_MS;
   let isStopped = false;
 
   function resetIndex(): void {
@@ -158,17 +160,33 @@ export function createRetrievalService({
     return succeeded;
   }
 
-  async function embedOutdatedUntilDone(retryMs: number): Promise<void> {
+  /** Embeds what is missing, and tries again later while something fails. Never rejects. */
+  async function embedOutdatedUntilDone(): Promise<void> {
     let succeeded = false;
     try {
       succeeded = await embedOutdated();
     } catch (error) {
       logFailure("knowledge.embedding_failed", error);
     }
-    if (succeeded || isStopped) return;
-    clearTimeout(retryTimer);
-    retryTimer = setTimeout(() => void embedOutdatedUntilDone(Math.min(retryMs * 2, MAX_RETRY_MS)), retryMs);
+    if (succeeded) retryMs = FIRST_RETRY_MS;
+    else scheduleRetry();
+  }
+
+  /** One retry covers everything that is missing, so nothing is added to one that is already waiting. */
+  function scheduleRetry(): void {
+    if (isStopped || retryTimer) return;
+    retryTimer = setTimeout(() => {
+      retryTimer = undefined;
+      void embedOutdatedUntilDone();
+    }, retryMs);
     retryTimer.unref();
+    retryMs = Math.min(retryMs * 2, MAX_RETRY_MS);
+  }
+
+  /** Embeds what was just saved. A failure is tried again later, also when nobody waits for the job any more. */
+  async function embedSaved(job: () => Promise<void>): Promise<void> {
+    resetIndex();
+    if (embed && !(await enqueue(job))) scheduleRetry();
   }
 
   return {
@@ -204,21 +222,18 @@ export function createRetrievalService({
     },
 
     /**
-     * Gives the source's new passages their vectors. A failure becomes a warning of the source. Resolves after
-     * 10 seconds at the latest, and then the work goes on by itself.
+     * Gives the source's new passages their vectors. A failure becomes a warning of the source, and is tried
+     * again later. Resolves after 10 seconds at the latest, and then the work goes on by itself.
      */
     async embedSource(sourceId: string): Promise<void> {
-      resetIndex();
-      if (!embed) return;
-      const job = enqueue(() => embedPassages(sourceId));
+      const saved = embedSaved(() => embedPassages(sourceId));
       // It never fails, so the only error is that it takes longer.
-      await withTimeLimit(SOURCE_WAIT_MS, () => job).catch(() => undefined);
+      await withTimeLimit(SOURCE_WAIT_MS, () => saved).catch(() => undefined);
     },
 
-    /** Gives new and changed FAQs their vectors. A failure is logged. */
+    /** Gives new and changed FAQs their vectors. A failure is logged, and tried again later. */
     async embedFaqs(): Promise<void> {
-      resetIndex();
-      await enqueue(embedPairs);
+      await embedSaved(embedPairs);
     },
 
     /**
@@ -226,13 +241,14 @@ export function createRetrievalService({
      * first attempt and never rejects. While something fails, tries again later, waiting longer each time.
      */
     async reembedOutdated(): Promise<void> {
-      if (embed && !isStopped) await embedOutdatedUntilDone(FIRST_RETRY_MS);
+      if (embed && !isStopped) await embedOutdatedUntilDone();
     },
 
-    /** Ends the attempts of `reembedOutdated`. */
+    /** Ends the retries. */
     stop(): void {
       isStopped = true;
       clearTimeout(retryTimer);
+      retryTimer = undefined;
     },
   };
 }

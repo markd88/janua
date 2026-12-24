@@ -926,6 +926,90 @@ describe("embedding the sources", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it("tries again after a save whose embedding failed, until the source and the FAQ have their vectors", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.useFakeTimers();
+    const llm = new FakeEmbedder();
+    llm.failure = networkError;
+    const spa = setUp(llm);
+
+    // Two saves, one retry.
+    expect((await spa.sourceService.add(PRICING)).warnings).toHaveLength(1);
+    spa.knowledgeService.createQaPair({ question: "Pets?", answer: "Welcome.", tags: [] });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(llm.calls).toHaveLength(2);
+    expect(vi.getTimerCount()).toBe(1);
+
+    // Still failing: one more attempt for each, and again one retry.
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(llm.calls).toHaveLength(4);
+    expect(vi.getTimerCount()).toBe(1);
+
+    llm.failure = undefined;
+    await vi.advanceTimersByTimeAsync(59_999);
+    expect(spa.passageDao.hasVectors(MODEL)).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(warningsOf(spa)).toEqual([{ status: "ready", warnings: [] }]);
+    expect(spa.passageDao.listVectors(MODEL)).toHaveLength(1);
+    expect(spa.knowledgeDao.listVectors(MODEL)).toHaveLength(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("tries again after an FAQ alone failed, starting at 30 seconds again after a success", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.useFakeTimers();
+    const llm = new FakeEmbedder();
+    const spa = setUp(llm);
+
+    for (const question of ["Pets?", "Parking?"]) {
+      llm.failure = networkError;
+      spa.knowledgeService.createQaPair({ question, answer: "Yes.", tags: [] });
+      await vi.advanceTimersByTimeAsync(0);
+      llm.failure = undefined;
+      const before = spa.knowledgeDao.listVectors(MODEL).length;
+      await vi.advanceTimersByTimeAsync(29_999);
+      expect(spa.knowledgeDao.listVectors(MODEL)).toHaveLength(before);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(spa.knowledgeDao.listVectors(MODEL)).toHaveLength(before + 1);
+    }
+  });
+
+  it("tries again also when the save stopped waiting before the embedding failed", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.useFakeTimers();
+    const llm = new FakeEmbedder();
+    llm.failure = networkError;
+    llm.delayMs = 60_000;
+    const spa = setUp(llm);
+
+    const adding = spa.sourceService.add(PRICING);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect((await adding).warnings).toEqual([]);
+    expect(warningsOf(spa)[0].warnings).toHaveLength(1);
+    llm.failure = undefined;
+    llm.delayMs = 0;
+    await vi.advanceTimersByTimeAsync(30_000);
+
+    expect(warningsOf(spa)[0].warnings).toEqual([]);
+    expect(spa.passageDao.hasVectors(MODEL)).toBe(true);
+  });
+
+  it("does not try again after a failed save once it is stopped", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.useFakeTimers();
+    const llm = new FakeEmbedder();
+    llm.failure = networkError;
+    const spa = setUp(llm);
+    await spa.sourceService.add(PRICING);
+    expect(vi.getTimerCount()).toBe(1);
+
+    spa.retrievalService.stop();
+    await spa.sourceService.add(PRICING);
+
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("does not try again once it is stopped, also when it is stopped during an attempt", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     vi.useFakeTimers();

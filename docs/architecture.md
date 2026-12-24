@@ -41,7 +41,8 @@ A provider whose client in `clients/llm/` has `embed` can turn a text into a vec
 - **Storing.** `knowledge/retrieval-service.ts` makes the vectors of an FAQ or a source right after it is saved, one job at a time, and stores each with the name of its model. Saving a source waits up to 10 seconds for this, and then the job goes on by itself. If it fails, the source is still ready and has a warning; for FAQs the failure is only logged. The warning gives one of a few fixed reasons, because the text of an error can hold a password.
 - **Searching.** All vectors of the current model are held in memory (`knowledge/vector-index.ts`) and loaded again at the first search after a change. The vector of the message has 3 seconds to arrive. If it is late or fails, the turn goes on with the search by words.
 - **What counts as similar** depends on the model (`knowledge/similarity-threshold-util.ts`), unless `JANUA_SEARCH_MIN_SIMILARITY` is set. The values have not been measured on real models yet: `packages/api/scripts/measure-similarity.ts` does that.
-- **Changing the model.** At startup, everything without a vector of the current model gets a new one in the background. Until then it is found by words only. While that fails, it is tried again after 30 seconds, and then after twice as long each time, up to 10 minutes.
+- **Changing the model.** At startup, everything without a vector of the current model gets a new one in the background. Until then it is found by words only.
+- **Trying again.** While something fails, at startup or after a save, everything that is missing is tried again after 30 seconds, and then after twice as long each time, up to 10 minutes. Success also removes the warnings.
 
 ## Reading a website
 
