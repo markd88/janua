@@ -180,6 +180,8 @@ class JanuaWidget {
   private open(): void {
     this.root.querySelector<HTMLElement>(".janua-widget__panel")!.hidden = false;
     this.root.querySelector<HTMLElement>(".janua-widget__launcher")!.hidden = true;
+    // A hidden list cannot scroll, so messages that arrived while the panel was closed left it at the top.
+    this.scrollToBottom();
     window.setTimeout(() => {
       document.addEventListener("pointerdown", this.handleOutsidePointerDown);
     }, 0);
@@ -416,6 +418,8 @@ class JanuaWidget {
   private setSending(isSending: boolean): void {
     this.input.disabled = isSending;
     this.sendButton.disabled = isSending;
+    // A disabled field loses the focus. Give it back, unless the visitor has moved on to something else.
+    if (!isSending && document.activeElement === document.body) this.input.focus();
   }
 
   private scrollToBottom(): void {
