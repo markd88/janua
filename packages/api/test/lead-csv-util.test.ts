@@ -1,0 +1,54 @@
+import { describe, expect, it } from "vitest";
+import { toCsv } from "../src/lead/lead-csv-util.js";
+import type { LeadRecord } from "../src/lead/lead-types.js";
+
+const HEADER = '"Created","Name","Email","Phone","Company","Message","Status","Notification"\r\n';
+
+function csvOf(fields: Partial<LeadRecord>): string {
+  return toCsv([
+    {
+      id: "lead_1",
+      conversationId: null,
+      name: "Ada",
+      message: "Call me",
+      source: "janua-widget",
+      status: "new",
+      notificationStatus: "sent",
+      createdAt: "2026-12-24T10:00:00.000Z",
+      ...fields,
+    },
+  ]);
+}
+
+describe("toCsv", () => {
+  it("starts with the byte order mark and the header row", () => {
+    expect(toCsv([])).toBe(`\uFEFF${HEADER}`);
+  });
+
+  it("writes one line per lead, ended by CRLF, with empty cells for what the visitor left out", () => {
+    expect(csvOf({ email: "ada@example.com" })).toBe(
+      `\uFEFF${HEADER}"2026-12-24T10:00:00.000Z","Ada","ada@example.com","","","Call me","new","sent"\r\n`,
+    );
+  });
+
+  it.each([
+    ["a comma", "Ada, Countess", '"Ada, Countess"'],
+    ["a semicolon", "a;=1+1", '"a;=1+1"'],
+    ["a quote", 'Ada "the first"', '"Ada ""the first"""'],
+    ["a line break", "Ada\r\nLovelace\nL.", '"Ada\r\nLovelace\nL."'],
+  ])("keeps a value with %s in one cell", (_what, name, cell) => {
+    expect(csvOf({ name })).toContain(`,${cell},`);
+  });
+
+  it.each(["=", "+", "-", "@", "\t", "\r"])("keeps a value that starts with %j from running as a formula", (start) => {
+    const value = `${start}SUM(A1)`;
+
+    for (const key of ["name", "email", "phone", "company", "message"] as const) {
+      expect(csvOf({ [key]: value })).toContain(`"'${value}"`);
+    }
+  });
+
+  it("guards a formula that also needs its quotes doubled", () => {
+    expect(csvOf({ name: '=HYPERLINK("x")' })).toContain(`"'=HYPERLINK(""x"")"`);
+  });
+});

@@ -3,15 +3,19 @@ import { BadRequestError, NotFoundError } from "../common/error/app-error.js";
 import { failureDetails, logFailure } from "../common/error/log-failure.js";
 import type { ConversationService } from "../conversation/conversation-service.js";
 import type { SiteService } from "../site/site-service.js";
+import { toCsv } from "./lead-csv-util.js";
 import type { LeadDao } from "./lead-dao.js";
 import {
   buildLeadForm,
   type LeadCapturedEvent,
   type LeadCaptureResult,
+  type LeadCounts,
+  type LeadFilter,
   type LeadFormConfig,
   type LeadFormInput,
   type LeadNotifier,
   type LeadRecord,
+  type LeadSort,
   type LeadStatus,
 } from "./lead-types.js";
 
@@ -88,8 +92,21 @@ export function createLeadService({
       return result;
     },
 
-    list(): LeadRecord[] {
-      return leadDao.list();
+    list(query: LeadFilter & LeadSort): LeadRecord[] {
+      return leadDao.list(query);
+    },
+
+    countByStatus(): LeadCounts {
+      return leadDao.countByStatus();
+    },
+
+    /** Every lead that matches the filter, newest first, as a CSV file. */
+    exportCsv(filter: LeadFilter): string {
+      return toCsv(leadDao.list(filter));
+    },
+
+    delete(id: string): void {
+      if (!leadDao.delete(id)) throw new NotFoundError("Lead not found");
     },
 
     updateStatus(id: string, status: LeadStatus): LeadRecord {

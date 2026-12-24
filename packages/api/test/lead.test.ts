@@ -402,6 +402,236 @@ describe("Lead API", () => {
   });
 });
 
+describe("Admin lead list", () => {
+  it.each(["new", "contacted", "not_interested"])("shows only the leads with the status %s", async (status) => {
+    const { app } = createAppWithLeads([
+      { name: "new", status: "new" },
+      { name: "contacted", status: "contacted" },
+      { name: "not_interested", status: "not_interested" },
+    ]);
+
+    await expect(listNames(app, `status=${status}`)).resolves.toEqual([status]);
+  });
+
+  it.each([
+    ["name", "lOVEL"],
+    ["email", "ANALYTICAL"],
+    ["phone", "0100"],
+    ["company", "engines"],
+  ])("finds a lead by part of its %s, whatever the case", async (_field, q) => {
+    const { app } = createAppWithLeads([
+      { name: "Ada Lovelace", email: "ada@analytical.example", phone: "555-0100", company: "Engines Ltd" },
+      { name: "Grace", message: "lovel analytical 0100 engines" },
+    ]);
+
+    await expect(listNames(app, `q=${q}`)).resolves.toEqual(["Ada Lovelace"]);
+  });
+
+  it.each(["%", "_", "'", '"', "\\"])("searches for %s as a plain character", async (character) => {
+    const { app } = createAppWithLeads([{ name: `with ${character} inside` }, { name: "without" }]);
+
+    await expect(listNames(app, `q=${encodeURIComponent(character)}`)).resolves.toEqual([`with ${character} inside`]);
+  });
+
+  it("ignores spaces around the search", async () => {
+    const { app } = createAppWithLeads([{ name: "Ada" }, { name: "Grace" }]);
+
+    await expect(listNames(app, "q=%20ada%20")).resolves.toEqual(["Ada"]);
+  });
+
+  it.each([`q=`, `q=%20%20`, `q=${"a".repeat(101)}`, "status=lost", "sort=email", "order=up"])(
+    "refuses %s",
+    async (query) => {
+      const { app } = createTestApp();
+
+      const response = await app.request(`/api/admin/leads?${query}`, { headers: adminHeaders() });
+
+      expect(response.status).toBe(400);
+    },
+  );
+
+  // Oldest first. Upper and lower case are mixed, to show that sorting by name ignores it.
+  const unsorted: Partial<LeadRecord>[] = [
+    { name: "carol", status: "new" },
+    { name: "Alice", status: "not_interested" },
+    { name: "bob", status: "contacted" },
+    { name: "Dave", status: "new" },
+    { name: "erin", status: "contacted" },
+  ];
+
+  it.each([
+    ["", ["erin", "Dave", "bob", "Alice", "carol"]],
+    ["sort=created_at&order=asc", ["carol", "Alice", "bob", "Dave", "erin"]],
+    ["sort=name&order=asc", ["Alice", "bob", "carol", "Dave", "erin"]],
+    ["sort=name", ["erin", "Dave", "carol", "bob", "Alice"]],
+    ["sort=status&order=asc", ["erin", "bob", "Dave", "carol", "Alice"]],
+    ["sort=status&order=desc", ["Alice", "Dave", "carol", "erin", "bob"]],
+  ])("sorts all leads before it cuts the page: %j", async (query, expected) => {
+    const { app } = createAppWithLeads(unsorted);
+
+    const pages = await Promise.all([1, 2, 3].map((page) => listNames(app, `${query}&limit=2&page=${page}`)));
+
+    expect(pages.flat()).toEqual(expected);
+  });
+
+  it("orders leads that tie by id, so that pages never repeat or skip one", async () => {
+    const createdAt = "2026-01-01T00:00:00.000Z";
+    const { app } = createAppWithLeads(["b", "c", "a"].map((id) => ({ id, name: id, createdAt })));
+
+    for (const sort of ["created_at", "name", "status"]) {
+      const pages = await Promise.all([1, 2, 3].map((page) => listNames(app, `sort=${sort}&limit=1&page=${page}`)));
+
+      expect(pages.flat().sort(), sort).toEqual(["a", "b", "c"]);
+    }
+    await expect(listNames(app, "sort=status")).resolves.toEqual(["a", "b", "c"]);
+  });
+
+  it("filters, searches and sorts together, and counts what matches", async () => {
+    const { app } = createAppWithLeads([
+      { name: "Ada B", status: "new" },
+      { name: "Ada C", status: "contacted" },
+      { name: "Grace", status: "new" },
+      { name: "Ada A", status: "new" },
+    ]);
+    const query = "status=new&q=ada&sort=name&order=asc&limit=1";
+
+    const response = await app.request(`/api/admin/leads?${query}&page=2`, { headers: adminHeaders() });
+    const body = await response.json();
+
+    expect(body.items.map((lead: LeadRecord) => lead.name)).toEqual(["Ada B"]);
+    expect(body.pagination).toEqual({ page: 2, limit: 1, total: 2 });
+  });
+
+  it("answers an empty page beyond the last one", async () => {
+    const { app } = createAppWithLeads([{ name: "Ada" }]);
+
+    const response = await app.request("/api/admin/leads?q=ada&page=9", { headers: adminHeaders() });
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({ items: [], pagination: { page: 9, limit: 20, total: 1 } });
+  });
+});
+
+describe("Admin lead counts", () => {
+  async function counts(app: Hono) {
+    const response = await app.request("/api/admin/leads/counts", { headers: adminHeaders() });
+    expect(response.status).toBe(200);
+    return response.json();
+  }
+
+  it("counts zero of each status when there are no leads", async () => {
+    const { app } = createTestApp();
+
+    await expect(counts(app)).resolves.toEqual({ new: 0, contacted: 0, not_interested: 0 });
+  });
+
+  it("counts the leads of each status", async () => {
+    const { app } = createAppWithLeads([{ status: "new" }, { status: "new" }, { status: "contacted" }]);
+
+    await expect(counts(app)).resolves.toEqual({ new: 2, contacted: 1, not_interested: 0 });
+  });
+
+  it("requires a session or API key", async () => {
+    const { app } = createTestApp();
+
+    expect((await app.request("/api/admin/leads/counts")).status).toBe(401);
+  });
+});
+
+describe("Admin lead deletion", () => {
+  it("deletes the lead and keeps its conversation", async () => {
+    const { app, db } = createTestApp();
+    const { leadId } = await submitLead(app, { conversationId: "conv_delete", name: "Ada", message: "Call me" });
+    await submitLead(app, { conversationId: "conv_keep", name: "Grace", message: "Call me" });
+
+    const response = await app.request(`/api/admin/leads/${leadId}`, { method: "DELETE", headers: adminHeaders() });
+
+    expect(response.status).toBe(204);
+    expect(createLeadDao(db).list()).toMatchObject([{ name: "Grace" }]);
+    expect(createConversationDao(db).get("conv_delete")).toBeDefined();
+  });
+
+  it("answers 404 for a lead that does not exist", async () => {
+    const { app } = createTestApp();
+
+    const response = await app.request("/api/admin/leads/missing", { method: "DELETE", headers: adminHeaders() });
+
+    expect(response.status).toBe(404);
+    await expect(response.json()).resolves.toMatchObject({ error: { code: "NOT_FOUND" } });
+  });
+
+  it("requires a session or API key", async () => {
+    const { app, db } = createAppWithLeads([{ id: "lead_kept" }]);
+
+    const response = await app.request("/api/admin/leads/lead_kept", { method: "DELETE" });
+
+    expect(response.status).toBe(401);
+    expect(createLeadDao(db).list()).toHaveLength(1);
+  });
+});
+
+describe("Admin lead export", () => {
+  async function exportLeads(app: Hono, query = "") {
+    const response = await app.request(`/api/admin/leads/export?${query}`, { headers: adminHeaders() });
+    expect(response.status).toBe(200);
+    return response;
+  }
+
+  /** The names in the file, in its order. */
+  async function exportedNames(app: Hono, query = "") {
+    const text = await (await exportLeads(app, query)).text();
+    return text
+      .trimEnd()
+      .split("\r\n")
+      .slice(1)
+      .map((line) => line.split('","')[1]);
+  }
+
+  it("answers a CSV file named after today", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-03-04T12:00:00.000Z") });
+    onTestFinished(() => void vi.useRealTimers());
+    const { app } = createTestApp();
+
+    const response = await exportLeads(app);
+
+    expect(response.headers.get("Content-Type")).toBe("text/csv; charset=utf-8");
+    expect(response.headers.get("Content-Disposition")).toBe('attachment; filename="janua-leads-2026-03-04.csv"');
+    // Not response.text(), which drops the byte order mark.
+    expect([...new Uint8Array(await response.arrayBuffer()).slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+  });
+
+  it("holds every lead, newest first, beyond one page", async () => {
+    const names = Array.from({ length: 101 }, (_, index) => `Lead ${index}`);
+    const { app } = createAppWithLeads(names.map((name) => ({ name })));
+
+    await expect(exportedNames(app)).resolves.toEqual(names.reverse());
+  });
+
+  it("holds what the status and search of the list show", async () => {
+    const { app } = createAppWithLeads([
+      { name: "Ada", status: "new" },
+      { name: "Ada C", status: "contacted" },
+      { name: "Grace", status: "new" },
+    ]);
+
+    await expect(exportedNames(app, "status=new&q=ADA")).resolves.toEqual(["Ada"]);
+  });
+
+  it.each(["status=lost", "q="])("refuses %s", async (query) => {
+    const { app } = createTestApp();
+
+    const response = await app.request(`/api/admin/leads/export?${query}`, { headers: adminHeaders() });
+
+    expect(response.status).toBe(400);
+  });
+
+  it("requires a session or API key", async () => {
+    const { app } = createTestApp();
+
+    expect((await app.request("/api/admin/leads/export")).status).toBe(401);
+  });
+});
+
 describe("LeadDao", () => {
   it("updates and returns a single SQLite lead status", () => {
     const { db, leadDao } = createDaos("conv_sqlite_status");
@@ -470,6 +700,24 @@ describe("LeadDao", () => {
     expect(leadDao.list().map((lead) => lead.conversationId)).toEqual([null, null]);
   });
 });
+
+/** An app whose leads are these, each a second newer than the one before. */
+function createAppWithLeads(records: Partial<LeadRecord>[]): { app: Hono; db: Database } {
+  const { app, db } = createTestApp();
+  const leadDao = createLeadDao(db);
+  records.forEach((fields, index) => {
+    const createdAt = new Date(Date.UTC(2026, 0, 1, 0, 0, index)).toISOString();
+    leadDao.upsert(leadRecord({ id: `lead_${index}`, conversationId: null, createdAt, ...fields }));
+  });
+  return { app, db };
+}
+
+async function listNames(app: Hono, query: string): Promise<string[]> {
+  const response = await app.request(`/api/admin/leads?${query}`, { headers: adminHeaders() });
+  expect(response.status).toBe(200);
+  const { items } = (await response.json()) as { items: LeadRecord[] };
+  return items.map((lead) => lead.name);
+}
 
 async function submitLead(app: Hono, form: Record<string, string>): Promise<{ leadId: string }> {
   const response = await app.request("/api/lead", {

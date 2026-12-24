@@ -13,6 +13,33 @@ export const LEAD_STATUSES = ["new", "contacted", "not_interested"] as const;
 
 export type LeadStatus = (typeof LEAD_STATUSES)[number];
 
+export const leadFilterSchema = z.object({
+  status: z.enum(LEAD_STATUSES).optional().meta({ description: "Only the leads with this status." }),
+  q: z.string().trim().min(1).max(100).optional().meta({
+    description:
+      "Only the leads whose name, email, phone or company holds this text. Case is ignored for the letters A to Z.",
+  }),
+});
+
+export type LeadFilter = z.infer<typeof leadFilterSchema>;
+
+export const leadSortSchema = z.object({
+  sort: z.enum(["created_at", "name", "status"]).default("created_at"),
+  order: z.enum(["asc", "desc"]).default("desc"),
+});
+
+export type LeadSort = z.infer<typeof leadSortSchema>;
+
+export const leadCountsSchema = z
+  .object({
+    new: z.number().int(),
+    contacted: z.number().int(),
+    not_interested: z.number().int(),
+  } satisfies Record<LeadStatus, z.ZodNumber>)
+  .meta({ id: "LeadCounts" });
+
+export type LeadCounts = z.infer<typeof leadCountsSchema>;
+
 export const NOTIFICATION_STATUSES = ["not_configured", "sent", "failed"] as const;
 
 export type NotificationStatus = (typeof NOTIFICATION_STATUSES)[number];

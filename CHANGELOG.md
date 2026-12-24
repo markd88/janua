@@ -77,6 +77,10 @@ Janua has no compatibility guarantees yet. Check these before upgrading.
 
 ### Added
 
+- `GET /api/admin/leads` takes `status`, `q` (searches name, email, phone and company), `sort` (`created_at`, `name` or `status`) and `order` (`asc` or `desc`). They apply to all leads, not only to the page returned.
+- `GET /api/admin/leads/counts` returns how many leads each status has.
+- `GET /api/admin/leads/export` downloads the leads as a CSV file, with the same `status` and `q` as the list. A value that a spreadsheet would run as a formula starts with `'`.
+- `DELETE /api/admin/leads/:id` deletes a lead. Its conversation is kept.
 - The Admin page `Website Widget` now has a form for the look and the texts of the widget, with a preview that shows changes before they are saved.
 - `GET` and `PUT /api/admin/widget-settings` read and replace the widget settings: colour, position, theme, greeting, suggested questions, lead form fields and footer. Both also return `siteName`, the title of the widget.
 - The chat widget shows the suggested questions as buttons under the greeting until the visitor sends a first message, and follows `showBranding` and `showSources`. `data-branding="off"` and `data-sources="off"` on the script tag still turn them off.

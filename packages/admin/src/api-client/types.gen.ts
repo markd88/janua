@@ -195,6 +195,12 @@ export type Lead = {
     status: 'new' | 'contacted' | 'not_interested';
 };
 
+export type LeadCounts = {
+    contacted: number;
+    new: number;
+    not_interested: number;
+};
+
 export type LeadStatusUpdate = {
     status: 'new' | 'contacted' | 'not_interested';
 };
@@ -903,6 +909,16 @@ export type ListLeadsData = {
          * Items per page.
          */
         limit?: number;
+        /**
+         * Only the leads with this status.
+         */
+        status?: 'new' | 'contacted' | 'not_interested';
+        /**
+         * Only the leads whose name, email, phone or company holds this text. Case is ignored for the letters A to Z.
+         */
+        q?: string;
+        sort?: 'created_at' | 'name' | 'status';
+        order?: 'asc' | 'desc';
     };
     url: '/api/admin/leads';
 };
@@ -943,6 +959,140 @@ export type ListLeadsResponses = {
 };
 
 export type ListLeadsResponse = ListLeadsResponses[keyof ListLeadsResponses];
+
+export type CountLeadsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/admin/leads/counts';
+};
+
+export type CountLeadsErrors = {
+    /**
+     * The site token, session, API key or password is missing or wrong.
+     */
+    401: Error;
+    /**
+     * The request comes from another origin.
+     */
+    403: Error;
+    /**
+     * Too many requests. The X-RateLimit-Reset header says when to try again.
+     */
+    429: Error;
+    /**
+     * Unexpected server error.
+     */
+    500: Error;
+};
+
+export type CountLeadsError = CountLeadsErrors[keyof CountLeadsErrors];
+
+export type CountLeadsResponses = {
+    /**
+     * The counts.
+     */
+    200: LeadCounts;
+};
+
+export type CountLeadsResponse = CountLeadsResponses[keyof CountLeadsResponses];
+
+export type ExportLeadsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Only the leads with this status.
+         */
+        status?: 'new' | 'contacted' | 'not_interested';
+        /**
+         * Only the leads whose name, email, phone or company holds this text. Case is ignored for the letters A to Z.
+         */
+        q?: string;
+    };
+    url: '/api/admin/leads/export';
+};
+
+export type ExportLeadsErrors = {
+    /**
+     * The request is invalid.
+     */
+    400: Error;
+    /**
+     * The site token, session, API key or password is missing or wrong.
+     */
+    401: Error;
+    /**
+     * The request comes from another origin.
+     */
+    403: Error;
+    /**
+     * Too many requests. The X-RateLimit-Reset header says when to try again.
+     */
+    429: Error;
+    /**
+     * Unexpected server error.
+     */
+    500: Error;
+};
+
+export type ExportLeadsError = ExportLeadsErrors[keyof ExportLeadsErrors];
+
+export type ExportLeadsResponses = {
+    /**
+     * Every matching lead, as an attachment named janua-leads-YYYY-MM-DD.csv (the date in UTC).
+     */
+    200: string;
+};
+
+export type ExportLeadsResponse = ExportLeadsResponses[keyof ExportLeadsResponses];
+
+export type DeleteLeadData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/admin/leads/{id}';
+};
+
+export type DeleteLeadErrors = {
+    /**
+     * The request is invalid.
+     */
+    400: Error;
+    /**
+     * The site token, session, API key or password is missing or wrong.
+     */
+    401: Error;
+    /**
+     * The request comes from another origin.
+     */
+    403: Error;
+    /**
+     * There is no such resource.
+     */
+    404: Error;
+    /**
+     * Too many requests. The X-RateLimit-Reset header says when to try again.
+     */
+    429: Error;
+    /**
+     * Unexpected server error.
+     */
+    500: Error;
+};
+
+export type DeleteLeadError = DeleteLeadErrors[keyof DeleteLeadErrors];
+
+export type DeleteLeadResponses = {
+    /**
+     * The lead is deleted.
+     */
+    204: void;
+};
+
+export type DeleteLeadResponse = DeleteLeadResponses[keyof DeleteLeadResponses];
 
 export type UpdateLeadStatusData = {
     body: LeadStatusUpdate;

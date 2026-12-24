@@ -1,11 +1,33 @@
-import { and, desc, eq, gte } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, or, sql, type SQL } from "drizzle-orm";
 import type { Database } from "../db/database.js";
 import { leads } from "../db/schema.js";
-import type { LeadRecord, LeadStatus, NotificationStatus } from "./lead-types.js";
+import type { LeadCounts, LeadFilter, LeadRecord, LeadSort, LeadStatus, NotificationStatus } from "./lead-types.js";
 
 const SAME_EMAIL_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 type LeadRow = typeof leads.$inferSelect;
+
+const SORT_COLUMNS = {
+  created_at: leads.createdAt,
+  // SQLite ignores case here for the letters A to Z only.
+  name: sql`${leads.name} COLLATE NOCASE`,
+  status: leads.status,
+};
+
+function matching({ status, q }: LeadFilter): SQL | undefined {
+  return and(status && eq(leads.status, status), q ? holds(q) : undefined);
+}
+
+/** `q` as part of the name or a contact detail. SQLite's LIKE ignores case for the letters A to Z only. */
+function holds(q: string): SQL | undefined {
+  // `%` and `_` would otherwise stand for any text.
+  const pattern = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
+  return or(
+    ...[leads.name, leads.email, leads.phone, leads.company].map(
+      (column) => sql`${column} LIKE ${pattern} ESCAPE '\\'`,
+    ),
+  );
+}
 
 export type LeadDao = ReturnType<typeof createLeadDao>;
 
@@ -58,9 +80,31 @@ export function createLeadDao(db: Database) {
       return { id, isUpdate: false, lead: toLeadRecord(row) };
     },
 
-    /** Newest first. */
-    list(): LeadRecord[] {
-      return db.select().from(leads).orderBy(desc(leads.createdAt)).all().map(toLeadRecord);
+    /** Every lead that matches the filter, newest first unless sorted otherwise. */
+    list({ sort = "created_at", order = "desc", ...filter }: LeadFilter & Partial<LeadSort> = {}): LeadRecord[] {
+      const direction = order === "asc" ? asc : desc;
+      return (
+        db
+          .select()
+          .from(leads)
+          .where(matching(filter))
+          // Ties always fall back to the same order, so that pages never repeat or skip a lead.
+          .orderBy(direction(SORT_COLUMNS[sort]), desc(leads.createdAt), asc(leads.id))
+          .all()
+          .map(toLeadRecord)
+      );
+    },
+
+    countByStatus(): LeadCounts {
+      const counts: LeadCounts = { new: 0, contacted: 0, not_interested: 0 };
+      const rows = db.select({ status: leads.status, total: count() }).from(leads).groupBy(leads.status).all();
+      for (const { status, total } of rows) counts[status] = total;
+      return counts;
+    },
+
+    /** False when there is no such lead. The conversation stays. */
+    delete(id: string): boolean {
+      return db.delete(leads).where(eq(leads.id, id)).run().changes > 0;
     },
 
     updateStatus(id: string, status: LeadStatus): LeadRecord | undefined {

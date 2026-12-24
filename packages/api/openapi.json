@@ -609,6 +609,25 @@
         ],
         "type": "object"
       },
+      "LeadCounts": {
+        "properties": {
+          "contacted": {
+            "type": "integer"
+          },
+          "new": {
+            "type": "integer"
+          },
+          "not_interested": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "new",
+          "contacted",
+          "not_interested"
+        ],
+        "type": "object"
+      },
       "LeadFormFieldConfig": {
         "properties": {
           "enabled": {
@@ -2472,6 +2491,7 @@
     },
     "/api/admin/leads": {
       "get": {
+        "description": "The filter, search and sort apply to all leads, then the page is cut.",
         "operationId": "listLeads",
         "parameters": [
           {
@@ -2497,6 +2517,60 @@
               "maximum": 100,
               "minimum": 1,
               "type": "integer"
+            }
+          },
+          {
+            "description": "Only the leads with this status.",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "description": "Only the leads with this status.",
+              "enum": [
+                "new",
+                "contacted",
+                "not_interested"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only the leads whose name, email, phone or company holds this text. Case is ignored for the letters A to Z.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "description": "Only the leads whose name, email, phone or company holds this text. Case is ignored for the letters A to Z.",
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "default": "created_at",
+              "enum": [
+                "created_at",
+                "name",
+                "status"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "default": "desc",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "type": "string"
             }
           }
         ],
@@ -2588,7 +2662,287 @@
             "adminBearer": []
           }
         ],
-        "summary": "List the leads, newest first",
+        "summary": "List the leads, newest first unless sorted otherwise",
+        "tags": [
+          "Leads"
+        ]
+      }
+    },
+    "/api/admin/leads/counts": {
+      "get": {
+        "operationId": "countLeads",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LeadCounts"
+                }
+              }
+            },
+            "description": "The counts."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The site token, session, API key or password is missing or wrong."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request comes from another origin."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Too many requests. The X-RateLimit-Reset header says when to try again."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unexpected server error."
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "adminApiKey": []
+          },
+          {
+            "adminBearer": []
+          }
+        ],
+        "summary": "Count the leads of each status",
+        "tags": [
+          "Leads"
+        ]
+      }
+    },
+    "/api/admin/leads/export": {
+      "get": {
+        "operationId": "exportLeads",
+        "parameters": [
+          {
+            "description": "Only the leads with this status.",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "description": "Only the leads with this status.",
+              "enum": [
+                "new",
+                "contacted",
+                "not_interested"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only the leads whose name, email, phone or company holds this text. Case is ignored for the letters A to Z.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "description": "Only the leads whose name, email, phone or company holds this text. Case is ignored for the letters A to Z.",
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Every matching lead, as an attachment named janua-leads-YYYY-MM-DD.csv (the date in UTC)."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The site token, session, API key or password is missing or wrong."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request comes from another origin."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Too many requests. The X-RateLimit-Reset header says when to try again."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unexpected server error."
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "adminApiKey": []
+          },
+          {
+            "adminBearer": []
+          }
+        ],
+        "summary": "Download the leads as a CSV file, newest first",
+        "tags": [
+          "Leads"
+        ]
+      }
+    },
+    "/api/admin/leads/{id}": {
+      "delete": {
+        "description": "Its conversation is kept, and expires as any other.",
+        "operationId": "deleteLead",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The lead is deleted."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The site token, session, API key or password is missing or wrong."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request comes from another origin."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "There is no such resource."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Too many requests. The X-RateLimit-Reset header says when to try again."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unexpected server error."
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "adminApiKey": []
+          },
+          {
+            "adminBearer": []
+          }
+        ],
+        "summary": "Delete a lead",
         "tags": [
           "Leads"
         ]

@@ -83,7 +83,7 @@ All data is in one SQLite file, defined in `db/schema.ts`.
 | `admin_users`            | The Admin account and its password hash                                                                                                                                                                                                                                                                                  | `admin-auth/`                                                           |
 | `admin_sessions`         | Signed-in sessions, stored as token hashes. Expire after 7 days                                                                                                                                                                                                                                                          | `admin-auth/`                                                           |
 
-A lead outlives its conversation: when the conversation is deleted, `conversation_id` becomes null. The cleanup job in `server.ts` deletes expired conversations and sessions at startup and then every hour by default.
+A lead outlives its conversation: when the conversation is deleted, `conversation_id` becomes null. Deleting a lead (`DELETE /api/admin/leads/{id}`) leaves its conversation to expire as any other. The Admin API filters, searches and sorts the leads in SQL (`lead/lead-dao.ts`); `lead/lead-csv-util.ts` writes the export and keeps visitors' values from running as spreadsheet formulas. The cleanup job in `server.ts` deletes expired conversations and sessions at startup and then every hour by default.
 
 ## Who calls the server, and how
 

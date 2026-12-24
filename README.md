@@ -185,7 +185,7 @@ The limits slow abuse down but do not stop it:
 - **One address can keep going all day** at the rates above: by default 60 chat messages and 60 lead forms every minute. One chat message can cause up to three model requests.
 - **Every accepted lead form calls your webhook**, if you have set one, so fake leads reach whatever is behind it.
 - **The webhook does not go to local and private addresses** written in its URL or in a redirect, unless you set `JANUA_LEAD_WEBHOOK_ALLOW_PRIVATE_NETWORK=true`. Only turn this on when the webhook target is a service you run.
-- **The database grows with anonymous requests.** They create conversations, messages and leads. By default, conversations are deleted 30 days after their last activity. Leads are never deleted. Watch the free disk space.
+- **The database grows with anonymous requests.** They create conversations, messages and leads. By default, conversations are deleted 30 days after their last activity. Leads stay until you delete them. Watch the free disk space.
 - **Someone with many addresses** is limited only by what your server can handle. Use a strong Admin password, and set a spending limit with your model provider.
 
 Docker Compose keeps at most 50 MB of container logs per service, in five files of 10 MB; older lines are deleted.

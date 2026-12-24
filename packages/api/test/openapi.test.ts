@@ -132,7 +132,8 @@ describe("OpenAPI contract", () => {
 
   test("creating returns 201 and deleting returns 204 without a body", () => {
     for (const id of ["createQaPair", "submitLead"]) expect(Object.keys(operation(id).responses)).toContain("201");
-    expect(operation("deleteQaPair").responses["204"]).not.toHaveProperty("content");
+    for (const id of ["deleteQaPair", "deleteLead"])
+      expect(operation(id).responses["204"]).not.toHaveProperty("content");
   });
 
   test("every JSON field is camelCase", () => {
@@ -143,6 +144,7 @@ describe("OpenAPI contract", () => {
     });
 
     expect(names).toContain("businessName");
-    expect(names.filter((name) => !/^[a-z][a-zA-Z]*$/.test(name))).toEqual([]);
+    // The lead counts are keyed by the status values, one of which has an underscore.
+    expect(names.filter((name) => !/^[a-z][a-zA-Z]*$/.test(name))).toEqual(["not_interested"]);
   });
 });
