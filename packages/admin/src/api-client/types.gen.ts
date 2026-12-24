@@ -130,7 +130,7 @@ export type ConversationMessage = {
  */
 export type Error = {
     error: {
-        code: 'AUTH_INVALID' | 'CORS_ORIGIN_DENIED' | 'RATE_LIMITED' | 'REQUEST_INVALID' | 'REQUEST_TOO_LARGE' | 'SITE_TOKEN_INVALID' | 'NOT_FOUND' | 'SERVER_ERROR';
+        code: 'AUTH_INVALID' | 'CORS_ORIGIN_DENIED' | 'RATE_LIMITED' | 'REQUEST_INVALID' | 'REQUEST_TOO_LARGE' | 'SITE_TOKEN_INVALID' | 'NOT_FOUND' | 'CONFLICT' | 'SERVER_ERROR';
         /**
          * Explains the failure. Invalid requests name every invalid field.
          */
@@ -199,6 +199,21 @@ export type LeadCounts = {
     contacted: number;
     new: number;
     notInterested: number;
+};
+
+export type LeadDelivery = {
+    /**
+     * Why it failed. Never holds the webhook URL.
+     */
+    error?: string;
+    status: 'not_configured' | 'sent' | 'failed';
+};
+
+export type LeadNotifications = {
+    /**
+     * Who gets the leads. `none` when nobody does.
+     */
+    kind: 'none' | 'slack' | 'discord' | 'webhook';
 };
 
 export type LeadStatusUpdate = {
@@ -897,6 +912,80 @@ export type UpdateQaPairResponses = {
 
 export type UpdateQaPairResponse = UpdateQaPairResponses[keyof UpdateQaPairResponses];
 
+export type GetLeadNotificationsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/admin/lead-notifications';
+};
+
+export type GetLeadNotificationsErrors = {
+    /**
+     * The site token, session, API key or password is missing or wrong.
+     */
+    401: Error;
+    /**
+     * The request comes from another origin.
+     */
+    403: Error;
+    /**
+     * Too many requests. The X-RateLimit-Reset header says when to try again.
+     */
+    429: Error;
+    /**
+     * Unexpected server error.
+     */
+    500: Error;
+};
+
+export type GetLeadNotificationsError = GetLeadNotificationsErrors[keyof GetLeadNotificationsErrors];
+
+export type GetLeadNotificationsResponses = {
+    /**
+     * The kind of receiver.
+     */
+    200: LeadNotifications;
+};
+
+export type GetLeadNotificationsResponse = GetLeadNotificationsResponses[keyof GetLeadNotificationsResponses];
+
+export type TestLeadNotificationData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/admin/lead-notifications/test';
+};
+
+export type TestLeadNotificationErrors = {
+    /**
+     * The site token, session, API key or password is missing or wrong.
+     */
+    401: Error;
+    /**
+     * The request comes from another origin.
+     */
+    403: Error;
+    /**
+     * Too many requests. The X-RateLimit-Reset header says when to try again.
+     */
+    429: Error;
+    /**
+     * Unexpected server error.
+     */
+    500: Error;
+};
+
+export type TestLeadNotificationError = TestLeadNotificationErrors[keyof TestLeadNotificationErrors];
+
+export type TestLeadNotificationResponses = {
+    /**
+     * The result.
+     */
+    200: LeadDelivery;
+};
+
+export type TestLeadNotificationResponse = TestLeadNotificationResponses[keyof TestLeadNotificationResponses];
+
 export type ListLeadsData = {
     body?: never;
     path?: never;
@@ -1093,6 +1182,59 @@ export type DeleteLeadResponses = {
 };
 
 export type DeleteLeadResponse = DeleteLeadResponses[keyof DeleteLeadResponses];
+
+export type NotifyLeadData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/admin/leads/{id}/notify';
+};
+
+export type NotifyLeadErrors = {
+    /**
+     * The request is invalid.
+     */
+    400: Error;
+    /**
+     * The site token, session, API key or password is missing or wrong.
+     */
+    401: Error;
+    /**
+     * The request comes from another origin.
+     */
+    403: Error;
+    /**
+     * There is no such resource.
+     */
+    404: Error;
+    /**
+     * The server is not set up for this request.
+     */
+    409: Error;
+    /**
+     * Too many requests. The X-RateLimit-Reset header says when to try again.
+     */
+    429: Error;
+    /**
+     * Unexpected server error.
+     */
+    500: Error;
+};
+
+export type NotifyLeadError = NotifyLeadErrors[keyof NotifyLeadErrors];
+
+export type NotifyLeadResponses = {
+    /**
+     * The updated lead.
+     */
+    200: {
+        lead: Lead;
+    };
+};
+
+export type NotifyLeadResponse = NotifyLeadResponses[keyof NotifyLeadResponses];
 
 export type UpdateLeadStatusData = {
     body: LeadStatusUpdate;

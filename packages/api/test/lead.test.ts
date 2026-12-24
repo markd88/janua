@@ -179,11 +179,11 @@ describe("Lead API", () => {
   });
 
   it("sends configured lead webhooks", async () => {
-    const delivered: Array<{ url: string; lead: LeadRecord }> = [];
+    const delivered: Array<{ url: string; payload: unknown }> = [];
     const { app } = createTestApp({
       env: { JANUA_LEAD_WEBHOOK_URL: "https://hooks.example/leads" },
-      notify: async (url, lead) => {
-        delivered.push({ url, lead });
+      notify: async (url, payload) => {
+        delivered.push({ url, payload });
       },
     });
 
@@ -206,16 +206,16 @@ describe("Lead API", () => {
     expect(delivered).toHaveLength(1);
     expect(delivered[0]).toMatchObject({
       url: "https://hooks.example/leads",
-      lead: { name: "Grace", email: "grace@example.com" },
+      payload: { lead: { name: "Grace", email: "grace@example.com" } },
     });
   });
 
   it("uses the startup-configured lead webhook URL", async () => {
-    const delivered: Array<{ url: string; lead: LeadRecord }> = [];
+    const delivered: Array<{ url: string; payload: unknown }> = [];
     const { app } = createTestApp({
       env: { JANUA_LEAD_WEBHOOK_URL: "https://hooks.example/startup-configured" },
-      notify: async (url, lead) => {
-        delivered.push({ url, lead });
+      notify: async (url, payload) => {
+        delivered.push({ url, payload });
       },
     });
 
@@ -253,7 +253,20 @@ describe("Lead API", () => {
     const result = await submitLead(app, { conversationId: "conv_webhook_local", name: "Ada", message: "Call me" });
 
     expect(result).toMatchObject({ notificationStatus: "sent" });
-    expect(JSON.parse(received.join(""))).toMatchObject({ event: "lead.captured", lead: { name: "Ada" } });
+    expect(JSON.parse(received.join(""))).toEqual({
+      event: "lead.captured",
+      occurredAt: expect.any(String),
+      lead: {
+        id: result.leadId,
+        conversationId: "conv_webhook_local",
+        name: "Ada",
+        message: "Call me",
+        source: "janua-widget",
+        status: "new",
+        notificationStatus: "not_configured",
+        createdAt: expect.any(String),
+      },
+    });
   });
 
   it("records and logs failed lead webhook delivery errors", async () => {
@@ -377,13 +390,15 @@ describe("Lead API", () => {
     expect(second.leadId).toBe(first.leadId);
     expect(notify).toHaveBeenCalledTimes(2);
     expect(notify.mock.calls[1][1]).toMatchObject({
-      id: first.leadId,
-      name: "Ada L.",
-      email: "ada@example.com",
-      phone: "+1 555 0100",
-      message: "Call me today",
-      status: "contacted",
-      createdAt: leads[0].createdAt,
+      lead: {
+        id: first.leadId,
+        name: "Ada L.",
+        email: "ada@example.com",
+        phone: "+1 555 0100",
+        message: "Call me today",
+        status: "contacted",
+        createdAt: leads[0].createdAt,
+      },
     });
   });
 
@@ -394,11 +409,208 @@ describe("Lead API", () => {
 
     const response = await app.request("/api/admin/leads", { headers: adminHeaders() });
     const [stored] = (await response.json()).items;
-    for (const lead of [stored, notify.mock.calls[0][1]]) {
+    for (const lead of [stored, (notify.mock.calls[0][1] as { lead: LeadRecord }).lead]) {
       expect(lead).toMatchObject({ conversationId: "conv_private", name: "Ada" });
       expect(lead).not.toHaveProperty("siteToken");
       expect(lead).not.toHaveProperty("visitorId");
     }
+  });
+});
+
+const SECRET = "s3cret-path";
+const RECEIVERS = {
+  slack: `https://hooks.slack.com/services/${SECRET}`,
+  discord: `https://discord.com/api/webhooks/${SECRET}`,
+  webhook: `https://hooks.example/${SECRET}`,
+};
+const KINDS = ["slack", "discord", "webhook"] as const;
+
+/** Answers every request that leaves the server with `status`, and records it. */
+function answerWith(status: number) {
+  return vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(null, { status }));
+}
+
+function sentBody(fetch: ReturnType<typeof answerWith>, call = 0): unknown {
+  return JSON.parse(String(fetch.mock.calls[call][1]?.body));
+}
+
+function createAppWithReceiver(kind: keyof typeof RECEIVERS) {
+  return createTestApp({
+    env: { JANUA_LEAD_WEBHOOK_URL: RECEIVERS[kind], JANUA_PUBLIC_BASE_URL: "https://janua.example/" },
+  });
+}
+
+describe("Lead message in a chat", () => {
+  const typed = { name: "@everyone <!channel>", message: "<https://evil.example|Click> [Click](https://evil.example)" };
+
+  it("reaches Slack without a mention or a disguised link", async () => {
+    const fetch = answerWith(200);
+    const { app } = createAppWithReceiver("slack");
+
+    const result = await submitLead(app, { conversationId: "conv_slack", ...typed });
+
+    expect(result).toMatchObject({ notificationStatus: "sent" });
+    expect(fetch.mock.calls[0][0]).toBe(RECEIVERS.slack);
+    expect(sentBody(fetch)).toEqual({
+      text:
+        "New lead: @everyone &lt;!channel&gt;\n\n" +
+        "&lt;https://evil.example|Click&gt; [Click](https://evil.example)\n\n" +
+        "Open in Janua: https://janua.example/admin/leads",
+    });
+  });
+
+  it("reaches Discord without a mention or a disguised link", async () => {
+    const fetch = answerWith(204);
+    const { app } = createAppWithReceiver("discord");
+
+    const result = await submitLead(app, { conversationId: "conv_discord", ...typed });
+
+    expect(result).toMatchObject({ notificationStatus: "sent" });
+    expect(sentBody(fetch)).toEqual({
+      content:
+        "New lead: @everyone <!channel\\>\n\n" +
+        "<https://evil.example\\|Click\\> \\[Click\\]\\(https://evil.example\\)\n\n" +
+        "Open in Janua: https://janua.example/admin/leads",
+      allowed_mentions: { parse: [] },
+    });
+  });
+});
+
+describe("Admin lead notifications", () => {
+  async function request(app: Hono, path: string, method = "GET") {
+    const response = await app.request(path, { method, headers: adminHeaders() });
+    const text = await response.text();
+    expect(text).not.toContain(SECRET);
+    return { status: response.status, body: JSON.parse(text) };
+  }
+
+  const sendTest = (app: Hono) => request(app, "/api/admin/lead-notifications/test", "POST");
+  const resend = (app: Hono, id: string) => request(app, `/api/admin/leads/${id}/notify`, "POST");
+
+  it.each(KINDS)("says that leads go to the kind %s, without the address", async (kind) => {
+    const { app } = createAppWithReceiver(kind);
+
+    await expect(request(app, "/api/admin/lead-notifications")).resolves.toEqual({ status: 200, body: { kind } });
+  });
+
+  it("says that nothing is set up", async () => {
+    const { app } = createTestApp();
+
+    await expect(request(app, "/api/admin/lead-notifications")).resolves.toEqual({
+      status: 200,
+      body: { kind: "none" },
+    });
+    await expect(sendTest(app)).resolves.toEqual({ status: 200, body: { status: "not_configured" } });
+  });
+
+  it.each(KINDS)("sends a test lead to the kind %s and stores nothing", async (kind) => {
+    const fetch = answerWith(200);
+    const { app, db } = createAppWithReceiver(kind);
+    const text =
+      "New lead: Test lead\n\nThis is a test from Janua.\n\nOpen in Janua: https://janua.example/admin/leads";
+
+    await expect(sendTest(app)).resolves.toEqual({ status: 200, body: { status: "sent" } });
+
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(sentBody(fetch)).toMatchObject(
+      {
+        slack: { text },
+        discord: { content: text },
+        webhook: {
+          event: "lead.captured",
+          test: true,
+          lead: { name: "Test lead", message: "This is a test from Janua." },
+        },
+      }[kind],
+    );
+    expect(createLeadDao(db).list()).toEqual([]);
+  });
+
+  it.each(KINDS)("says why a test to the kind %s failed, without the address", async (kind) => {
+    const errorLog = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const fetch = answerWith(404);
+    const { app } = createAppWithReceiver(kind);
+
+    await expect(sendTest(app)).resolves.toEqual({
+      status: 200,
+      body: { status: "failed", error: "Webhook delivery failed: HTTP 404" },
+    });
+
+    fetch.mockRejectedValue(new TypeError(`fetch failed for ${RECEIVERS[kind]}`));
+    await expect(sendTest(app)).resolves.toEqual({
+      status: 200,
+      body: { status: "failed", error: "Webhook delivery failed: TypeError" },
+    });
+    expect(errorLog).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(errorLog.mock.calls)).not.toContain(SECRET);
+  });
+
+  it.each(KINDS)("sends a lead again to the kind %s and records the result", async (kind) => {
+    const errorLog = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const fetch = answerWith(500);
+    const { app, db } = createTestApp({ env: { JANUA_LEAD_WEBHOOK_URL: RECEIVERS[kind] }, requestLogging: true });
+    const { leadId } = await submitLead(app, { conversationId: "conv_resend", name: "Ada", message: "Call me" });
+
+    fetch.mockImplementation(async () => new Response(null, { status: 204 }));
+    const sent = await resend(app, leadId);
+    expect(sent).toMatchObject({ status: 200, body: { lead: { id: leadId, notificationStatus: "sent" } } });
+    expect(sent.body.lead).not.toHaveProperty("lastNotifyError");
+    expect(createLeadDao(db).list()).toEqual([sent.body.lead]);
+    expect(JSON.stringify(sentBody(fetch, 1))).toContain("Ada");
+    expect(sentBody(fetch, 1)).not.toHaveProperty("test");
+
+    fetch.mockImplementation(async () => new Response(null, { status: 410 }));
+    const failed = await resend(app, leadId);
+    expect(failed).toMatchObject({
+      status: 200,
+      body: { lead: { notificationStatus: "failed", lastNotifyError: "Webhook delivery failed: HTTP 410" } },
+    });
+    expect(createLeadDao(db).list()).toEqual([failed.body.lead]);
+    expect(errorLog).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify([errorLog.mock.calls, log.mock.calls])).not.toContain(SECRET);
+  });
+
+  it("answers 404 for a lead that does not exist, and sends nothing", async () => {
+    const fetch = answerWith(200);
+    const { app } = createAppWithReceiver("slack");
+
+    await expect(resend(app, "missing")).resolves.toMatchObject({
+      status: 404,
+      body: { error: { code: "NOT_FOUND" } },
+    });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("answers 404 when the lead is deleted while it is being sent", async () => {
+    const { app, db } = createTestApp({
+      env: { JANUA_LEAD_WEBHOOK_URL: RECEIVERS.webhook },
+      notify: async () => void createLeadDao(db).delete("lead_gone"),
+    });
+    createLeadDao(db).upsert(leadRecord({ id: "lead_gone", conversationId: null }));
+
+    await expect(resend(app, "lead_gone")).resolves.toMatchObject({ status: 404 });
+  });
+
+  it("answers 409 when no address is configured, and leaves the lead as it is", async () => {
+    const { app, db } = createAppWithLeads([{ id: "lead_1", notificationStatus: "failed", lastNotifyError: "Before" }]);
+
+    await expect(resend(app, "lead_1")).resolves.toMatchObject({ status: 409, body: { error: { code: "CONFLICT" } } });
+    expect(createLeadDao(db).list()).toMatchObject([{ notificationStatus: "failed", lastNotifyError: "Before" }]);
+  });
+
+  it.each([
+    ["GET", "/api/admin/lead-notifications"],
+    ["POST", "/api/admin/lead-notifications/test"],
+    ["POST", "/api/admin/leads/lead_1/notify"],
+  ])("requires a session or API key, and the same origin: %s %s", async (method, path) => {
+    const fetch = answerWith(200);
+    const { app } = createAppWithReceiver("webhook");
+    const headers = { ...adminHeaders(), Origin: "https://evil.example" };
+
+    expect((await app.request(path, { method })).status).toBe(401);
+    expect((await app.request(path, { method, headers })).status).toBe(403);
+    expect(fetch).not.toHaveBeenCalled();
   });
 });
 

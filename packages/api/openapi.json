@@ -461,6 +461,7 @@
                   "REQUEST_TOO_LARGE",
                   "SITE_TOKEN_INVALID",
                   "NOT_FOUND",
+                  "CONFLICT",
                   "SERVER_ERROR"
                 ],
                 "type": "string"
@@ -628,6 +629,26 @@
         ],
         "type": "object"
       },
+      "LeadDelivery": {
+        "properties": {
+          "error": {
+            "description": "Why it failed. Never holds the webhook URL.",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "not_configured",
+              "sent",
+              "failed"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "type": "object"
+      },
       "LeadFormFieldConfig": {
         "properties": {
           "enabled": {
@@ -648,6 +669,24 @@
           "required",
           "label",
           "placeholder"
+        ],
+        "type": "object"
+      },
+      "LeadNotifications": {
+        "properties": {
+          "kind": {
+            "description": "Who gets the leads. `none` when nobody does.",
+            "enum": [
+              "none",
+              "slack",
+              "discord",
+              "webhook"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
         ],
         "type": "object"
       },
@@ -2489,6 +2528,152 @@
         ]
       }
     },
+    "/api/admin/lead-notifications": {
+      "get": {
+        "description": "Never returns the webhook URL, which can hold a secret.",
+        "operationId": "getLeadNotifications",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LeadNotifications"
+                }
+              }
+            },
+            "description": "The kind of receiver."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The site token, session, API key or password is missing or wrong."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request comes from another origin."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Too many requests. The X-RateLimit-Reset header says when to try again."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unexpected server error."
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "adminApiKey": []
+          },
+          {
+            "adminBearer": []
+          }
+        ],
+        "summary": "Get where new leads are sent",
+        "tags": [
+          "Leads"
+        ]
+      }
+    },
+    "/api/admin/lead-notifications/test": {
+      "post": {
+        "description": "Waits for the delivery. Nothing is stored. A failed delivery is a 200 with the status `failed`.",
+        "operationId": "testLeadNotification",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LeadDelivery"
+                }
+              }
+            },
+            "description": "The result."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The site token, session, API key or password is missing or wrong."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request comes from another origin."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Too many requests. The X-RateLimit-Reset header says when to try again."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unexpected server error."
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "adminApiKey": []
+          },
+          {
+            "adminBearer": []
+          }
+        ],
+        "summary": "Send a sample lead",
+        "tags": [
+          "Leads"
+        ]
+      }
+    },
     "/api/admin/leads": {
       "get": {
         "description": "The filter, search and sort apply to all leads, then the page is cut.",
@@ -2943,6 +3128,128 @@
           }
         ],
         "summary": "Delete a lead",
+        "tags": [
+          "Leads"
+        ]
+      }
+    },
+    "/api/admin/leads/{id}/notify": {
+      "post": {
+        "description": "Waits for the delivery. The lead's `notificationStatus` and `lastNotifyError` hold the result, also when it failed. Answers 409 when no lead webhook is configured.",
+        "operationId": "notifyLead",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "lead": {
+                      "$ref": "#/components/schemas/Lead"
+                    }
+                  },
+                  "required": [
+                    "lead"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The updated lead."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The site token, session, API key or password is missing or wrong."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request comes from another origin."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "There is no such resource."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The server is not set up for this request."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Too many requests. The X-RateLimit-Reset header says when to try again."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unexpected server error."
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "adminApiKey": []
+          },
+          {
+            "adminBearer": []
+          }
+        ],
+        "summary": "Send a lead's notification again",
         "tags": [
           "Leads"
         ]

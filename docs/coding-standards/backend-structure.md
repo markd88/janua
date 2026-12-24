@@ -17,7 +17,7 @@ How code in `packages/api/src` is organised, and where new code goes. For what t
 
 **Put code in `common/`** only when it knows nothing about any domain and either two or more domains need it (`common/http/pagination.ts`) or it applies to the whole app (`common/http/request-logging.ts`). Until then, keep it in the domain that uses it: moving it later is cheap, and an early shared version tends to fit only its first user. `common/trace/` does not meet this rule, because only `chat/` writes traces; do not take it as an example.
 
-**Put code in `clients/`** when it speaks to a system outside the process. A client receives plain values and knows no business rules: `clients/webhook/webhook-client.ts` posts any JSON payload to a URL, and `lead/lead-service.ts` decides what a lead event looks like.
+**Put code in `clients/`** when it speaks to a system outside the process. A client receives plain values and knows no business rules: `clients/webhook/webhook-client.ts` posts any JSON payload to a URL, `clients/webhook/webhook-format.ts` knows which JSON Slack and Discord take, and `lead/` decides what a lead event or message says.
 
 ## Layers
 

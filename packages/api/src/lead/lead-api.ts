@@ -8,7 +8,9 @@ import type { LeadService } from "./lead-service.js";
 import {
   LEAD_STATUSES,
   leadCountsSchema,
+  leadDeliverySchema,
   leadFilterSchema,
+  leadNotificationsSchema,
   leadSchema,
   leadSortSchema,
   NOTIFICATION_STATUSES,
@@ -115,6 +117,45 @@ const deleteLeadRoute = createRoute({
   responses: { 204: { description: "The lead is deleted." }, ...errorResponses(400, 401, 403, 404) },
 });
 
+const notifyLeadRoute = createRoute({
+  method: "post",
+  path: "/api/admin/leads/{id}/notify",
+  operationId: "notifyLead",
+  tags: ["Leads"],
+  summary: "Send a lead's notification again",
+  description:
+    "Waits for the delivery. The lead's `notificationStatus` and `lastNotifyError` hold the result, also when it " +
+    "failed. Answers 409 when no lead webhook is configured.",
+  security: ADMIN_SECURITY,
+  request: { params: idParamsSchema },
+  responses: {
+    200: jsonResponse("The updated lead.", z.object({ lead: leadSchema })),
+    ...errorResponses(400, 401, 403, 404, 409),
+  },
+});
+
+const getLeadNotificationsRoute = createRoute({
+  method: "get",
+  path: "/api/admin/lead-notifications",
+  operationId: "getLeadNotifications",
+  tags: ["Leads"],
+  summary: "Get where new leads are sent",
+  description: "Never returns the webhook URL, which can hold a secret.",
+  security: ADMIN_SECURITY,
+  responses: { 200: jsonResponse("The kind of receiver.", leadNotificationsSchema), ...errorResponses(401, 403) },
+});
+
+const testLeadNotificationRoute = createRoute({
+  method: "post",
+  path: "/api/admin/lead-notifications/test",
+  operationId: "testLeadNotification",
+  tags: ["Leads"],
+  summary: "Send a sample lead",
+  description: "Waits for the delivery. Nothing is stored. A failed delivery is a 200 with the status `failed`.",
+  security: ADMIN_SECURITY,
+  responses: { 200: jsonResponse("The result.", leadDeliverySchema), ...errorResponses(401, 403) },
+});
+
 export function createLeadApi({ leadService }: { leadService: LeadService }): OpenAPIHono {
   const api = createApiRouter();
 
@@ -146,6 +187,14 @@ export function createLeadApi({ leadService }: { leadService: LeadService }): Op
   api.openapi(updateLeadStatusRoute, (c) =>
     c.json({ lead: leadService.updateStatus(c.req.valid("param").id, c.req.valid("json").status) }, 200),
   );
+
+  api.openapi(notifyLeadRoute, async (c) =>
+    c.json({ lead: await leadService.resendNotification(c.req.valid("param").id) }, 200),
+  );
+
+  api.openapi(getLeadNotificationsRoute, (c) => c.json(leadService.getNotifications(), 200));
+
+  api.openapi(testLeadNotificationRoute, async (c) => c.json(await leadService.sendTestNotification(), 200));
 
   return api;
 }

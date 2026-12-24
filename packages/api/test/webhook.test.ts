@@ -2,6 +2,7 @@ import dns from "node:dns";
 import http from "node:http";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { assertSafeWebhookUrl, deliverWebhook } from "../src/clients/webhook/webhook-client.js";
+import { chatBody, webhookKind } from "../src/clients/webhook/webhook-format.js";
 import { listen } from "./public-network.js";
 
 const SETTING = "JANUA_LEAD_WEBHOOK_ALLOW_PRIVATE_NETWORK";
@@ -77,6 +78,35 @@ describe("LeadWebhook", () => {
 
   it("allows public HTTP(S) webhook targets", () => {
     expect(() => assertSafeWebhookUrl("https://hooks.example/leads")).not.toThrow();
+  });
+});
+
+describe("webhookKind", () => {
+  it.each([
+    ["", "none"],
+    ["https://hooks.slack.com/services/T0/B0/x", "slack"],
+    ["https://HOOKS.slack.com/services/T0/B0/x", "slack"],
+    ["https://discord.com/api/webhooks/1/x", "discord"],
+    ["https://discordapp.com/api/webhooks/1/x", "discord"],
+    ["https://discord.com/other", "webhook"],
+    ["https://discord.com/api/webhooks", "webhook"],
+    ["https://discord.com.evil.example/api/webhooks/1/x", "webhook"],
+    ["https://hooks.slack.com.evil.example/x", "webhook"],
+    ["https://evil.example/hooks.slack.com", "webhook"],
+    ["https://evil.example/?u=https://hooks.slack.com/", "webhook"],
+    ["http://n8n:5678/webhook/lead", "webhook"],
+  ])("takes %j for %s", (url, kind) => {
+    expect(webhookKind(url)).toBe(kind);
+  });
+});
+
+describe("chatBody", () => {
+  it("is what Slack takes", () => {
+    expect(chatBody("slack", "Hello")).toEqual({ text: "Hello" });
+  });
+
+  it("is what Discord takes, with every mention switched off", () => {
+    expect(chatBody("discord", "@everyone")).toEqual({ content: "@everyone", allowed_mentions: { parse: [] } });
   });
 });
 

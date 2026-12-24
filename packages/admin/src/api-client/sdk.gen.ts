@@ -2,7 +2,7 @@
 
 import { client } from './client.gen.js';
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client/index.js';
-import type { AdminLoginData, AdminLoginErrors, AdminLoginResponses, AdminLogoutData, AdminLogoutErrors, AdminLogoutResponses, CountLeadsData, CountLeadsErrors, CountLeadsResponses, CreateContentSourceData, CreateContentSourceErrors, CreateContentSourceResponses, CreateQaPairData, CreateQaPairErrors, CreateQaPairResponses, DeleteContentSourceData, DeleteContentSourceErrors, DeleteContentSourceResponses, DeleteLeadData, DeleteLeadErrors, DeleteLeadResponses, DeleteQaPairData, DeleteQaPairErrors, DeleteQaPairResponses, ExportLeadsData, ExportLeadsErrors, ExportLeadsResponses, GetAdminSessionData, GetAdminSessionErrors, GetAdminSessionResponses, GetAdminSettingsData, GetAdminSettingsErrors, GetAdminSettingsResponses, GetBusinessInfoData, GetBusinessInfoErrors, GetBusinessInfoResponses, GetContentSourceData, GetContentSourceErrors, GetContentSourceResponses, GetSiteSettingsData, GetSiteSettingsErrors, GetSiteSettingsResponses, GetWidgetSettingsData, GetWidgetSettingsErrors, GetWidgetSettingsResponses, ListContentSourcesData, ListContentSourcesErrors, ListContentSourcesResponses, ListConversationMessagesData, ListConversationMessagesErrors, ListConversationMessagesResponses, ListLeadsData, ListLeadsErrors, ListLeadsResponses, ListQaPairsData, ListQaPairsErrors, ListQaPairsResponses, RecrawlContentSourceData, RecrawlContentSourceErrors, RecrawlContentSourceResponses, SaveWidgetSettingsData, SaveWidgetSettingsErrors, SaveWidgetSettingsResponses, UpdateBusinessInfoData, UpdateBusinessInfoErrors, UpdateBusinessInfoResponses, UpdateContentSourceData, UpdateContentSourceErrors, UpdateContentSourceResponses, UpdateLeadStatusData, UpdateLeadStatusErrors, UpdateLeadStatusResponses, UpdateQaPairData, UpdateQaPairErrors, UpdateQaPairResponses } from './types.gen.js';
+import type { AdminLoginData, AdminLoginErrors, AdminLoginResponses, AdminLogoutData, AdminLogoutErrors, AdminLogoutResponses, CountLeadsData, CountLeadsErrors, CountLeadsResponses, CreateContentSourceData, CreateContentSourceErrors, CreateContentSourceResponses, CreateQaPairData, CreateQaPairErrors, CreateQaPairResponses, DeleteContentSourceData, DeleteContentSourceErrors, DeleteContentSourceResponses, DeleteLeadData, DeleteLeadErrors, DeleteLeadResponses, DeleteQaPairData, DeleteQaPairErrors, DeleteQaPairResponses, ExportLeadsData, ExportLeadsErrors, ExportLeadsResponses, GetAdminSessionData, GetAdminSessionErrors, GetAdminSessionResponses, GetAdminSettingsData, GetAdminSettingsErrors, GetAdminSettingsResponses, GetBusinessInfoData, GetBusinessInfoErrors, GetBusinessInfoResponses, GetContentSourceData, GetContentSourceErrors, GetContentSourceResponses, GetLeadNotificationsData, GetLeadNotificationsErrors, GetLeadNotificationsResponses, GetSiteSettingsData, GetSiteSettingsErrors, GetSiteSettingsResponses, GetWidgetSettingsData, GetWidgetSettingsErrors, GetWidgetSettingsResponses, ListContentSourcesData, ListContentSourcesErrors, ListContentSourcesResponses, ListConversationMessagesData, ListConversationMessagesErrors, ListConversationMessagesResponses, ListLeadsData, ListLeadsErrors, ListLeadsResponses, ListQaPairsData, ListQaPairsErrors, ListQaPairsResponses, NotifyLeadData, NotifyLeadErrors, NotifyLeadResponses, RecrawlContentSourceData, RecrawlContentSourceErrors, RecrawlContentSourceResponses, SaveWidgetSettingsData, SaveWidgetSettingsErrors, SaveWidgetSettingsResponses, TestLeadNotificationData, TestLeadNotificationErrors, TestLeadNotificationResponses, UpdateBusinessInfoData, UpdateBusinessInfoErrors, UpdateBusinessInfoResponses, UpdateContentSourceData, UpdateContentSourceErrors, UpdateContentSourceResponses, UpdateLeadStatusData, UpdateLeadStatusErrors, UpdateLeadStatusResponses, UpdateQaPairData, UpdateQaPairErrors, UpdateQaPairResponses } from './types.gen.js';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -279,6 +279,46 @@ export const updateQaPair = <ThrowOnError extends boolean = true>(options: Optio
 });
 
 /**
+ * Get where new leads are sent
+ *
+ * Never returns the webhook URL, which can hold a secret.
+ */
+export const getLeadNotifications = <ThrowOnError extends boolean = true>(options?: Options<GetLeadNotificationsData, ThrowOnError>): RequestResult<GetLeadNotificationsResponses, GetLeadNotificationsErrors, ThrowOnError, 'data'> => (options?.client ?? client).get<GetLeadNotificationsResponses, GetLeadNotificationsErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    security: [
+        {
+            in: 'cookie',
+            name: 'janua_admin_session',
+            type: 'apiKey'
+        },
+        { name: 'X-API-Key', type: 'apiKey' },
+        { scheme: 'bearer', type: 'http' }
+    ],
+    url: '/api/admin/lead-notifications',
+    ...options
+});
+
+/**
+ * Send a sample lead
+ *
+ * Waits for the delivery. Nothing is stored. A failed delivery is a 200 with the status `failed`.
+ */
+export const testLeadNotification = <ThrowOnError extends boolean = true>(options?: Options<TestLeadNotificationData, ThrowOnError>): RequestResult<TestLeadNotificationResponses, TestLeadNotificationErrors, ThrowOnError, 'data'> => (options?.client ?? client).post<TestLeadNotificationResponses, TestLeadNotificationErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    security: [
+        {
+            in: 'cookie',
+            name: 'janua_admin_session',
+            type: 'apiKey'
+        },
+        { name: 'X-API-Key', type: 'apiKey' },
+        { scheme: 'bearer', type: 'http' }
+    ],
+    url: '/api/admin/lead-notifications/test',
+    ...options
+});
+
+/**
  * List the leads, newest first unless sorted otherwise
  *
  * The filter, search and sort apply to all leads, then the page is cut.
@@ -351,6 +391,26 @@ export const deleteLead = <ThrowOnError extends boolean = true>(options: Options
         { scheme: 'bearer', type: 'http' }
     ],
     url: '/api/admin/leads/{id}',
+    ...options
+});
+
+/**
+ * Send a lead's notification again
+ *
+ * Waits for the delivery. The lead's `notificationStatus` and `lastNotifyError` hold the result, also when it failed. Answers 409 when no lead webhook is configured.
+ */
+export const notifyLead = <ThrowOnError extends boolean = true>(options: Options<NotifyLeadData, ThrowOnError>): RequestResult<NotifyLeadResponses, NotifyLeadErrors, ThrowOnError, 'data'> => (options.client ?? client).post<NotifyLeadResponses, NotifyLeadErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    security: [
+        {
+            in: 'cookie',
+            name: 'janua_admin_session',
+            type: 'apiKey'
+        },
+        { name: 'X-API-Key', type: 'apiKey' },
+        { scheme: 'bearer', type: 'http' }
+    ],
+    url: '/api/admin/leads/{id}/notify',
     ...options
 });
 

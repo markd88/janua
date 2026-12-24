@@ -81,6 +81,8 @@ Janua has no compatibility guarantees yet. Check these before upgrading.
 - `GET /api/admin/leads/counts` returns how many leads each status has.
 - `GET /api/admin/leads/export` downloads the leads as a CSV file, with the same `status` and `q` as the list. A value that a spreadsheet would run as a formula starts with `'`.
 - `DELETE /api/admin/leads/:id` deletes a lead. Its conversation is kept.
+- With the address of a Slack or Discord webhook in `JANUA_LEAD_WEBHOOK_URL`, each lead now arrives there as a readable message, with a link to the Admin when `JANUA_PUBLIC_BASE_URL` is set. Every other address gets the same JSON as before.
+- `GET /api/admin/lead-notifications` returns where leads are sent: `none`, `slack`, `discord` or `webhook`. `POST /api/admin/lead-notifications/test` sends a sample lead there, with `"test": true` in the JSON of a `webhook`, and returns the result. `POST /api/admin/leads/:id/notify` sends a lead again; without a configured webhook it returns 409 with the new error code `CONFLICT`.
 - The Admin page `Website Widget` now has a form for the look and the texts of the widget, with a preview that shows changes before they are saved.
 - `GET` and `PUT /api/admin/widget-settings` read and replace the widget settings: colour, position, theme, greeting, suggested questions, lead form fields and footer. Both also return `siteName`, the title of the widget.
 - The chat widget shows the suggested questions as buttons under the greeting until the visitor sends a first message, and follows `showBranding` and `showSources`. `data-branding="off"` and `data-sources="off"` on the script tag still turn them off.

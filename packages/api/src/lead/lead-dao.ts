@@ -112,6 +112,11 @@ export function createLeadDao(db: Database) {
       return { items: rows.map(toLeadRecord), pagination: { page, limit, total } };
     },
 
+    get(id: string): LeadRecord | undefined {
+      const row = db.select().from(leads).where(eq(leads.id, id)).get();
+      return row && toLeadRecord(row);
+    },
+
     countByStatus(): LeadCounts {
       const rows = db.select({ status: leads.status, total: count() }).from(leads).groupBy(leads.status).all();
       const totalOf = (status: LeadStatus) => rows.find((row) => row.status === status)?.total ?? 0;
@@ -128,11 +133,14 @@ export function createLeadDao(db: Database) {
       return row && toLeadRecord(row);
     },
 
-    updateNotification(id: string, status: NotificationStatus, error?: string): void {
-      db.update(leads)
+    updateNotification(id: string, status: NotificationStatus, error?: string): LeadRecord | undefined {
+      const row: LeadRow | undefined = db
+        .update(leads)
         .set({ notificationStatus: status, lastNotifyError: error ?? null })
         .where(eq(leads.id, id))
-        .run();
+        .returning()
+        .get();
+      return row && toLeadRecord(row);
     },
   };
 }

@@ -6,6 +6,7 @@ export const ERROR_CODES = [
   "REQUEST_TOO_LARGE",
   "SITE_TOKEN_INVALID",
   "NOT_FOUND",
+  "CONFLICT",
   "SERVER_ERROR",
 ] as const;
 
@@ -21,7 +22,7 @@ export type ApiErrorBody = {
 /** An expected failure. The central error handler turns it into its status, code and message. */
 export class AppError extends Error {
   constructor(
-    readonly status: 400 | 401 | 403 | 404 | 413 | 429 | 500,
+    readonly status: 400 | 401 | 403 | 404 | 409 | 413 | 429 | 500,
     readonly code: ErrorCode,
     message: string,
   ) {
@@ -51,6 +52,12 @@ export class ForbiddenError extends AppError {
 export class NotFoundError extends AppError {
   constructor(message: string) {
     super(404, "NOT_FOUND", message);
+  }
+}
+
+export class ConflictError extends AppError {
+  constructor(message: string) {
+    super(409, "CONFLICT", message);
   }
 }
 

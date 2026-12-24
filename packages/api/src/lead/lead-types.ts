@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { WEBHOOK_KINDS } from "../clients/webhook/webhook-format.js";
 
 export interface LeadFormInput {
   name: string;
@@ -80,12 +81,29 @@ export interface LeadCaptureResult {
   notificationStatus: NotificationStatus;
 }
 
-/** Tells the business about a new lead. A rejection is recorded on the lead. */
-export type LeadNotifier = (url: string, lead: LeadRecord) => Promise<void>;
+export const leadNotificationsSchema = z
+  .object({ kind: z.enum(WEBHOOK_KINDS).meta({ description: "Who gets the leads. `none` when nobody does." }) })
+  .meta({ id: "LeadNotifications" });
 
-/** The body posted to the lead webhook. */
+export type LeadNotifications = z.infer<typeof leadNotificationsSchema>;
+
+export const leadDeliverySchema = z
+  .object({
+    status: z.enum(NOTIFICATION_STATUSES),
+    error: z.string().optional().meta({ description: "Why it failed. Never holds the webhook URL." }),
+  })
+  .meta({ id: "LeadDelivery" });
+
+export type LeadDelivery = z.infer<typeof leadDeliverySchema>;
+
+/** Posts `payload` as JSON to the lead webhook. A rejection means that it was not delivered. */
+export type LeadNotifier = (url: string, payload: unknown) => Promise<void>;
+
+/** The body posted to a lead webhook that is not a chat. */
 export interface LeadCapturedEvent {
   event: "lead.captured";
+  /** Only in the test that the merchant sends. */
+  test?: true;
   occurredAt: string;
   lead: LeadRecord;
 }

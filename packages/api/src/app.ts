@@ -12,6 +12,7 @@ import { createChatApi, createChatRateLimitKeyResolver } from "./chat/chat-api.j
 import { createChatService } from "./chat/chat-service.js";
 import { crawlerUserAgent, createCrawler } from "./clients/crawler/crawler-client.js";
 import type { LlmClient } from "./clients/llm/llm-types.js";
+import { deliverWebhook } from "./clients/webhook/webhook-client.js";
 import type { AppConfig } from "./common/config/config-types.js";
 import { registerErrorHandler } from "./common/error/error-handler.js";
 import { createApiRouter } from "./common/http/api-router.js";
@@ -36,7 +37,7 @@ import type { Crawler } from "./knowledge/source-job-service.js";
 import { createSourceService } from "./knowledge/source-service.js";
 import { createLeadApi } from "./lead/lead-api.js";
 import { createLeadDao } from "./lead/lead-dao.js";
-import { createLeadService, deliverLeadWebhook } from "./lead/lead-service.js";
+import { createLeadService } from "./lead/lead-service.js";
 import type { LeadNotifier } from "./lead/lead-types.js";
 import { WIDGET_PREVIEW_PATH } from "./site/preview-page.js";
 import { createSettingsDao } from "./site/settings-dao.js";
@@ -47,7 +48,7 @@ export interface AppDependencies {
   config: AppConfig;
   db: Database;
   llm: LlmClient;
-  /** Sends new leads to the configured webhook. Tests replace it. */
+  /** Posts leads to the configured webhook. Tests replace it. */
   notify?: LeadNotifier;
   /** Reads the pages of websites. Tests replace it. */
   crawler?: Crawler;
@@ -61,8 +62,8 @@ export function createServices({
   config,
   db,
   llm,
-  notify = (url, lead) =>
-    deliverLeadWebhook(url, lead, { allowPrivateNetwork: config.leadCapture.webhookAllowPrivateNetwork }),
+  notify = (url, payload) =>
+    deliverWebhook(url, payload, { allowPrivateNetwork: config.leadCapture.webhookAllowPrivateNetwork }),
   crawler = createCrawler({ ...config.crawl, userAgent: crawlerUserAgent() }),
 }: AppDependencies) {
   const trace = new AgentTraceLogger({
@@ -97,6 +98,7 @@ export function createServices({
     conversationService,
     notify,
     webhookUrl: config.leadCapture.webhookUrl,
+    publicBaseUrl: config.publicBaseUrl,
   });
   const chatService = createChatService({ llm, siteService, knowledgeService, conversationService, config, trace });
   return {

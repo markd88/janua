@@ -15,6 +15,7 @@ const ERROR_DESCRIPTIONS = {
   401: "The site token, session, API key or password is missing or wrong.",
   403: "The request comes from another origin.",
   404: "There is no such resource.",
+  409: "The server is not set up for this request.",
   413: "The request body is larger than 100 KB.",
   429: "Too many requests. The X-RateLimit-Reset header says when to try again.",
   500: "Unexpected server error.",

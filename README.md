@@ -256,7 +256,7 @@ Janua finds FAQs and passages of your sources by the words of a question and, wi
 
 The settings for reading websites are described in [Teach the assistant from your website](#teach-the-assistant-from-your-website).
 
-Docker Compose reads environment variables from your shell and from `.env`. [`.env.example`](./.env.example) lists the common ones, including `JANUA_ADMIN_API_KEY` for the optional Admin API key and `JANUA_LEAD_WEBHOOK_URL` for lead notifications. Keep `OPENAI_API_KEY` there: it is not read from `config/agent-config.json`.
+Docker Compose reads environment variables from your shell and from `.env`. [`.env.example`](./.env.example) lists the common ones, including `JANUA_ADMIN_API_KEY` for the optional Admin API key and `JANUA_LEAD_WEBHOOK_URL` for lead notifications: with the address of a Slack or Discord webhook, each lead arrives there as a message, and any other address gets it as JSON. Keep `OPENAI_API_KEY` there: it is not read from `config/agent-config.json`.
 
 If your CRM or automation tool runs on the same machine or private network, the webhook URL may have an address such as `http://192.168.1.10:5678/lead`. Janua refuses such a URL at startup until you also set `JANUA_LEAD_WEBHOOK_ALLOW_PRIVATE_NETWORK=true` (off by default). In Docker, `localhost` is Janua's own container: use `host.docker.internal` for the host with Docker Desktop, or the name of a service on the same Docker network. Those names work without the setting.
 

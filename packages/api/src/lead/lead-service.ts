@@ -1,19 +1,22 @@
-import { deliverWebhook } from "../clients/webhook/webhook-client.js";
-import { BadRequestError, NotFoundError } from "../common/error/app-error.js";
+import { chatBody, webhookKind } from "../clients/webhook/webhook-format.js";
+import { BadRequestError, ConflictError, NotFoundError } from "../common/error/app-error.js";
 import { failureDetails, logFailure } from "../common/error/log-failure.js";
 import type { Page, PaginationInput } from "../common/http/pagination.js";
 import type { ConversationService } from "../conversation/conversation-service.js";
 import type { SiteService } from "../site/site-service.js";
 import { toCsv } from "./lead-csv-util.js";
 import type { LeadDao } from "./lead-dao.js";
+import { leadMessage } from "./lead-message-util.js";
 import {
   buildLeadForm,
   type LeadCapturedEvent,
   type LeadCaptureResult,
   type LeadCounts,
+  type LeadDelivery,
   type LeadFilter,
   type LeadFormConfig,
   type LeadFormInput,
+  type LeadNotifications,
   type LeadNotifier,
   type LeadRecord,
   type LeadSort,
@@ -30,6 +33,8 @@ export interface LeadServiceDependencies {
   notify: LeadNotifier;
   /** Leads are not sent anywhere when this is empty. */
   webhookUrl: string;
+  /** Messages in a chat have no link to the Admin when this is empty. */
+  publicBaseUrl: string;
 }
 
 export type LeadService = ReturnType<typeof createLeadService>;
@@ -40,7 +45,10 @@ export function createLeadService({
   conversationService,
   notify,
   webhookUrl,
+  publicBaseUrl,
 }: LeadServiceDependencies) {
+  const kind = webhookKind(webhookUrl);
+
   async function capture(input: LeadFormInput): Promise<LeadCaptureResult> {
     const { lead, ...result } = leadDao.upsert({
       id: crypto.randomUUID(),
@@ -55,19 +63,27 @@ export function createLeadService({
       notificationStatus: "not_configured",
       createdAt: new Date().toISOString(),
     });
-    if (!webhookUrl) return { ...result, notificationStatus: "not_configured" };
+    const { status, error } = await send(lead);
+    leadDao.updateNotification(result.id, status, error);
+    return { ...result, notificationStatus: status };
+  }
 
+  /** Never rejects: a failure is logged and returned, without the webhook URL. */
+  async function send(lead: LeadRecord, options: { isTest?: boolean } = {}): Promise<LeadDelivery> {
+    if (kind === "none") return { status: "not_configured" };
     try {
-      await notify(webhookUrl, lead);
-      leadDao.updateNotification(result.id, "sent");
-      return { ...result, notificationStatus: "sent" };
+      const payload =
+        kind === "webhook"
+          ? leadCapturedEvent(lead, options)
+          : chatBody(kind, leadMessage(lead, { kind, publicBaseUrl }));
+      await notify(webhookUrl, payload);
+      return { status: "sent" };
     } catch (error) {
       // Not error.message: it can hold the webhook URL, which may contain a secret.
       const { errorType, status, code } = failureDetails(error);
       const message = `Webhook delivery failed: ${status ? `HTTP ${status}` : (code ?? errorType)}`;
-      logFailure("lead.webhook_failed", error, { leadId: result.id, error: message });
-      leadDao.updateNotification(result.id, "failed", message);
-      return { ...result, notificationStatus: "failed" };
+      logFailure("lead.webhook_failed", error, { leadId: lead.id, error: message });
+      return { status: "failed", error: message };
     }
   }
 
@@ -115,17 +131,46 @@ export function createLeadService({
       if (!lead) throw new NotFoundError("Lead not found");
       return lead;
     },
+
+    getNotifications(): LeadNotifications {
+      return { kind };
+    },
+
+    /** Sends a sample lead the way a real one goes, and stores nothing. */
+    sendTestNotification(): Promise<LeadDelivery> {
+      return send(sampleLead(), { isTest: true });
+    },
+
+    /** Sends the stored lead again and records the result on it. Throws ConflictError when no webhook is configured. */
+    async resendNotification(id: string): Promise<LeadRecord> {
+      const lead = leadDao.get(id);
+      if (!lead) throw new NotFoundError("Lead not found");
+      if (kind === "none") throw new ConflictError("Lead notifications are not set up");
+
+      const { status, error } = await send(lead);
+      const updated = leadDao.updateNotification(id, status, error);
+      // Deleted in the meantime.
+      if (!updated) throw new NotFoundError("Lead not found");
+      return updated;
+    },
   };
 }
 
-/** The default `notify`: posts the lead to the webhook. */
-export async function deliverLeadWebhook(
-  url: string,
-  lead: LeadRecord,
-  options: { allowPrivateNetwork: boolean },
-): Promise<void> {
-  const event: LeadCapturedEvent = { event: "lead.captured", occurredAt: new Date().toISOString(), lead };
-  await deliverWebhook(url, event, options);
+function leadCapturedEvent(lead: LeadRecord, { isTest }: { isTest?: boolean }): LeadCapturedEvent {
+  return { event: "lead.captured", ...(isTest && { test: true }), occurredAt: new Date().toISOString(), lead };
+}
+
+function sampleLead(): LeadRecord {
+  return {
+    id: "test",
+    conversationId: null,
+    name: "Test lead",
+    message: "This is a test from Janua.",
+    source: "janua-widget",
+    status: "new",
+    notificationStatus: "not_configured",
+    createdAt: new Date().toISOString(),
+  };
 }
 
 /**
