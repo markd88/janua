@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { Parser } from "htmlparser2";
+import { describe, expect, it, vi } from "vitest";
 import { MarkupError } from "../src/clients/crawler/markup-util.js";
 import { parseSitemap } from "../src/clients/crawler/sitemap.js";
 
@@ -40,12 +41,14 @@ describe("parseSitemap", () => {
     const xml = `<urlset><url>${"<loc>x</loc>".repeat(20_000)}</url></urlset>`;
     const pages = (await parseSitemap(xml, 15_000, signal))?.pages;
     expect(pages).toHaveLength(15_000);
-    expect(performance.now() - startedAt).toBeLessThan(2_000);
+    expect(performance.now() - startedAt).toBeLessThan(3_000);
   });
 
   it("refuses a sitemap that is nested very deeply, at once", async () => {
-    const startedAt = performance.now();
+    const write = vi.spyOn(Parser.prototype, "write");
     await expect(parseSitemap("<br>".repeat(500_000), 100, signal)).rejects.toThrow(MarkupError);
-    expect(performance.now() - startedAt).toBeLessThan(1_000);
+    // After the first of over 60 pieces.
+    expect(write).toHaveBeenCalledTimes(1);
+    write.mockRestore();
   });
 });

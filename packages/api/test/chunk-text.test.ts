@@ -78,6 +78,20 @@ describe("chunkText", () => {
     expect(passages.map((passage) => passage.heading)).toEqual(["Massage", "Facial"]);
   });
 
+  it("cuts a page title and a heading to 200 characters, between words where there are any", () => {
+    const [words] = chunkText({
+      pageTitle: "title ".repeat(1_000),
+      sections: [{ heading: "heading ".repeat(1_000), text: "Text" }],
+    });
+    expect(words.pageTitle).toMatch(/^(title )+title…$/);
+    expect(words.heading).toMatch(/^(heading )+heading…$/);
+    expect(words.pageTitle.length).toBeLessThanOrEqual(200);
+    expect(words.heading.length).toBeLessThanOrEqual(200);
+
+    const [exact] = chunkText({ pageTitle: "x".repeat(200), sections: [{ heading: "y".repeat(201), text: "Text" }] });
+    expect(exact).toMatchObject({ pageTitle: "x".repeat(200), heading: `${"y".repeat(199)}…` });
+  });
+
   it("returns nothing for empty input", () => {
     expect(chunkText({ pageTitle: "T", sections: [] })).toEqual([]);
     expect(chunkText({ pageTitle: "T", sections: [{ heading: "Empty", text: " \n\n " }] })).toEqual([]);

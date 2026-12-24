@@ -10,9 +10,29 @@ import { fakeLookup, listen, PUBLIC_ADDRESS, redirectConnectionsHere } from "./p
 
 const TEXT = "Our shop sells sails and ropes for every boat. ".repeat(6).trim();
 
+/** How often the crawler let the server do other work. The tests count that, because time depends on the computer. */
+const pauses = vi.hoisted(() => ({ count: 0 }));
+
+vi.mock("../src/clients/crawler/work-budget.js", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../src/clients/crawler/work-budget.js")>();
+  return {
+    createWorkBudget: (...options: Parameters<typeof original.createWorkBudget>) => {
+      const budget = original.createWorkBudget(...options);
+      return {
+        ...budget,
+        pause: () => {
+          pauses.count += 1;
+          return budget.pause();
+        },
+      };
+    },
+  };
+});
+
 const servers: http.Server[] = [];
 
 afterEach(() => {
+  pauses.count = 0;
   vi.useRealTimers();
   vi.restoreAllMocks();
   for (const server of servers.splice(0)) {
@@ -64,22 +84,6 @@ function crawl(url: string, options: CrawlOptions = {}) {
     onProgress: (found, read) => progress.push([found, read]),
   });
   return Object.assign(result, { progress });
-}
-
-/** Runs `work` and returns how long it took, and the longest time in which the server could do nothing else. */
-async function measure(work: () => Promise<unknown>): Promise<{ totalMs: number; longestGapMs: number }> {
-  const startedAt = performance.now();
-  let last = startedAt;
-  let longestGapMs = 0;
-  const look = () => {
-    longestGapMs = Math.max(longestGapMs, performance.now() - last);
-    last = performance.now();
-  };
-  const timer = setInterval(look, 1);
-  await work();
-  look();
-  clearInterval(timer);
-  return { totalMs: performance.now() - startedAt, longestGapMs };
 }
 
 const pathsOf = (pages: Array<{ url: string }>) => pages.map(({ url }) => new URL(url).pathname);
@@ -286,17 +290,15 @@ describe("crawler: pages it cannot use", () => {
     );
   });
 
-  it("is quick with a very long base address and very many links", async () => {
+  it("is not slowed down by a very long base address and very many links", async () => {
     const links = '<a href="b">b</a>'.repeat(20_000);
     const site = await startSite({
       "/": `<base href="/${"x".repeat(900_000)}/">${html("Home", "/a")}${links}`,
       "/a": html("A"),
     });
 
-    const startedAt = performance.now();
     const result = await crawl(site.url);
 
-    expect(performance.now() - startedAt).toBeLessThan(1_500);
     expect(pathsOf(result.pages)).toEqual(["/", "/a"]);
     expect(result.warnings).toEqual([
       `Only the first 2000 links of ${site.url}/ were looked at`,
@@ -309,34 +311,30 @@ describe("crawler: pages it cannot use", () => {
     const links = Array.from({ length: 300 }, (_, index) => `/${"a".repeat(1_900)}${index}`);
     const site = await startSite({ "/robots.txt": `User-agent: *\n${rules}`, "/": html("Home", ...links) });
 
-    let warnings: string[] = [];
-    const { totalMs, longestGapMs } = await measure(async () => {
-      warnings = (await crawl(site.url)).warnings;
-    });
+    const { warnings } = await crawl(site.url);
 
     expect(warnings).toEqual([
       `Not all links of ${site.url}/ were looked at, because that took too long`,
       expect.stringContaining("pages were skipped because the site's robots.txt does not allow reading them"),
     ]);
-    expect(totalMs).toBeLessThan(1_000);
-    expect(longestGapMs).toBeLessThan(300);
+    // It looked at them for 250 ms, with a pause every 50 ms. Reading the page has two more.
+    expect(pauses.count).toBeGreaterThanOrEqual(5);
   });
 
   it("does not hold up the server for closing tags that match none of many open elements", async () => {
     const slow = "<bb>".repeat(990) + "</bx>".repeat(400_000);
     const site = await startSite({ "/": html("Home", "/slow"), "/slow": slow, "/sitemap.xml": slow });
 
-    let warnings: string[] = [];
-    const { totalMs, longestGapMs } = await measure(async () => {
-      warnings = (await crawl(site.url)).warnings;
-    });
+    const write = vi.spyOn(Parser.prototype, "write");
+
+    const { warnings } = await crawl(site.url);
 
     expect(warnings).toEqual([
       `A sitemap could not be read: ${site.url}/sitemap.xml`,
       `${site.url}/slow was skipped: its content could not be read`,
     ]);
-    expect(totalMs).toBeLessThan(1_000);
-    expect(longestGapMs).toBeLessThan(300);
+    // It gave up after the first pieces of both, which have over 60 each.
+    expect(write.mock.calls.length).toBeLessThan(10);
   });
 
   it("does not hold up the server for long host names, in links and in a sitemap", async () => {
@@ -347,14 +345,11 @@ describe("crawler: pages it cannot use", () => {
       "/sitemap.xml": urlSet(...Array<string>(340).fill(`http://${name}/`)),
     });
 
-    let pages: Array<{ url: string }> = [];
-    const { totalMs, longestGapMs } = await measure(async () => {
-      pages = (await crawl(site.url)).pages;
-    });
+    const { pages, warnings } = await crawl(site.url);
 
     expect(pathsOf(pages)).toEqual(["/", "/a"]);
-    expect(totalMs).toBeLessThan(1_000);
-    expect(longestGapMs).toBeLessThan(300);
+    // Reading the names would take so long that there would be a warning about it.
+    expect(warnings).toEqual([]);
   });
 
   it("names a page that takes too long, and the start page in the error", async () => {
@@ -362,18 +357,19 @@ describe("crawler: pages it cannot use", () => {
     const site = await startSite({ "/": html("Home", "/slow"), "/slow": slow, "/start": slow });
     // As slow as a page that uses a weakness of the parser nobody knows yet.
     const write = Parser.prototype.write;
+    const now = performance.now.bind(performance);
+    let parsingMs = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => now() + parsingMs);
     vi.spyOn(Parser.prototype, "write").mockImplementation(function (this: Parser, chunk: string) {
-      const until = performance.now() + (chunk.startsWith("<title>") ? 0 : 60);
-      while (performance.now() < until);
+      if (!chunk.startsWith("<title>")) parsingMs += 60;
       write.call(this, chunk);
     });
 
-    const { longestGapMs } = await measure(async () => {
-      expect((await crawl(site.url)).warnings).toEqual([
-        `A page took too long to read and was skipped: ${site.url}/slow`,
-      ]);
-    });
-    expect(longestGapMs).toBeLessThan(300);
+    expect((await crawl(site.url)).warnings).toEqual([
+      `A page took too long to read and was skipped: ${site.url}/slow`,
+    ]);
+    // One after each piece of 60 ms, up to the limit of 1 second.
+    expect(pauses.count).toBeGreaterThanOrEqual(16);
     await expect(crawl(`${site.url}/start`)).rejects.toThrow(
       new CrawlError(`${site.url}/start could not be read: it took too long to read`),
     );

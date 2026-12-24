@@ -1,3 +1,4 @@
+import { cutTitle } from "../../common/text/cut-title.js";
 import {
   isElement,
   parseMarkup,
@@ -9,6 +10,7 @@ import {
 } from "./markup-util.js";
 import { createWorkBudget, type WorkBudget } from "./work-budget.js";
 
+/** The title and the headings are cut to 200 characters. */
 export interface PageText {
   title: string;
   sections: Array<{ heading: string; text: string }>;
@@ -68,7 +70,7 @@ function createFirstText(name: string) {
       } else if (isElement(node) && node.name === name) {
         depth += isEnd ? -1 : 1;
         if (depth > 0) return;
-        found = toOneLine(text);
+        found = cutTitle(toOneLine(text));
         text = "";
       }
     },
@@ -114,7 +116,7 @@ async function readSections(roots: MarkupNode[], budget: WorkBudget): Promise<Pa
   }
   await budget.pause();
   return sections
-    .map(({ heading, text }) => ({ heading: toOneLine(heading), text: tidy(text) }))
+    .map(({ heading, text }) => ({ heading: cutTitle(toOneLine(heading)), text: tidy(text) }))
     .filter(({ heading, text }) => heading || text);
 }
 

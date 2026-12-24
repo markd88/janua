@@ -1,3 +1,4 @@
+import { cutTitle } from "../common/text/cut-title.js";
 import type { PassageDraft } from "./knowledge-types.js";
 
 export const MAX_PASSAGE_CHARACTERS = 1_200;
@@ -15,15 +16,18 @@ interface Unit {
 
 /**
  * Cuts sections into passages of at most `maxCharacters`: at paragraph ends, in a longer paragraph at sentence and
- * line ends, and in a longer sentence between words. A passage that occurs twice is returned once.
+ * line ends, and in a longer sentence between words. A passage that occurs twice is returned once. Titles and headings
+ * are cut to 200 characters.
  */
 export function chunkText(
   input: { pageTitle: string; pageUrl?: string; sections: TextSection[] },
   maxCharacters = MAX_PASSAGE_CHARACTERS,
 ): PassageDraft[] {
-  const { pageTitle, pageUrl } = input;
+  const { pageUrl } = input;
+  const pageTitle = cutTitle(input.pageTitle);
   const passages = new Map<string, PassageDraft>();
-  for (const { heading, text } of input.sections) {
+  for (const { heading: fullHeading, text } of input.sections) {
+    const heading = cutTitle(fullHeading);
     for (const content of pack(splitIntoUnits(text, maxCharacters), maxCharacters)) {
       passages.set(JSON.stringify([heading, content]), { pageTitle, pageUrl, heading, content });
     }

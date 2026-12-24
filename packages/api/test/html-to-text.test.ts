@@ -1,6 +1,11 @@
-import { describe, expect, it, vi } from "vitest";
+import { Parser } from "htmlparser2";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { htmlToText } from "../src/clients/crawler/html-to-text.js";
-import { MarkupError, MarkupTimeoutError } from "../src/clients/crawler/markup-util.js";
+import { MarkupTimeoutError } from "../src/clients/crawler/markup-util.js";
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 const read = (html: string) => htmlToText(html, new AbortController().signal);
 
@@ -8,6 +13,9 @@ async function textOf(html: string): Promise<string> {
   const { sections } = await read(html);
   return sections.map((section) => section.text).join("|");
 }
+
+/** Over 20 times what each page takes on a developer's computer, so that a busy or slow one passes too. */
+const LIMIT_MS = 3_000;
 
 describe("htmlToText", () => {
   it("cuts a page into sections at its headings", async () => {
@@ -80,11 +88,16 @@ describe("htmlToText", () => {
     ["empty headings inside each other", "<h1>".repeat(900) + "<br>".repeat(170_000)],
     ["many headings", "<h1>a</h1>".repeat(70_000)],
     ["1,000 closing tags without an opening one", "<bb>".repeat(990) + "</bx>".repeat(1_000)],
-  ])("is quick with %s", async (_, html) => {
-    const startedAt = performance.now();
-    await read(html);
-    expect(performance.now() - startedAt).toBeLessThan(1_500);
-  });
+  ])(
+    "is quick with %s",
+    async (_, html) => {
+      const startedAt = performance.now();
+      await read(html);
+      // Far more than it takes, and far less than with a step that looks again at what is inside each element.
+      expect(performance.now() - startedAt).toBeLessThan(LIMIT_MS);
+    },
+    60_000,
+  );
 
   it.each([
     ["open elements", "<div>".repeat(400_000)],
@@ -99,9 +112,11 @@ describe("htmlToText", () => {
     // The parser keeps a list of these that closing the element around them does not shorten.
     ["elements that switch between SVG and HTML", "<b><desc></b>".repeat(150_000)],
   ])("refuses a page made to be slow at once: %s", async (_, html) => {
-    const startedAt = performance.now();
-    await expect(read(html)).rejects.toThrow(MarkupError);
-    expect(performance.now() - startedAt).toBeLessThan(1_000);
+    const write = vi.spyOn(Parser.prototype, "write");
+    // Not a MarkupTimeoutError, which is for what no other limit stops.
+    await expect(read(html)).rejects.toMatchObject({ name: "MarkupError" });
+    // After the first pieces of 32 KB, of 20 to 120.
+    expect(write.mock.calls.length).toBeLessThan(10);
   });
 
   it("reads an ordinary page of 2 MB completely", async () => {
@@ -122,7 +137,13 @@ describe("htmlToText", () => {
     vi.spyOn(performance, "now").mockImplementation(() => (now += 30));
 
     await expect(read("<p>a</p>".repeat(100_000))).rejects.toThrow(MarkupTimeoutError);
-    vi.restoreAllMocks();
+  });
+
+  it("keeps a page that was parsed to its end, however long that took", async () => {
+    let now = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => (now += 5_000));
+
+    expect(await textOf("<p>All of it</p>")).toBe("All of it");
   });
 
   it("stops with the reason of the signal", async () => {
@@ -131,5 +152,22 @@ describe("htmlToText", () => {
     const reading = htmlToText("<h1>a</h1>".repeat(1_000), controller.signal);
     controller.abort(reason);
     await expect(reading).rejects.toBe(reason);
+  });
+});
+
+describe("titles and headings of any length", () => {
+  it("are cut to 200 characters", async () => {
+    const page = await read(
+      `<title>${"title ".repeat(80_000)}</title><h2>${"heading ".repeat(40_000)}</h2><p>Text</p>`,
+    );
+
+    expect(page.title).toMatch(/^(title )+title…$/);
+    expect(page.title.length).toBeLessThanOrEqual(200);
+    expect(page.sections).toEqual([{ heading: expect.stringMatching(/^(heading )+heading…$/), text: "Text" }]);
+    expect(page.sections[0]!.heading.length).toBeLessThanOrEqual(200);
+  });
+
+  it("are cut from the first h1 too, when that is the title", async () => {
+    expect((await read(`<h1>${"x".repeat(300_000)}</h1>`)).title).toBe(`${"x".repeat(199)}…`);
   });
 });

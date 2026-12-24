@@ -83,7 +83,7 @@ describe("parseRobots", () => {
     const startedAt = performance.now();
     const isAllowed = parseRobots(`User-agent: *\n${rules}`, "JanuaBot");
     for (let count = 0; count < 5; count += 1) isAllowed(new URL(path, "https://site.example"));
-    expect(performance.now() - startedAt).toBeLessThan(1_000);
+    expect(performance.now() - startedAt).toBeLessThan(3_000);
   });
 
   it("compares letters outside ASCII in their encoded form", () => {

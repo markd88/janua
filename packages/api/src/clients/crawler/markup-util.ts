@@ -2,8 +2,8 @@ import { DomHandler, Parser } from "htmlparser2";
 import { createWorkBudget, type WorkBudget } from "./work-budget.js";
 
 const CHUNK_CHARACTERS = 32 * 1024;
-/** About eight times what the parser needs for an ordinary page of 2 MB on a developer's computer. */
-const MAX_PARSE_MS = 250;
+/** About thirty times what the parser needs for an ordinary page of 2 MB on a developer's computer. */
+const MAX_PARSE_MS = 1_000;
 /** Twice as many as browsers accept. The parser gets slower with every open element, and the whole server waits. */
 const MAX_DEPTH = 1_000;
 /** More than any real page has, and few enough for the list described at `LimitedDomHandler`. */
@@ -88,7 +88,9 @@ export async function parseMarkup(
   const budget = createWorkBudget(signal, MAX_PARSE_MS);
   for (let start = 0; start < markup.length; start += CHUNK_CHARACTERS) {
     parser.write(markup.slice(start, start + CHUNK_CHARACTERS));
-    if (budget.isSpent()) throw new MarkupTimeoutError("The markup took too long to parse");
+    // What is parsed to its end is used, however long that took.
+    const isLast = start + CHUNK_CHARACTERS >= markup.length;
+    if (!isLast && budget.isSpent()) throw new MarkupTimeoutError("The markup took too long to parse");
     if (budget.needsPause()) await budget.pause();
   }
   parser.end();
