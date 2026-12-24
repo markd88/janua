@@ -470,9 +470,9 @@ describe("Lead message in a chat", () => {
     expect(result).toMatchObject({ notificationStatus: "sent" });
     expect(sentBody(fetch)).toEqual({
       content:
-        "New lead: @everyone <!channel\\>\n\n" +
+        "New lead: @everyone \\<!channel\\>\n\n" +
         "Open in Janua: https://janua.example/admin/leads\n\n" +
-        "Message:\n<https://evil.example|Click> \\[Click\\]\\(https://evil.example)",
+        "Message:\n\\<https://evil.example|Click \\> \\[Click\\]\\(https://evil.example)",
       allowed_mentions: { parse: [] },
       flags: 4,
     });

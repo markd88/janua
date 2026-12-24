@@ -165,11 +165,15 @@ Janua can send each lead to Slack, to Discord or to another service. You need on
    JANUA_LEAD_WEBHOOK_URL=https://hooks.slack.com/services/...
    ```
 
+   If you have a `config/agent-config.json` and its `leadCapture.webhookUrl` is not empty, Janua uses that address instead of the one in `.env`.
+
 3. Start Janua again with the new setting. `docker compose restart` is not enough, because it does not read `.env` again. Leave out `--profile ollama` if you do not use Ollama.
 
    ```bash
    docker compose --profile ollama up -d app
    ```
+
+   Settings that you typed in front of the start command, such as `JANUA_LLM_PROVIDER=openai OPENAI_API_KEY=sk-...`, are not saved: type them in front of this command again, or put them into `.env` first.
 
 4. In Admin, open `Lead Inbox`, click `Notifications` and then `Send a test`.
 

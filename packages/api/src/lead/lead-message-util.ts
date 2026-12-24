@@ -12,8 +12,6 @@ interface ChatRules {
 
 const CHAT_RULES: Record<ChatKind, ChatRules> = {
   slack: {
-    // Enough to stop mentions and links with another text. `*` and `_` can still make a text bold or italic, which only
-    // changes its look, and Slack has no escape for them.
     escape: escapeForSlack,
     escapeLines: escapeForSlack,
     maxCharacters: Infinity,
@@ -47,19 +45,36 @@ export function leadMessage(lead: LeadRecord, options: { kind: ChatKind; publicB
   return cut(cut(details, maxCharacters - heading.length - 1) + heading + message, maxCharacters);
 }
 
+/**
+ * The entities stop mentions, quotes and links with another text. Slack has no escape for its other marks. Three
+ * backticks open a code block, which can span lines and so enclose Janua's own: a zero-width space between neighbours
+ * prevents that. `*`, `_`, `~` and a single backtick stay, because they only change the look of the visitor's own line.
+ */
 function escapeForSlack(text: string): string {
-  return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+  return text
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replace(/`(?=`)/g, "`\u200B");
 }
 
 /**
  * Escapes markdown, so that the text shows as typed and `[text](address)` does not hide an address. In a link Discord
  * would show the backslashes and open the wrong address, so there only the brackets change, to what they are in an
- * address. As for Discord, a link ends at a space or a "<".
+ * address. As for Discord, a link ends at a space or a "<", and has no punctuation at its end.
+ *
+ * A "<" or ">" after a link gets a space before it. Otherwise Discord would take the backslash into the link, and the
+ * "<" could open a `<https://...>`, after which marks count again. This holds for any `scheme://`, because Discord
+ * knows more of them than these two.
  */
 function escapeForDiscord(text: string): string {
-  return text.replace(/(https?:\/\/[^\s<]+)|[\\*_~`|>[\]()#]/g, (match, link?: string) =>
-    link ? link.replaceAll("[", "%5B").replaceAll("]", "%5D") : `\\${match}`,
-  );
+  return text
+    .replace(/(?<=:\/\/[^\s<>]*)[<>]/g, " $&")
+    .replace(
+      /(https?:\/\/[^\s<]+[^\s<.,:;"'\]])([.,:;"'\]]*)|[\\*_~`|<>[\]()#]/g,
+      (match, link?: string, punctuation?: string) =>
+        link ? `${link.replaceAll("[", "%5B").replaceAll("]", "%5D")}${punctuation}` : `\\${match}`,
+    );
 }
 
 /** A line break in a detail could pass for the next detail. */

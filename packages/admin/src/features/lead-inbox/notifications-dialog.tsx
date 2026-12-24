@@ -50,11 +50,13 @@ function NotificationSettings() {
         {kind ? <p className="font-medium">{kindTexts[kind]}</p> : null}
         {kind === "none" ? (
           <p>
-            Set JANUA_LEAD_WEBHOOK_URL to a Slack or Discord webhook address, or to your own, and restart Janua. The
+            Set JANUA_LEAD_WEBHOOK_URL to a Slack or Discord webhook address, or to your own, and start Janua again. The
             README has the steps.
           </p>
         ) : null}
-        {result?.status === "sent" ? <p>Test sent. Check the channel.</p> : null}
+        {result?.status === "sent" ? (
+          <p>Test sent. Check {kind === "webhook" ? "your receiver" : "the channel"}.</p>
+        ) : null}
         {result?.status === "failed" ? <p className="text-destructive">The test failed: {result.error}</p> : null}
       </div>
       {error ? <ErrorMessage message={error.message} /> : null}

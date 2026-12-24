@@ -1163,7 +1163,7 @@ describe("deleting a lead", () => {
 
 describe("the Notifications dialog", () => {
   const notSetUp =
-    "Set JANUA_LEAD_WEBHOOK_URL to a Slack or Discord webhook address, or to your own, and restart Janua. " +
+    "Set JANUA_LEAD_WEBHOOK_URL to a Slack or Discord webhook address, or to your own, and start Janua again. " +
     "The README has the steps.";
 
   async function openDialog(user: UserEvent) {
@@ -1172,10 +1172,10 @@ describe("the Notifications dialog", () => {
   }
 
   it.each([
-    ["slack", "New leads are sent to Slack."],
-    ["discord", "New leads are sent to Discord."],
-    ["webhook", "New leads are sent to your webhook."],
-  ] as const)("says where leads are sent for %s, and sends a test", async (notificationKind, text) => {
+    ["slack", "New leads are sent to Slack.", "Test sent. Check the channel."],
+    ["discord", "New leads are sent to Discord.", "Test sent. Check the channel."],
+    ["webhook", "New leads are sent to your webhook.", "Test sent. Check your receiver."],
+  ] as const)("says where leads are sent for %s, and sends a test", async (notificationKind, text, sent) => {
     const { requests } = createFakeServer({ notificationKind });
     const { user } = renderAdmin();
     const dialog = await openDialog(user);
@@ -1183,7 +1183,7 @@ describe("the Notifications dialog", () => {
 
     await user.click(dialog.getByRole("button", { name: "Send a test" }));
 
-    expect(await dialog.findByText("Test sent. Check the channel.")).toBeVisible();
+    expect(await dialog.findByText(sent)).toBeVisible();
     expect(requests.filter(({ path }) => path === "/api/admin/lead-notifications/test")).toHaveLength(1);
     await user.click(dialog.getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();

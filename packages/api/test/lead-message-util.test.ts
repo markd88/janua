@@ -88,6 +88,16 @@ describe("leadMessage for Slack", () => {
     );
   });
 
+  it.each([
+    ["```", "`\u200B`\u200B`"],
+    ["````", "`\u200B`\u200B`\u200B`"],
+    ["a ` b `c`", "a ` b `c`"],
+  ])("lets %s in two values not enclose Janua's lines in a code block", (typed, sent) => {
+    const text = leadMessage(lead({ name: typed, message: typed }), { kind: "slack", publicBaseUrl: PUBLIC_BASE_URL });
+
+    expect(text).toBe(`New lead: ${sent}${LINK}\n\nMessage:\n${sent}`);
+  });
+
   it("counts the characters the visitor typed, not their escapes", () => {
     expect(slack({ message: "&".repeat(1_500) })).toBe(`New lead: Ada\n\nMessage:\n${"&amp;".repeat(999)}…`);
   });
@@ -122,11 +132,38 @@ describe("leadMessage for Discord", () => {
 
   // Discord ends a link at "<", and may not take what follows "https://" for one.
   it.each([
-    ["https://a.example/<[Click](https://evil.example)", "https://a.example/<\\[Click\\]\\(https://evil.example)"],
+    ["https://a.example/<[Click](https://evil.example)", "https://a.example/ \\<\\[Click\\]\\(https://evil.example)"],
+    ["https://a)[b](https://evil.example)", "https://a)%5Bb%5D(https://evil.example)"],
     ["https://[Click](https://evil.example)", "https://%5BClick%5D(https://evil.example)"],
     ["https://a.example/?tag[]=b", "https://a.example/?tag%5B%5D=b"],
   ])("leaves no way to hide an address in %s", (typed, sent) => {
     expect(discord({ message: typed })).toBe(`New lead: Ada\n\nMessage:\n${sent}`);
+  });
+
+  it.each([
+    ["<https://a.b>```", "\\<https://a.b \\>\\`\\`\\`"],
+    ["<https://a.b>||", "\\<https://a.b \\>\\|\\|"],
+    ["<https://a.b>**bold**", "\\<https://a.b \\>\\*\\*bold\\*\\*"],
+    ["https://`", "https://\\`"],
+    // Without the space, Discord would take the backslash into the first link and the "<" would open a second one.
+    ["https://x.y<https://a.b>**bold**", "https://x.y \\<https://a.b \\>\\*\\*bold\\*\\*"],
+    ["https://a<https://a.b>||", "https://a \\<https://a.b \\>\\|\\|"],
+    ["steam://a<https://a.b>||", "steam://a \\<https://a.b \\>\\|\\|"],
+    ["<@123>", "\\<@123\\>"],
+    ["<t:1700000000>", "\\<t:1700000000\\>"],
+    ["<#123>", "\\<\\#123\\>"],
+    ["https://example.com/my_page_(1)#top", "https://example.com/my_page_(1)#top"],
+    ["[https://a.b].", "\\[https://a.b]."],
+  ])("lets %s in two values not change how Janua's lines show", (typed, sent) => {
+    expect(discord({ name: typed, message: typed }, PUBLIC_BASE_URL)).toBe(
+      `New lead: ${sent}${LINK}\n\nMessage:\n${sent}`,
+    );
+  });
+
+  it("ends a link with its value, before Janua's next line", () => {
+    expect(discord({ name: "Ada https://a.b/c_d", email: "*ada*", company: "https://a.b/c_d" }, PUBLIC_BASE_URL)).toBe(
+      `New lead: Ada https://a.b/c_d\nEmail: \\*ada\\*\nCompany: https://a.b/c_d${LINK}\n\nMessage:\nCall me`,
+    );
   });
 
   it.each([
