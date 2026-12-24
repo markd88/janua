@@ -8,6 +8,7 @@ Janua has no compatibility guarantees yet. Check these before upgrading.
 
 - `GET /api/widget-config` no longer returns `avatarUrl`. The `widget.color`, `widget.position`, `widget.greeting`, `widget.avatar_url` and `widget.dark_mode` rows of the settings table are no longer read.
 - `POST /api/lead` enforces the saved lead form: a required field that is missing or blank returns 400 `REQUEST_INVALID`, and a field that is switched off is not stored.
+- The chat widget's lead form now stays, with what the visitor typed, until the lead is saved. When the server refuses it, the visitor sees why, and the form is drawn again if you have changed its fields in the meantime. Before, the form disappeared and the visitor's details were lost.
 - **Renamed** `ADMIN_API_KEY` to `JANUA_ADMIN_API_KEY`. The old name is ignored.
 - **Renamed** `LEAD_WEBHOOK_URL` to `JANUA_LEAD_WEBHOOK_URL`. The old name is ignored.
 - Invalid configuration now stops startup instead of being silently replaced by a default. This covers environment variables (non-numeric numbers, booleans other than `true`, `false`, `1` or `0`, unknown LLM providers, `openai` without `OPENAI_API_KEY`) and malformed or wrongly typed `agent-config.json`.

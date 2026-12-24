@@ -1,12 +1,32 @@
+import {
+  changedLeadForm,
+  leadFormFields,
+  missingLeadField,
+  readLeadAnswer,
+  type LeadAnswer,
+  type LeadFormField,
+  type LeadFormValues,
+} from "./lead-form.js";
 import { readPreviewMessage, type PreviewMessage } from "./preview-message.js";
 import { answerLinks } from "./source-links.js";
 import { textColorOn } from "./text-color.js";
-import { DEFAULT_WIDGET_CONFIG, readWidgetSettings, type LeadFormFieldKey } from "./widget-settings.js";
+import { DEFAULT_WIDGET_CONFIG, readWidgetSettings } from "./widget-settings.js";
 
 type RestoredMessage = {
   role: "user" | "assistant";
   content: string;
   sources?: unknown;
+};
+
+/** A lead form that is on the page. */
+type DrawnLeadForm = {
+  element: HTMLFormElement;
+  fields: LeadFormField[];
+  inputs: Map<LeadFormField["key"], HTMLInputElement>;
+  submit: HTMLButtonElement;
+  error: HTMLDivElement;
+  /** The visitor's message that led to the form. */
+  message: string;
 };
 
 const FIRST_TOKEN_TIMEOUT_MS = 30_000;
@@ -30,6 +50,7 @@ class JanuaWidget {
   private messages!: HTMLDivElement;
   private input!: HTMLInputElement;
   private sendButton!: HTMLButtonElement;
+  private isSendingLead = false;
   private readonly handleOutsidePointerDown = (event: PointerEvent): void => {
     if (!this.root.contains(event.target as Node)) {
       this.close();
@@ -362,75 +383,123 @@ class JanuaWidget {
 
   private showLeadForm(message: string): void {
     if (!this.isPreview && this.hasSubmittedLead()) return;
+    // The form that is being sent stays: it may have to be corrected.
+    if (this.isSendingLead) return;
     this.root.querySelector(".janua-widget__lead-form")?.remove();
-    const form = document.createElement("form");
-    form.className = "janua-widget__lead-form";
+    const form = this.createLeadForm(message, leadFormFields(this.config.leadForm));
+    this.messages.appendChild(form.element);
+    this.scrollToBottom();
+  }
+
+  private createLeadForm(message: string, fields: LeadFormField[], values: LeadFormValues = {}): DrawnLeadForm {
+    const element = document.createElement("form");
+    element.className = "janua-widget__lead-form";
     const title = document.createElement("strong");
     title.textContent = "How can we reach you?";
     const note = document.createElement("p");
     note.textContent = "We only use this to follow up on your request.";
-    form.append(title, note);
-    for (const key of leadFormFieldKeys()) {
-      const field = this.config.leadForm[key];
-      if (!field.enabled) continue;
+    element.append(title, note);
+    const inputs: DrawnLeadForm["inputs"] = new Map();
+    for (const { key, required, label: name, placeholder } of fields) {
       const label = document.createElement("label");
       label.className = "janua-widget__lead-field";
       const labelText = document.createElement("span");
-      labelText.textContent = `${field.label}${field.required ? " *" : ""}`;
+      labelText.textContent = `${name}${required ? " *" : ""}`;
       const input = document.createElement("input");
       input.name = key;
-      input.placeholder = field.placeholder;
-      input.required = field.required;
+      input.placeholder = placeholder;
+      input.required = required;
       if (key === "email") input.type = "email";
-      input.setAttribute("aria-label", field.label);
+      input.value = values[key] ?? "";
+      input.setAttribute("aria-label", name);
+      inputs.set(key, input);
       label.append(labelText, input);
-      form.appendChild(label);
+      element.appendChild(label);
     }
     const submit = document.createElement("button");
     submit.type = "submit";
     submit.textContent = "Send my details";
-    form.appendChild(submit);
-    form.addEventListener("submit", (event) => {
+    const error = document.createElement("div");
+    error.className = "janua-widget__lead-error";
+    error.setAttribute("role", "alert");
+    element.append(submit, error);
+    const form = { element, fields, inputs, submit, error, message };
+    element.addEventListener("submit", (event) => {
       event.preventDefault();
       if (this.isPreview) {
         submit.disabled = true;
         this.addMessage("assistant", PREVIEW_LEAD_REPLY);
         return;
       }
-      const data = new FormData(form);
-      void this.submitLead({
-        name: String(data.get("name") ?? ""),
-        email: String(data.get("email") ?? ""),
-        phone: String(data.get("phone") ?? ""),
-        company: String(data.get("company") ?? ""),
-        message,
-      });
-      form.remove();
+      void this.submitLead(form);
     });
-    this.messages.appendChild(form);
-    this.scrollToBottom();
+    return form;
   }
 
-  private async submitLead(input: { name: string; email: string; phone?: string; company?: string; message: string }): Promise<void> {
-    const response = await fetch(`${this.baseUrl}/api/lead`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        ...input,
-        conversationId: this.conversationId,
-        visitorId: this.visitorId,
-        siteToken: this.token,
-      }),
-    });
-    if (response.ok) {
-      this.markLeadSubmitted();
-    }
-    if (response.ok) {
-      this.addMessage("user", LEAD_SUBMITTED_USER_MESSAGE);
-      this.addMessage("assistant", LEAD_SUBMITTED_ASSISTANT_MESSAGE);
+  private async submitLead(form: DrawnLeadForm): Promise<void> {
+    form.error.textContent = "";
+    const values: LeadFormValues = {};
+    for (const [key, input] of form.inputs) values[key] = input.value.trim();
+    const missing = missingLeadField(form.fields, values);
+    if (missing) {
+      this.showLeadError(form, `${missing.label} is required`);
+      form.inputs.get(missing.key)?.focus();
       return;
     }
-    this.addMessage("assistant", "Sorry, we could not save that lead.");
+
+    this.isSendingLead = true;
+    form.submit.disabled = true;
+    try {
+      const answer = await this.sendLead(values, form.message);
+      if (answer.type === "saved") {
+        form.element.remove();
+        this.markLeadSubmitted();
+        this.addMessage("user", LEAD_SUBMITTED_USER_MESSAGE);
+        this.addMessage("assistant", LEAD_SUBMITTED_ASSISTANT_MESSAGE);
+        return;
+      }
+      this.showLeadError(form, answer.message);
+      if (answer.type === "refused") await this.updateLeadForm(form, answer.message);
+    } finally {
+      this.isSendingLead = false;
+      form.submit.disabled = false;
+    }
+  }
+
+  private async sendLead(values: LeadFormValues, message: string): Promise<LeadAnswer> {
+    try {
+      const response = await fetch(`${this.baseUrl}/api/lead`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...values,
+          message,
+          conversationId: this.conversationId,
+          visitorId: this.visitorId,
+          siteToken: this.token,
+        }),
+      });
+      return readLeadAnswer(response.status, await response.json().catch(() => undefined));
+    } catch {
+      return readLeadAnswer(undefined, undefined);
+    }
+  }
+
+  /** The merchant may have changed the form since it was drawn: then the visitor gets the new one. */
+  private async updateLeadForm(form: DrawnLeadForm, errorMessage: string): Promise<void> {
+    await this.loadConfig().catch(() => undefined);
+    // Read only now: the visitor can type while the settings load.
+    const typed = Object.fromEntries([...form.inputs].map(([key, input]) => [key, input.value]));
+    const changed = changedLeadForm(form.fields, leadFormFields(this.config.leadForm), typed);
+    if (!changed) return;
+    const newForm = this.createLeadForm(form.message, changed.fields, changed.values);
+    form.element.replaceWith(newForm.element);
+    this.showLeadError(newForm, errorMessage);
+  }
+
+  private showLeadError(form: DrawnLeadForm, message: string): void {
+    form.error.textContent = message;
+    form.error.scrollIntoView({ block: "nearest" });
   }
 
   private hasSubmittedLead(): boolean {
@@ -483,19 +552,19 @@ class JanuaWidget {
     style.textContent = `
       .janua-widget {
         --janua-color: #232b3b; --janua-on-color: #ffffff;
-        --janua-panel: #ffffff; --janua-text: #151d2e; --janua-text-2: #5c6577; --janua-text-3: #969eae;
+        --janua-panel: #ffffff; --janua-text: #151d2e; --janua-text-2: #5c6577; --janua-text-3: #969eae; --janua-error: #b3261e;
         --janua-fill: #f1f2f8; --janua-line: rgba(52, 62, 92, .1); --janua-line-strong: rgba(52, 62, 92, .2);
         position: fixed; right: 20px; bottom: 20px; z-index: 2147483647; color: var(--janua-text);
         font: 14.5px/21px Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased;
       }
       .janua-widget--dark {
-        --janua-panel: #161c29; --janua-text: #f1f3f8; --janua-text-2: #a4acbb; --janua-text-3: #7a8394;
+        --janua-panel: #161c29; --janua-text: #f1f3f8; --janua-text-2: #a4acbb; --janua-text-3: #7a8394; --janua-error: #f2a19a;
         --janua-fill: #232b3b; --janua-line: rgba(200, 208, 228, .12); --janua-line-strong: rgba(200, 208, 228, .24);
       }
       .janua-widget--dark:not(.janua-widget--own-color) { --janua-color: #eef0f6; --janua-on-color: #151d2e; }
       @media (prefers-color-scheme: dark) {
         .janua-widget:not(.janua-widget--light) {
-          --janua-panel: #161c29; --janua-text: #f1f3f8; --janua-text-2: #a4acbb; --janua-text-3: #7a8394;
+          --janua-panel: #161c29; --janua-text: #f1f3f8; --janua-text-2: #a4acbb; --janua-text-3: #7a8394; --janua-error: #f2a19a;
           --janua-fill: #232b3b; --janua-line: rgba(200, 208, 228, .12); --janua-line-strong: rgba(200, 208, 228, .24);
         }
         .janua-widget:not(.janua-widget--light):not(.janua-widget--own-color) { --janua-color: #eef0f6; --janua-on-color: #151d2e; }
@@ -549,6 +618,8 @@ class JanuaWidget {
       .janua-widget__lead-form input { width: 100%; height: 36px; padding: 0 10px; border: 1px solid var(--janua-line-strong); border-radius: 9px; outline: 0; background: transparent; color: var(--janua-text); }
       .janua-widget__lead-form input:focus { border-color: #2f6ae6; box-shadow: 0 0 0 3px rgba(47, 106, 230, .16); }
       .janua-widget__lead-form button { height: 38px; border: 0; border-radius: 9px; background: var(--janua-color); color: var(--janua-on-color); font-weight: 550; cursor: pointer; }
+      .janua-widget__lead-error { color: var(--janua-error); font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
+      .janua-widget__lead-error:empty { display: none; }
       .janua-widget__loader { display: inline-flex; gap: 4px; padding: 6px 0; vertical-align: middle; }
       .janua-widget__loader span { width: 6px; height: 6px; border-radius: 999px; background: var(--janua-text-3); animation: janua-widget-pulse 900ms ease-in-out infinite; }
       .janua-widget__loader span:nth-child(2) { animation-delay: 120ms; }
@@ -612,10 +683,6 @@ function isAbortError(error: unknown): boolean {
 
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => window.setTimeout(resolve, ms));
-}
-
-function leadFormFieldKeys(): LeadFormFieldKey[] {
-  return ["name", "phone", "email", "company"];
 }
 
 function getOrCreateId(siteToken: string, name: "conversationId" | "visitorId"): string {

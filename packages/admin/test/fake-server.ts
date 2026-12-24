@@ -360,8 +360,10 @@ export function makeWidgetSettings(overrides: Partial<WidgetSettings> = {}): Wid
   };
 }
 
+/** The title follows `widgetSiteName` in `packages/api/src/site/site-service.ts`: neutral for a blank or demo name. */
 function widgetSettingsAnswer(state: FakeState) {
-  return { settings: state.widgetSettings, siteName: state.businessInfo.businessName };
+  const name = state.businessInfo.businessName.trim();
+  return { settings: state.widgetSettings, siteName: !name || name === "Janua Spa" ? "Chat with us" : name };
 }
 
 function siteSettings(state: FakeState) {
