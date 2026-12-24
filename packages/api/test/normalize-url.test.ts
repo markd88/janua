@@ -28,6 +28,18 @@ describe("normalizeUrl", () => {
   });
 });
 
+describe("normalizeUrl with long addresses", () => {
+  const start = "https://site.example/";
+
+  it("ignores an address of more than 2,000 characters", () => {
+    expect(normalizeUrl(start + "a".repeat(2_000 - start.length))).toBeDefined();
+    expect(normalizeUrl(start + "a".repeat(2_001 - start.length))).toBeUndefined();
+    expect(normalizeUrl("b", start + "a".repeat(2_000))).toBeUndefined();
+    // Longer only after it is encoded.
+    expect(normalizeUrl(start + "é".repeat(1_000))).toBeUndefined();
+  });
+});
+
 describe("isAtOrUnder", () => {
   it.each([
     ["https://site.example/docs", true],

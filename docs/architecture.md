@@ -49,9 +49,9 @@ A provider whose client in `clients/llm/` has `embed` can turn a text into a vec
 `clients/crawler/crawler-client.ts` reads the pages of a website and returns their text in sections. It knows nothing about sources or passages, and nothing calls it yet.
 
 - **Which pages.** Those in `sitemap.xml`, or else those that links from the start page lead to, up to four links away. Only pages on the host of the start page and at or under its path, and only what `robots.txt` allows to `JanuaBot`. If the start page redirects to the same host with or without `www.`, the crawl goes on there.
-- **Failures.** A page that cannot be read becomes a warning. Only a start page that cannot be read makes the crawl fail. After 5 minutes the crawl returns what it has.
+- **Failures.** A page or sitemap that cannot be read becomes a warning. Only a start page that cannot be read makes the crawl fail, or an error in Janua itself, which is not hidden as a warning. After 5 minutes the crawl returns what it has.
 - **Safety.** Merchants type the addresses and pages contain more, so every request goes through `common/net/safe-fetch.ts`. It resolves the host name, refuses it if any of its addresses is private (`common/net/private-address.ts`), and connects to the addresses it checked, without a second lookup that could give a different answer. It does the same for each redirect. The lead webhook uses the same list of private ranges, but looks only at an address written in the URL.
-- **Parsing.** `clients/crawler/markup-util.ts` parses with `cheerio` and refuses markup that is nested too deeply, because one such page could hold up the whole server for many seconds.
+- **Hostile pages.** Parsing and comparing cannot be interrupted, and the whole server waits for them, so their work is limited. `clients/crawler/markup-util.ts` stops the parser (`htmlparser2`) at markup nested more than 1,000 deep. Addresses longer than 2,000 characters are ignored, and only the first 2,000 links of a page, 500 KiB and 1,000 rules of `robots.txt`, and ten sitemap entries per page of the page limit are looked at.
 
 ## Startup
 

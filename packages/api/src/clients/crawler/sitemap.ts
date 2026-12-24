@@ -1,4 +1,4 @@
-import { isElement, lineOf, parseMarkup, type MarkupElement, type MarkupNode } from "./markup-util.js";
+import { isElement, parseMarkup, toOneLine, walk, type MarkupElement, type MarkupNode } from "./markup-util.js";
 
 export interface Sitemap {
   pages: string[];
@@ -6,29 +6,36 @@ export interface Sitemap {
   sitemaps: string[];
 }
 
-/** Reads a sitemap.xml. Anything else gives no addresses. */
-export function parseSitemap(xml: string): Sitemap {
-  const sitemap: Sitemap = { pages: [], sitemaps: [] };
-  let document: MarkupNode;
-  try {
-    document = parseMarkup(xml, { isXml: true });
-  } catch {
-    return sitemap;
-  }
+/**
+ * Reads a sitemap.xml, at most `maxEntries` addresses. Undefined for anything else, such as a page that says that there
+ * is none. Throws a `MarkupError` for XML that is made to be slow.
+ */
+export function parseSitemap(xml: string, maxEntries: number): Sitemap | undefined {
+  const document = parseMarkup(xml, { isXml: true });
   for (const root of childElements(document)) {
-    if (nameOf(root) === "urlset") sitemap.pages.push(...locationsIn(root, "url"));
-    if (nameOf(root) === "sitemapindex") sitemap.sitemaps.push(...locationsIn(root, "sitemap"));
+    if (nameOf(root) === "urlset") return { pages: locationsIn(root, "url", maxEntries), sitemaps: [] };
+    if (nameOf(root) === "sitemapindex") return { pages: [], sitemaps: locationsIn(root, "sitemap", maxEntries) };
   }
-  return sitemap;
+  return undefined;
 }
 
-function locationsIn(root: MarkupElement, entryName: string): string[] {
-  return childElements(root)
-    .filter((entry) => nameOf(entry) === entryName)
-    .flatMap(childElements)
-    .filter((field) => nameOf(field) === "loc")
-    .map(lineOf)
-    .filter(Boolean);
+function locationsIn(root: MarkupElement, entryName: string, maxEntries: number): string[] {
+  const locations: string[] = [];
+  for (const entry of childElements(root)) {
+    if (nameOf(entry) !== entryName) continue;
+    for (const field of childElements(entry)) {
+      if (locations.length >= maxEntries) return locations;
+      const location = nameOf(field) === "loc" ? textOf(field) : "";
+      if (location) locations.push(location);
+    }
+  }
+  return locations;
+}
+
+function textOf(element: MarkupElement): string {
+  let text = "";
+  for (const { node } of walk(element)) if (node.type === "text") text += node.data;
+  return toOneLine(text);
 }
 
 function childElements(node: MarkupNode): MarkupElement[] {

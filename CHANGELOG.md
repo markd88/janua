@@ -69,7 +69,7 @@ Janua has no compatibility guarantees yet. Check these before upgrading.
 - The widget resets margins, letter spacing and link weight inside itself, so the rules of the page it sits on change it less.
 - The server now serves every file of the Admin build under `/admin/`, not only `admin.js`, and browsers keep files with a hash in their name for a year. A path with a file extension that is not in the build now returns 404 instead of the Admin page. If a proxy in front of Janua only lets `/admin/admin.js` through, allow `/admin/*`.
 
-- The lead webhook URL is now also refused for these addresses: `100.64.0.0/10`, `192.0.0.0/24`, `198.18.0.0/15`, all of `fe80::/10`, `fec0::/10`, IPv6 multicast, and IPv6 addresses that contain a private IPv4 address, such as `::ffff:10.0.0.1`. With such a URL Janua does not start. As before, only an address written in the URL is checked, not what a host name resolves to.
+- The lead webhook URL is now also refused for these addresses: `100.64.0.0/10`, `192.0.0.0/24`, `198.18.0.0/15`, all of `fe80::/10`, `fec0::/10`, IPv6 multicast, Teredo (`2001::/32`), and IPv6 addresses that contain a private IPv4 address, such as `::ffff:10.0.0.1`. With such a URL Janua does not start. As before, only an address written in the URL is checked, not what a host name resolves to.
 
 ### Added
 

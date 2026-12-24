@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { setTimeout as delay } from "node:timers/promises";
+import { setImmediate as nextTurn, setTimeout as delay } from "node:timers/promises";
 import {
   createSafeFetch,
   PrivateAddressError,
@@ -8,19 +8,39 @@ import {
   type SafeFetchResponse,
 } from "../../common/net/safe-fetch.js";
 import { withTimeLimit } from "../../common/time/time-limit.js";
-import { htmlToText } from "./html-to-text.js";
+import { htmlToText, type PageText } from "./html-to-text.js";
+import { MarkupError } from "./markup-util.js";
 import { isAtOrUnder, normalizeUrl, type CrawlScope } from "./normalize-url.js";
 import { parseRobots, type RobotsRules } from "./robots.js";
-import { parseSitemap } from "./sitemap.js";
+import { parseSitemap, type Sitemap } from "./sitemap.js";
 
 const MAX_DEPTH = 4;
 const MAX_PAGE_BYTES = 2 * 1024 * 1024;
 const PAGE_TIMEOUT_MS = 10_000;
 const CRAWL_TIMEOUT_MS = 5 * 60_000;
 const MAX_CONCURRENT_REQUESTS = 2;
-const REQUEST_INTERVAL_MS = 250;
+const DEFAULT_REQUEST_INTERVAL_MS = 250;
 const MIN_PAGE_CHARACTERS = 200;
 const MAX_SITEMAPS = 50;
+const MAX_SITEMAP_ENTRIES_PER_PAGE = 10;
+const MAX_LINKS_PER_PAGE = 2_000;
+/** Pages that robots.txt excludes are remembered up to here, to count each once. */
+const MAX_COUNTED_DISALLOWED = 1_000;
+/** How long the crawler compares addresses before other requests to the server get their turn. */
+const MAX_BLOCKING_MS = 20;
+
+/** Failures of the network and of the other server. Any other code is an error in this program. */
+const NO_SITE_CODES = new Set(["ENOTFOUND", "EAI_AGAIN", "EAI_FAIL"]);
+const NO_ANSWER_CODES = new Set([
+  ...["ECONNREFUSED", "ECONNRESET", "ECONNABORTED", "ETIMEDOUT", "EPIPE", "EPROTO"],
+  ...["EHOSTUNREACH", "EHOSTDOWN", "ENETUNREACH", "ENETDOWN", "EADDRNOTAVAIL", "EACCES", "EPERM"],
+]);
+const CERTIFICATE_CODES = new Set([
+  ...["ERR_TLS_CERT_ALTNAME_INVALID", "CERT_HAS_EXPIRED", "CERT_NOT_YET_VALID", "CERT_REVOKED", "CERT_REJECTED"],
+  ...["CERT_UNTRUSTED", "CERT_SIGNATURE_FAILURE", "CERT_CHAIN_TOO_LONG", "DEPTH_ZERO_SELF_SIGNED_CERT"],
+  ...["SELF_SIGNED_CERT_IN_CHAIN", "UNABLE_TO_GET_ISSUER_CERT", "UNABLE_TO_GET_ISSUER_CERT_LOCALLY"],
+  ...["UNABLE_TO_VERIFY_LEAF_SIGNATURE", "INVALID_CA", "INVALID_PURPOSE", "PATH_LENGTH_EXCEEDED", "HOSTNAME_MISMATCH"],
+]);
 
 /** Links to files that are not pages. They are not even asked for. */
 const FILE_LINK =
@@ -50,6 +70,8 @@ interface CrawlerOptions {
   maxPages: number;
   allowPrivateNetwork: boolean;
   userAgent: string;
+  /** The least time between the starts of two requests: 250 ms unless a test sets it. */
+  requestIntervalMs?: number;
 }
 
 type Fetch = (url: string, signal: AbortSignal) => Promise<SafeFetchResponse>;
@@ -87,8 +109,9 @@ export function createCrawler(options: CrawlerOptions) {
 }
 
 /** The state of one crawl. */
-function createRun(start: URL, { maxPages, allowPrivateNetwork, userAgent }: CrawlerOptions, hooks: CrawlHooks) {
-  const fetchPolitely = createPoliteFetch(createSafeFetch({ allowPrivateNetwork }), userAgent);
+function createRun(start: URL, options: CrawlerOptions, hooks: CrawlHooks) {
+  const { maxPages, userAgent } = options;
+  const fetchPolitely = createPoliteFetch(options);
   const scope: CrawlScope = { host: start.host, path: start.pathname };
   /** In the order in which they were found, with gaps for pages that could not be used. */
   const pages: CrawledPage[] = [];
@@ -108,23 +131,24 @@ function createRun(start: URL, { maxPages, allowPrivateNetwork, userAgent }: Cra
 
   async function readSite(signal: AbortSignal): Promise<void> {
     const response = await readStartPage(signal);
-    const landed = normalizeUrl(response.url)!;
+    const landed = landedAt(response);
     seen.add(start.href).add(landed.href);
     queued = 1;
     reportProgress();
-    let links = addPage(landed, 0, response.body);
+    const page = addPage(landed, 0, response.body);
     read = 1;
+    reportProgress();
 
     const listed = await readSitemaps(new URL("/sitemap.xml", landed), signal);
     if (listed.length > 0) {
-      await readPages(enqueue(listed), signal);
+      await readPages(enqueue(listed), false, signal);
       return;
     }
     // One level after the other, so that every page is reached on the shortest way.
+    let links = await findNewPages(linksOf(landed, page), signal);
     for (let depth = 1; depth <= MAX_DEPTH && links.length > 0; depth += 1) {
-      links = await readPages(enqueue(links), signal);
+      links = await readPages(enqueue(links), depth < MAX_DEPTH, signal);
     }
-    reportProgress();
   }
 
   async function readStartPage(signal: AbortSignal): Promise<SafeFetchResponse> {
@@ -134,7 +158,7 @@ function createRun(start: URL, { maxPages, allowPrivateNetwork, userAgent }: Cra
       if (!isAllowed(start)) throw fail("the site's robots.txt does not allow it");
       const response = await fetchPolitely(start.href, signal);
 
-      const landed = new URL(response.url);
+      const landed = landedAt(response);
       // People leave out the www, or add it. Any other host is a different site, for the merchant to decide about.
       if (withoutWww(landed.host) === withoutWww(start.host)) scope.host = landed.host;
       if (!isAtOrUnder(landed, scope)) throw fail(`it leads to ${landed.href}. Add that address instead`);
@@ -159,51 +183,85 @@ function createRun(start: URL, { maxPages, allowPrivateNetwork, userAgent }: Cra
     return parseRobots(isSuccess(status) ? body : "", userAgent.split("/", 1)[0]!);
   }
 
-  /** The pages of this source that the sitemap lists, also when it is an index of sitemaps. */
+  /** The new pages of this source that the sitemap lists, also when it is an index of sitemaps. */
   async function readSitemaps(root: URL, signal: AbortSignal): Promise<URL[]> {
+    const maxEntries = MAX_SITEMAP_ENTRIES_PER_PAGE * maxPages;
     const listed = new Map<string, URL>();
     const sitemaps = new Map([[root.href, root]]);
-    // A map also goes through what is added on the way.
+    let entriesLeft = maxEntries;
+    // A map also goes through what is added on the way. One page more than the limit shows that the limit was reached.
     for (const url of sitemaps.values()) {
-      if (!isAllowed(url) || listed.size > maxPages) continue;
-      let xml = "";
-      try {
-        const response = await fetchPolitely(url.href, signal);
-        if (isSuccess(response.status)) xml = response.body;
-        else if (url !== root) skip(url, `it answered with HTTP ${response.status}`);
-      } catch (error) {
-        signal.throwIfAborted();
-        // Without the first one the crawl follows links. Without another one, pages are missing.
-        if (url !== root) skip(url, describeFailure(error));
-      }
+      if (entriesLeft === 0 || listed.size > maxPages) break;
+      if (!isAllowed(url)) continue;
+      const sitemap = await readSitemap(url, url === root, signal);
+      if (!sitemap) continue;
 
-      const found = parseSitemap(xml);
-      for (const page of found.pages) {
-        const pageUrl = normalizeUrl(page);
-        if (pageUrl && isAtOrUnder(pageUrl, scope)) listed.set(pageUrl.href, pageUrl);
-      }
-      for (const sitemap of found.sitemaps) {
-        const sitemapUrl = normalizeUrl(sitemap);
-        if (sitemapUrl?.host !== scope.host || sitemaps.has(sitemapUrl.href)) continue;
+      entriesLeft -= sitemap.pages.length + sitemap.sitemaps.length;
+      const pages = await findNewPages(
+        sitemap.pages.flatMap((page) => normalizeUrl(page) ?? []),
+        signal,
+      );
+      for (const page of pages) listed.set(page.href, page);
+
+      for (const child of sitemap.sitemaps) {
+        const childUrl = normalizeUrl(child);
+        if (childUrl?.host !== scope.host || sitemaps.has(childUrl.href)) continue;
         if (sitemaps.size >= MAX_SITEMAPS) {
           addWarning(`Only the first ${MAX_SITEMAPS} sitemaps were read`);
           break;
         }
-        sitemaps.set(sitemapUrl.href, sitemapUrl);
+        sitemaps.set(childUrl.href, childUrl);
+      }
+
+      if (sitemap.pages.length + sitemap.sitemaps.length > 0 && entriesLeft === 0 && listed.size <= maxPages) {
+        addWarning(`Only the first ${maxEntries} entries of the site's sitemaps were read`);
       }
     }
     return [...listed.values()];
+
+    async function readSitemap(url: URL, isRoot: boolean, signal: AbortSignal): Promise<Sitemap | undefined> {
+      try {
+        const response = await fetchPolitely(url.href, signal);
+        const sitemap = isSuccess(response.status) ? parseSitemap(response.body, entriesLeft) : undefined;
+        // Most sites without a sitemap answer with an error or a page. One that an index lists should be there.
+        if (sitemap || isRoot) return sitemap;
+      } catch (error) {
+        signal.throwIfAborted();
+        // Throws again what is not a failure of the site.
+        describeFailure(error);
+      }
+      addWarning(`A sitemap could not be read: ${url.href}`);
+      return undefined;
+    }
   }
 
-  /** Those of `urls` to read next: pages of this source that are new, up to the page limit. */
-  function enqueue(urls: URL[]): Array<{ url: URL; position: number }> {
-    const targets: Array<{ url: URL; position: number }> = [];
+  /**
+   * Those of `urls` that are pages of this source, may be read and have not been found before. Stops one after the page
+   * limit. Comparing with a long robots.txt takes time, so it lets the server do other work in between.
+   */
+  async function findNewPages(urls: URL[], signal: AbortSignal): Promise<URL[]> {
+    const found = new Map<string, URL>();
+    let startedAt = performance.now();
     for (const url of urls) {
-      if (seen.has(url.href) || !isAtOrUnder(url, scope) || FILE_LINK.test(url.pathname)) continue;
-      if (!isAllowed(url)) {
-        disallowed.add(url.href);
-        continue;
-      }
+      if (found.size > maxPages) break;
+      if (seen.has(url.href) || found.has(url.href) || disallowed.has(url.href)) continue;
+      if (!isAtOrUnder(url, scope) || FILE_LINK.test(url.pathname)) continue;
+      if (isAllowed(url)) found.set(url.href, url);
+      else addDisallowed(url);
+
+      if (performance.now() - startedAt < MAX_BLOCKING_MS) continue;
+      await nextTurn();
+      signal.throwIfAborted();
+      startedAt = performance.now();
+    }
+    return [...found.values()];
+  }
+
+  /** Takes new pages as the next to read, up to the page limit. */
+  function enqueue(urls: URL[]): Target[] {
+    const targets: Target[] = [];
+    for (const url of urls) {
+      if (seen.has(url.href)) continue;
       if (queued >= maxPages) {
         isLimitReached = true;
         break;
@@ -216,13 +274,20 @@ function createRun(start: URL, { maxPages, allowPrivateNetwork, userAgent }: Cra
     return targets;
   }
 
-  /** Reads the pages and returns the links on them, in the order of the pages. */
-  async function readPages(targets: Array<{ url: URL; position: number }>, signal: AbortSignal): Promise<URL[]> {
+  /** Reads the pages and, if asked to, returns the new pages that they link to, in the order of the pages. */
+  async function readPages(targets: Target[], isFollowing: boolean, signal: AbortSignal): Promise<URL[]> {
     const links: URL[][] = targets.map(() => []);
     const pending = targets.entries();
+    let hasFailed = false;
     const readPending = async () => {
-      for (const [index, { url, position }] of pending) {
-        links[index] = await readPage(url, position, signal);
+      for (const [index, target] of pending) {
+        if (hasFailed) return;
+        try {
+          links[index] = await readPage(target, isFollowing, signal);
+        } catch (error) {
+          hasFailed = true;
+          throw error;
+        }
         read += 1;
         reportProgress();
       }
@@ -231,10 +296,12 @@ function createRun(start: URL, { maxPages, allowPrivateNetwork, userAgent }: Cra
     return links.flat();
   }
 
-  async function readPage(url: URL, position: number, signal: AbortSignal): Promise<URL[]> {
+  async function readPage({ url, position }: Target, isFollowing: boolean, signal: AbortSignal): Promise<URL[]> {
+    let landed: URL;
+    let page: PageText;
     try {
       const response = await fetchPolitely(url.href, signal);
-      const landed = normalizeUrl(response.url)!;
+      landed = landedAt(response);
       if (landed.href !== url.href) {
         if (seen.has(landed.href)) {
           duplicates += 1;
@@ -244,21 +311,24 @@ function createRun(start: URL, { maxPages, allowPrivateNetwork, userAgent }: Cra
         seen.add(landed.href);
         if (!isAtOrUnder(landed, scope)) return skip(url, "it leads outside this source");
         if (!isAllowed(landed)) {
-          disallowed.add(landed.href);
+          addDisallowed(landed);
           return [];
         }
       }
       const problem = problemOf(response);
-      return problem ? skip(url, problem) : addPage(landed, position, response.body);
+      if (problem) return skip(url, problem);
+      page = addPage(landed, position, response.body);
     } catch (error) {
       signal.throwIfAborted();
       return skip(url, describeFailure(error));
     }
+    return isFollowing ? findNewPages(linksOf(landed, page), signal) : [];
   }
 
-  /** Keeps the page if it has enough text, and returns its links. */
-  function addPage(url: URL, position: number, html: string): URL[] {
-    const { title, sections, links, baseHref } = htmlToText(html);
+  /** Keeps the page if it has enough text. */
+  function addPage(url: URL, position: number, html: string): PageText {
+    const page = htmlToText(html);
+    const { title, sections } = page;
     const characters = sections.reduce((sum, { heading, text }) => sum + heading.length + text.length, 0);
     if (characters < MIN_PAGE_CHARACTERS) {
       addWarning(
@@ -267,8 +337,19 @@ function createRun(start: URL, { maxPages, allowPrivateNetwork, userAgent }: Cra
     } else {
       pages[position] = { url: url.href, title, sections };
     }
+    return page;
+  }
+
+  function linksOf(url: URL, { links, baseHref }: PageText): URL[] {
+    if (links.length > MAX_LINKS_PER_PAGE) {
+      addWarning(`Only the first ${MAX_LINKS_PER_PAGE} links of ${url.href} were looked at`);
+    }
     const base = normalizeUrl(baseHref ?? "", url.href) ?? url;
-    return links.flatMap((link) => normalizeUrl(link, base.href) ?? []);
+    return links.slice(0, MAX_LINKS_PER_PAGE).flatMap((link) => normalizeUrl(link, base.href) ?? []);
+  }
+
+  function addDisallowed(url: URL): void {
+    if (disallowed.size < MAX_COUNTED_DISALLOWED) disallowed.add(url.href);
   }
 
   function addWarning(warning: string): void {
@@ -284,7 +365,8 @@ function createRun(start: URL, { maxPages, allowPrivateNetwork, userAgent }: Cra
     const summary = [...warnings];
     if (isLimitReached) summary.unshift(`The page limit of ${maxPages} was reached`);
     if (disallowed.size > 0) {
-      const count = disallowed.size === 1 ? "1 page was" : `${disallowed.size} pages were`;
+      const orMore = disallowed.size === MAX_COUNTED_DISALLOWED ? " or more" : "";
+      const count = disallowed.size === 1 ? "1 page was" : `${disallowed.size}${orMore} pages were`;
       summary.push(`${count} skipped because the site's robots.txt does not allow reading them`);
     }
     // Leaves out the gaps.
@@ -294,20 +376,44 @@ function createRun(start: URL, { maxPages, allowPrivateNetwork, userAgent }: Cra
   return { readSite, addWarning, result };
 }
 
-/** Leaves time between the starts of two requests, and gives each a time limit. */
-function createPoliteFetch(safeFetch: ReturnType<typeof createSafeFetch>, userAgent: string): Fetch {
+interface Target {
+  url: URL;
+  /** Its place among the pages found. */
+  position: number;
+}
+
+/** Leaves time between the starts of two requests, those after a redirect included, and gives each page a time limit. */
+function createPoliteFetch(options: CrawlerOptions): Fetch {
+  const { allowPrivateNetwork, userAgent, requestIntervalMs = DEFAULT_REQUEST_INTERVAL_MS } = options;
+  const safeFetch = createSafeFetch({ allowPrivateNetwork });
   let nextStart = 0;
-  return async (url, signal) => {
+
+  async function waitForTurn(signal: AbortSignal): Promise<void> {
     const now = performance.now();
     const start = Math.max(now, nextStart);
-    nextStart = start + REQUEST_INTERVAL_MS;
+    nextStart = start + requestIntervalMs;
     if (start > now) await delay(start - now, undefined, { signal });
-    return withTimeLimit(
+  }
+
+  return (url, signal) =>
+    withTimeLimit(
       PAGE_TIMEOUT_MS,
-      (limited) => safeFetch(url, { signal: limited, maxBytes: MAX_PAGE_BYTES, headers: { "User-Agent": userAgent } }),
+      (limited) =>
+        safeFetch(url, {
+          signal: limited,
+          maxBytes: MAX_PAGE_BYTES,
+          headers: { "User-Agent": userAgent },
+          beforeRequest: () => waitForTurn(limited),
+        }),
       signal,
     );
-  };
+}
+
+/** The address that answered. A redirect can lead to one that is too long to work with. */
+function landedAt(response: SafeFetchResponse): URL {
+  const landed = normalizeUrl(response.url);
+  if (!landed) throw new UnreadableResponseError("it leads to an address that is too long");
+  return landed;
 }
 
 function problemOf({ status, contentType }: SafeFetchResponse): string | undefined {
@@ -316,17 +422,26 @@ function problemOf({ status, contentType }: SafeFetchResponse): string | undefin
   return isHtml ? undefined : "it is not a web page";
 }
 
-/** Says what went wrong in fixed words, because the text of an error from Node says little to a merchant. */
+/**
+ * Says what went wrong in fixed words, because the text of an error from Node says little to a merchant. Throws the error
+ * again if it is not a failure of the site, so that a bug does not look like one.
+ */
 function describeFailure(error: unknown): string {
   if (error instanceof PrivateAddressError) return `${error.message} (JANUA_CRAWL_ALLOW_PRIVATE_NETWORK allows that)`;
   if (error instanceof UnsafeAddressError || error instanceof UnreadableResponseError) return error.message;
+  if (error instanceof MarkupError) return "its content could not be read";
   if (isTimeout(error)) return `it took longer than ${PAGE_TIMEOUT_MS / 1000} seconds to answer`;
 
   const code = error instanceof Error && "code" in error ? String(error.code) : "";
-  if (code === "ENOTFOUND" || code === "EAI_AGAIN") return "there is no site with that name";
-  if (/CERT|TLS|SSL|SELF_SIGNED|UNABLE_TO/.test(code)) return "its HTTPS certificate is not valid";
-  if (code.startsWith("E")) return "the site did not answer";
-  return "its content could not be read";
+  // The lookup has a code of its own for some names that cannot exist, such as one that is too long.
+  const isLookup = error instanceof Error && "syscall" in error && error.syscall === "getaddrinfo";
+  if (isLookup || NO_SITE_CODES.has(code)) return "there is no site with that name";
+  if (CERTIFICATE_CODES.has(code)) return "its HTTPS certificate is not valid";
+  // The second is a failure to agree on the encryption, from OpenSSL.
+  if (NO_ANSWER_CODES.has(code) || code.startsWith("ERR_SSL_")) return "the site did not answer";
+  // From Node's HTTP parser.
+  if (code.startsWith("HPE_")) return "it did not answer with valid HTTP";
+  throw error;
 }
 
 function isTimeout(error: unknown): boolean {

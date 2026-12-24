@@ -45,10 +45,18 @@ async function startSite(pages: Record<string, Answer>) {
   return { url: `http://127.0.0.1:${port}`, port, requests };
 }
 
-function crawl(url: string, options: { maxPages?: number; signal?: AbortSignal; allowPrivateNetwork?: boolean } = {}) {
+interface CrawlOptions {
+  maxPages?: number;
+  signal?: AbortSignal;
+  allowPrivateNetwork?: boolean;
+  requestIntervalMs?: number;
+}
+
+function crawl(url: string, options: CrawlOptions = {}) {
   const progress: Array<[found: number, read: number]> = [];
-  const { maxPages = 50, allowPrivateNetwork = true, signal = new AbortController().signal } = options;
-  const result = createCrawler({ maxPages, allowPrivateNetwork, userAgent: "JanuaBot/test" }).crawl(url, {
+  const { signal = new AbortController().signal, ...rest } = options;
+  const settings = { maxPages: 50, allowPrivateNetwork: true, requestIntervalMs: 5, ...rest };
+  const result = createCrawler({ ...settings, userAgent: "JanuaBot/test" }).crawl(url, {
     signal,
     onProgress: (found, read) => progress.push([found, read]),
   });
@@ -121,6 +129,55 @@ describe("crawler: which pages it reads", () => {
     });
 
     expect(pathsOf((await crawl(site.url)).pages)).toEqual(["/", "/a"]);
+  });
+
+  it("reads the later sitemaps when an earlier one lists nothing to read or is not readable", async () => {
+    const site = await startSite({
+      "/robots.txt": "User-agent: *\nDisallow: /private/",
+      "/": html("Home"),
+      "/a": html("A"),
+      "/sitemap.xml": (request, response) => {
+        const names = ["private.xml", "packed.xml.gz", "missing.xml", "deep.xml", "good.xml"];
+        const entries = names.map((name) => `<sitemap><loc>http://${request.headers.host}/${name}</loc></sitemap>`);
+        response.end(`<sitemapindex>${entries.join("")}</sitemapindex>`);
+      },
+      "/private.xml": (request, response) => {
+        const paths = ["private/1", "private/2", "price.pdf", "private/3"];
+        response.end(urlSet(...paths.map((path) => `http://${request.headers.host}/${path}`)));
+      },
+      "/packed.xml.gz": { type: "application/gzip", body: "\u001f\u008b\b" },
+      "/deep.xml": "<br>".repeat(10_000),
+      "/good.xml": (request, response) => response.end(urlSet(`http://${request.headers.host}/a`)),
+    });
+
+    const result = await crawl(site.url, { maxPages: 2 });
+
+    expect(pathsOf(result.pages)).toEqual(["/", "/a"]);
+    expect(result.warnings).toEqual([
+      `A sitemap could not be read: ${site.url}/packed.xml.gz`,
+      `A sitemap could not be read: ${site.url}/missing.xml`,
+      `A sitemap could not be read: ${site.url}/deep.xml`,
+      "3 pages were skipped because the site's robots.txt does not allow reading them",
+    ]);
+  });
+
+  it("follows links when the sitemap cannot be parsed, and says so", async () => {
+    const site = await startSite({ "/": html("Home", "/a"), "/a": html("A"), "/sitemap.xml": "<br>".repeat(500_000) });
+
+    const result = await crawl(site.url);
+
+    expect(pathsOf(result.pages)).toEqual(["/", "/a"]);
+    expect(result.warnings).toEqual([`A sitemap could not be read: ${site.url}/sitemap.xml`]);
+  });
+
+  it("takes ten times the page limit from sitemaps, and says so when that hides pages", async () => {
+    const elsewhere = "<url><loc>x</loc></url>".repeat(80_000);
+    const site = await startSite({ "/": html("Home"), "/sitemap.xml": `<urlset>${elsewhere}</urlset>` });
+
+    const result = await crawl(site.url, { maxPages: 3 });
+
+    expect(pathsOf(result.pages)).toEqual(["/"]);
+    expect(result.warnings).toEqual(["Only the first 30 entries of the site's sitemaps were read"]);
   });
 
   it("obeys robots.txt, and says how many pages that left out", async () => {
@@ -208,6 +265,72 @@ describe("crawler: pages it cannot use", () => {
         `${site.url}/short is nearly empty: it has fewer than 200 characters of text without JavaScript`,
       ].sort(),
     );
+  });
+
+  it("is quick with a very long base address and very many links", async () => {
+    const links = '<a href="b">b</a>'.repeat(60_000);
+    const site = await startSite({
+      "/": `<base href="/${"x".repeat(900_000)}/">${html("Home", "/a")}${links}`,
+      "/a": html("A"),
+    });
+
+    const startedAt = performance.now();
+    const result = await crawl(site.url);
+
+    expect(performance.now() - startedAt).toBeLessThan(1_500);
+    expect(pathsOf(result.pages)).toEqual(["/", "/a"]);
+    expect(result.warnings).toEqual([
+      `Only the first 2000 links of ${site.url}/ were looked at`,
+      `${site.url}/b was skipped: it answered with HTTP 404`,
+    ]);
+  });
+
+  it("does not hold up the server while it compares many links with many rules", async () => {
+    const rules = `Disallow: /*${"a".repeat(480)}b\n`.repeat(1_000);
+    const links = Array.from({ length: 300 }, (_, index) => `/${"a".repeat(1_900)}${index}`);
+    const site = await startSite({ "/robots.txt": `User-agent: *\n${rules}`, "/": html("Home", ...links) });
+    let longestWait = 0;
+    let last = performance.now();
+    const timer = setInterval(() => {
+      longestWait = Math.max(longestWait, performance.now() - last);
+      last = performance.now();
+    }, 1);
+
+    await crawl(site.url, { maxPages: 2 });
+    clearInterval(timer);
+
+    expect(longestWait).toBeLessThan(300);
+  });
+
+  it("goes on after a page that does not speak HTTP, is too deep, or leads to a very long address", async () => {
+    const site = await startSite({
+      "/": html("Home", "/garbage", "/deep", "/long", "/host"),
+      "/garbage": (request) => void request.socket.end("nonsense\r\n\r\n"),
+      "/deep": "<b><!--</b>-->".repeat(140_000),
+      "/long": { status: 302, location: `/${"x".repeat(5_000)}` },
+      [`/${"x".repeat(5_000)}`]: html("Long"),
+      "/host": { status: 302, location: `http://${"x".repeat(300)}.example/` },
+    });
+
+    const result = await crawl(site.url);
+
+    expect(pathsOf(result.pages)).toEqual(["/"]);
+    expect(result.warnings.sort()).toEqual([
+      `${site.url}/deep was skipped: its content could not be read`,
+      `${site.url}/garbage was skipped: it did not answer with valid HTTP`,
+      `${site.url}/host was skipped: there is no site with that name`,
+      `${site.url}/long was skipped: it leads to an address that is too long`,
+    ]);
+  });
+
+  it("does not hide an error of the program as a page that could not be read", async () => {
+    const site = await startSite({ "/": html("Home") });
+    const bug = Object.assign(new TypeError("bug"), { code: "ERR_INVALID_ARG_TYPE" });
+    vi.spyOn(http, "get").mockImplementation(() => {
+      throw bug;
+    });
+
+    await expect(crawl(site.url)).rejects.toBe(bug);
   });
 
   it("skips a page that leads outside the source", async () => {
@@ -300,7 +423,10 @@ describe("crawler: names and private addresses", () => {
     const result = await crawl(`http://site.example:${site.port}/`, { allowPrivateNetwork: false });
 
     expect(result.pages).toHaveLength(1);
-    expect(result.warnings).toEqual([expect.stringContaining("/inside was skipped: it is on a private network")]);
+    expect(result.warnings).toEqual([
+      `A sitemap could not be read: http://site.example:${site.port}/sitemap.xml`,
+      expect.stringContaining("/inside was skipped: it is on a private network"),
+    ]);
     expect(new Set(connections.flat())).toEqual(new Set([PUBLIC_ADDRESS]));
   });
 
@@ -361,7 +487,7 @@ describe("crawler: manners and limits", () => {
       ...Object.fromEntries(names.map((name) => [name, slowly(html(name))])),
     });
 
-    expect((await crawl(site.url)).pages).toHaveLength(6);
+    expect((await crawl(site.url, { requestIntervalMs: undefined })).pages).toHaveLength(6);
     expect(mostOpen).toBe(2);
     expect(agents).toEqual(new Set(["JanuaBot/test"]));
     // A little less than 250 ms, because the requests do not all take equally long to arrive.
@@ -378,27 +504,27 @@ describe("crawler: manners and limits", () => {
 
     await expect(crawl(site.url, { signal: controller.signal })).rejects.toBe(reason);
     const count = site.requests.length;
-    await new Promise((resolve) => setTimeout(resolve, 600));
+    await new Promise((resolve) => setTimeout(resolve, 100));
     expect(site.requests).toHaveLength(count);
   });
 
   it("returns what it has after 5 minutes", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
     const slowly = (body: string) => (_: unknown, response: http.ServerResponse) => {
-      vi.advanceTimersByTime(4_000);
+      vi.advanceTimersByTime(1_500);
       response.setHeader("Content-Type", "text/html").end(body);
     };
-    const names = Array.from({ length: 200 }, (_, index) => `/${index}`);
+    const names = Array.from({ length: 400 }, (_, index) => `/${index}`);
     const site = await startSite({
       "/": slowly(html("Home", ...names)),
       ...Object.fromEntries(names.map((name) => [name, slowly(html(name))])),
     });
 
-    const { pages, warnings } = await crawl(site.url, { maxPages: 500 });
+    const { pages, warnings } = await crawl(site.url, { maxPages: 500, requestIntervalMs: 0 });
 
     expect(warnings).toEqual(["The time limit of 5 minutes was reached"]);
-    expect(pages.length).toBeGreaterThan(50);
-    expect(pages.length).toBeLessThan(80);
+    expect(pages.length).toBeGreaterThan(150);
+    expect(pages.length).toBeLessThan(250);
   });
 
   it("gives its version and the project's address in its name", () => {

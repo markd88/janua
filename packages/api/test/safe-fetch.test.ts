@@ -53,6 +53,9 @@ describe("isPrivateIpAddress", () => {
     "64:ff9b::10.0.0.1",
     "64:ff9b:1::1",
     "2002:a00:1::1",
+    "::ffff:0:10.0.0.1",
+    "2001::1",
+    "2001:0:808:808::1",
     "fc00::1",
     "fd00::1",
     "fe80::1",
@@ -75,6 +78,8 @@ describe("isPrivateIpAddress", () => {
     "::ffff:8.8.8.8",
     "64:ff9b::8.8.8.8",
     "2002:808:808::1",
+    "::ffff:0:8.8.8.8",
+    "2001:1::1",
     "2606:4700::1111",
   ])("counts %s as public", (address) => {
     expect(isPrivateIpAddress(address)).toBe(false);
@@ -242,6 +247,20 @@ describe("safe fetch: what it returns", () => {
       body: "end",
     });
     await expect(safeFetch(`http://127.0.0.1:${port}/6`, init())).rejects.toThrow(UnreadableResponseError);
+  });
+
+  it("asks for its turn before every request, also after a redirect", async () => {
+    const events: string[] = [];
+    const port = await serve((request, response) => {
+      events.push(request.url!);
+      if (request.url === "/b") response.end();
+      else response.writeHead(302, { Location: "/b" }).end();
+    });
+    const beforeRequest = async () => void events.push("turn");
+
+    await safeFetch(`http://127.0.0.1:${port}/a`, { ...init(), beforeRequest });
+
+    expect(events).toEqual(["turn", "/a", "turn", "/b"]);
   });
 
   it("stops reading a body over the limit", async () => {

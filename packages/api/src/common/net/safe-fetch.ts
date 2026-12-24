@@ -28,6 +28,8 @@ export interface SafeFetchInit {
   signal: AbortSignal;
   maxBytes: number;
   headers: Record<string, string>;
+  /** Waited for before each request, so also before that of a redirect. */
+  beforeRequest?: () => Promise<void>;
 }
 
 export interface SafeFetchResponse {
@@ -50,6 +52,7 @@ export function createSafeFetch(options: { allowPrivateNetwork: boolean; lookup?
     let target = parseTarget(url);
     try {
       for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects += 1) {
+        await init.beforeRequest?.();
         const addresses = await resolveHost(target, lookup, init.signal);
         if (!allowPrivateNetwork && addresses.some(({ address }) => isPrivateIpAddress(address))) {
           throw new PrivateAddressError("it is on a private network");

@@ -1,4 +1,4 @@
-import { isElement, lineOf, parseMarkup, walk, type MarkupElement, type MarkupNode } from "./markup-util.js";
+import { isElement, parseMarkup, toOneLine, walk, type MarkupElement, type MarkupNode } from "./markup-util.js";
 
 export interface PageText {
   title: string;
@@ -18,22 +18,50 @@ const PARAGRAPHS = names(
 );
 const CELLS = names("td th");
 
-/** Takes the text out of a page and cuts it into sections at its headings, `h1` to `h4`. */
+/**
+ * Takes the text out of a page and cuts it into sections at its headings, `h1` to `h4`. The time it takes must grow no
+ * faster than the page: no step may look again at what is inside each element.
+ */
 export function htmlToText(html: string): PageText {
   const document = parseMarkup(html, { isXml: false });
+  return { ...readHead(document), sections: readSections(findContent(document)) };
+}
+
+function readHead(document: MarkupNode): Omit<PageText, "sections"> {
   const links: string[] = [];
   let baseHref: string | undefined;
-  let title = "";
-  let firstHeading = "";
+  const title = createFirstText("title");
+  const heading = createFirstText("h1");
   for (const { node, isEnd } of walk(document, (element) => element.name === "svg")) {
+    title.visit(node, isEnd);
+    heading.visit(node, isEnd);
     if (isEnd || !isElement(node)) continue;
     const { href } = node.attribs;
     if (node.name === "a" && href !== undefined) links.push(href);
     if (node.name === "base") baseHref ??= href;
-    if (node.name === "title") title ||= lineOf(node);
-    if (node.name === "h1") firstHeading ||= lineOf(node);
   }
-  return { title: title || firstHeading, sections: readSections(findContent(document)), links, baseHref };
+  return { title: title.result() || heading.result(), links, baseHref };
+}
+
+/** Collects, during a walk, the text of the first element with this name that has any. */
+function createFirstText(name: string) {
+  let found = "";
+  let text = "";
+  let depth = 0;
+  return {
+    visit(node: MarkupNode, isEnd: boolean): void {
+      if (found) return;
+      if (node.type === "text") {
+        if (depth > 0) text += node.data;
+      } else if (isElement(node) && node.name === name) {
+        depth += isEnd ? -1 : 1;
+        if (depth > 0) return;
+        found = toOneLine(text);
+        text = "";
+      }
+    },
+    result: () => found,
+  };
 }
 
 /** The `main` element, or else the articles, or else the whole page. */
@@ -72,7 +100,7 @@ function readSections(roots: MarkupNode[]): PageText["sections"] {
     }
   }
   return sections
-    .map(({ heading, text }) => ({ heading: heading.replace(/\s+/g, " ").trim(), text: tidy(text) }))
+    .map(({ heading, text }) => ({ heading: toOneLine(heading), text: tidy(text) }))
     .filter(({ heading, text }) => heading || text);
 }
 

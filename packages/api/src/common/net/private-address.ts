@@ -20,6 +20,8 @@ const PRIVATE_IPV6: Array<[network: string, prefix: number]> = [
   // Unspecified, loopback and the old form of an IPv4 address in an IPv6 one.
   ["::", 96],
   ["64:ff9b:1::", 48],
+  // Teredo, a tunnel to an IPv4 address.
+  ["2001::", 32],
   ["fc00::", 7],
   ["fe80::", 10],
   ["fec0::", 10],
@@ -44,7 +46,8 @@ function createBlockList(): BlockList {
   for (const [network, prefix] of PRIVATE_IPV4) {
     // Also matches the IPv4 address inside ::ffff:0:0/96.
     list.addSubnet(network, prefix, "ipv4");
-    // NAT64 and 6to4 addresses lead to the IPv4 address inside them.
+    // IPv4-translated, NAT64 and 6to4 addresses lead to the IPv4 address inside them.
+    list.addSubnet(`::ffff:0:${network}`, 96 + prefix, "ipv6");
     list.addSubnet(`64:ff9b::${network}`, 96 + prefix, "ipv6");
     list.addSubnet(`2002:${toHexGroups(network)}::`, 16 + prefix, "ipv6");
   }
