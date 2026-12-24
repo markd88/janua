@@ -75,15 +75,17 @@ Janua has no compatibility guarantees yet. Check these before upgrading.
 
 - The lead webhook URL is now also refused for these addresses: `100.64.0.0/10`, `192.0.0.0/24`, `198.18.0.0/15`, all of `fe80::/10`, `fec0::/10`, IPv6 multicast, Teredo (`2001::/32`), and IPv6 addresses that contain a private IPv4 address, such as `::ffff:10.0.0.1`. With such a URL Janua does not start, unless `JANUA_LEAD_WEBHOOK_ALLOW_PRIVATE_NETWORK` is on. Redirects of the webhook to any local or private address are now refused too, unless that setting is on. As before, only an address written in the URL is checked, not what a host name resolves to.
 
+- The Lead Inbox no longer sorts by phone or email. The server now sorts all leads, by name, date or status; before, the Admin sorted only the page on screen.
+
 ### Added
 
-- The Lead Inbox of the Admin filters the leads by status, with the number of each, searches them, and sorts all of them by name, date or status instead of only the page on screen. The address keeps the filter, so a reload does too. **Export CSV** downloads what the filter and the search show, and each lead can be deleted.
+- The Lead Inbox of the Admin filters the leads by status, with the number of each, searches them, and sorts all of them by name, date or status. The search looks at the name, email, phone and company, and ignores upper and lower case in all alphabets. The address keeps the filter, so a reload does too. **Export CSV** downloads what the filter and the search show, and each lead can be deleted.
 - The Lead Inbox shows when the notification about a lead failed and why, and sends it again. **Notifications** says where new leads are sent and sends a test. The sidebar shows how many leads are new.
 - `GET /api/admin/leads` takes `status`, `q` (searches name, email, phone and company), `sort` (`created_at`, `name` or `status`) and `order` (`asc` or `desc`). They apply to all leads, not only to the page returned.
 - `GET /api/admin/leads/counts` returns how many leads each status has.
-- `GET /api/admin/leads/export` downloads the leads as a CSV file, with the same `status` and `q` as the list. A value that a spreadsheet would run as a formula starts with `'`.
+- `GET /api/admin/leads/export` downloads the leads as a CSV file, with the same `status` and `q` as the list. A value that a spreadsheet would run as a formula starts with `'`, also a phone number written with `+`.
 - `DELETE /api/admin/leads/:id` deletes a lead. Its conversation is kept.
-- With the address of a Slack or Discord webhook in `JANUA_LEAD_WEBHOOK_URL`, each lead now arrives there as a readable message, with a link to the Admin when `JANUA_PUBLIC_BASE_URL` is set. Every other address gets the same JSON as before.
+- With the address of a Slack or Discord webhook in `JANUA_LEAD_WEBHOOK_URL`, each lead now arrives there as a readable message, with a link to the Admin when `JANUA_PUBLIC_BASE_URL` is set. Visitors' text cannot mention anyone there, and links in it get no preview. The formats follow the documentation of Slack and Discord; the tests do not send to the real services. Every other address gets the same JSON as before.
 - `GET /api/admin/lead-notifications` returns where leads are sent: `none`, `slack`, `discord` or `webhook`. `POST /api/admin/lead-notifications/test` sends a sample lead there, with `"test": true` in the JSON of a `webhook`, and returns the result. `POST /api/admin/leads/:id/notify` sends a lead again; without a configured webhook it returns 409 with the new error code `CONFLICT`.
 - The Admin page `Website Widget` now has a form for the look and the texts of the widget, with a preview that shows changes before they are saved.
 - `GET` and `PUT /api/admin/widget-settings` read and replace the widget settings: colour, position, theme, greeting, suggested questions, lead form fields and footer. Both also return `siteName`, the title of the widget.

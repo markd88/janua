@@ -21,7 +21,8 @@ Janua is designed around the full lead-capture loop:
 - **Answer with approved business knowledge:** Use business basics, FAQ, your website and pasted text instead of inventing facts.
 - **Show where an answer came from:** Visitors get links to the pages of your website an answer was based on.
 - **Detect buying intent:** Ask for contact details when visitors want pricing, booking, or follow-up.
-- **Hand off to a simple Admin:** Review lead status, contact fields, and the full conversation transcript.
+- **Hand off to a simple Admin:** Review lead status, contact fields, and the full conversation transcript. Filter, search, export and delete leads.
+- **Hear about new leads:** Get a message in Slack or Discord for each lead, or send it to your own webhook.
 - **Embed on any website:** Copy a lightweight widget snippet from the Admin and paste it into your site.
 - **Make it look like your website:** Set the colour, greeting, suggested questions and lead form in the Admin, with a live preview.
 - **Stay self-hosted by default:** Keep customer conversations and lead data under your control.
@@ -151,6 +152,76 @@ The title of the chat is the business name from `Business Knowledge`, or "Chat w
 
 Saved settings apply the next time a page with the widget loads. You do not have to paste the snippet again. `data-branding="off"` and `data-sources="off"` in the snippet still hide the line and the links, whatever the settings say.
 
+## Get Told About New Leads
+
+Janua can send each lead to Slack, to Discord or to another service. You need one address, a webhook URL. Treat it as a secret: whoever has it can post to your channel.
+
+1. Get the address.
+   - **Slack:** create a Slack app, turn on `Incoming Webhooks` in its settings, add a webhook for a channel and copy its URL. It starts with `https://hooks.slack.com/`.
+   - **Discord:** open `Server Settings` → `Integrations` → `Webhooks` → `New Webhook`, choose the channel and click `Copy Webhook URL`.
+2. Put it in `.env`, in the folder you cloned:
+
+   ```bash
+   JANUA_LEAD_WEBHOOK_URL=https://hooks.slack.com/services/...
+   ```
+
+3. Start Janua again with the new setting. `docker compose restart` is not enough, because it does not read `.env` again. Leave out `--profile ollama` if you do not use Ollama.
+
+   ```bash
+   docker compose --profile ollama up -d app
+   ```
+
+4. In Admin, open `Lead Inbox`, click `Notifications` and then `Send a test`.
+
+The message has the visitor's name, the email, phone and company they gave, a link to the Admin, and what they wrote, up to 1,000 characters. The link starts with `JANUA_PUBLIC_BASE_URL`. A visitor's text cannot mention anyone in your channel, and links in it get no preview.
+
+Janua sends a lead again when the same visitor changes it by submitting the form a second time. If a message cannot be delivered, the lead is still saved. `Lead Inbox` shows the reason under it, with a `Send again` button. Janua does not try again by itself.
+
+The formats follow the documentation of Slack and Discord; the project's own tests do not send anything to the real services.
+
+### Want Email?
+
+Janua does not send email itself. An automation service that can receive a webhook and send an email can do it, for example Zapier, Make or n8n:
+
+1. In that service, create a workflow that starts when a webhook receives a `POST` request with JSON, and copy the address it gives you.
+2. Set `JANUA_LEAD_WEBHOOK_URL` to that address and start Janua again, as above.
+3. Submit the lead form in the demo chat, so that the service sees which fields there are. `Send a test` works too, but its lead has no contact details.
+4. Add a step that sends you an email with the fields you want.
+
+Janua has one address for leads, so they then go to that service instead of Slack or Discord. It gets JSON, as does every address that is not Slack's or Discord's:
+
+```json
+{
+  "event": "lead.captured",
+  "occurredAt": "2026-01-01T09:00:00.000Z",
+  "lead": {
+    "id": "0b0f3c1e-5a4e-4f0e-9a53-0c4a4c1f7d11",
+    "conversationId": "c2a7e0d4-8d0b-4f0c-8a39-5b1f6f0e2b90",
+    "name": "Ada Park",
+    "email": "ada@example.com",
+    "phone": "+1 555 0100",
+    "company": "Park Studio",
+    "message": "Can someone call me?",
+    "source": "janua-widget",
+    "status": "new",
+    "notificationStatus": "not_configured",
+    "createdAt": "2026-01-01T09:00:00.000Z"
+  }
+}
+```
+
+`email`, `phone` and `company` are missing when the visitor did not give them. `notificationStatus` is the state before this delivery. A test also has `"test": true`. For a service on your own machine or network, see [Configuration](#configuration).
+
+## Work Through Your Leads
+
+`Lead Inbox` in the Admin has every lead, and the sidebar shows how many are new.
+
+- **Filter, search and sort:** by status, by part of a name, email, phone number or company, and by name, date or status.
+- **Export CSV:** downloads all leads that the filter and the search show, not only the page on screen. The file opens in Excel, Numbers and Google Sheets.
+- **Delete:** removes one lead for good, after asking. Its conversation is kept until it expires.
+
+In the export, a value that starts with `=`, `+`, `-` or `@` gets an apostrophe in front, so that a spreadsheet cannot run what a visitor typed as a formula. This includes phone numbers written with a `+`, such as `'+1 555 0100`.
+
 ## Before You Go Live
 
 Before exposing Janua publicly:
@@ -256,7 +327,7 @@ Janua finds FAQs and passages of your sources by the words of a question and, wi
 
 The settings for reading websites are described in [Teach the assistant from your website](#teach-the-assistant-from-your-website).
 
-Docker Compose reads environment variables from your shell and from `.env`. [`.env.example`](./.env.example) lists the common ones, including `JANUA_ADMIN_API_KEY` for the optional Admin API key and `JANUA_LEAD_WEBHOOK_URL` for lead notifications: with the address of a Slack or Discord webhook, each lead arrives there as a message, and any other address gets it as JSON. Keep `OPENAI_API_KEY` there: it is not read from `config/agent-config.json`.
+Docker Compose reads environment variables from your shell and from `.env`. [`.env.example`](./.env.example) lists the common ones, including `JANUA_ADMIN_API_KEY` for the optional Admin API key and `JANUA_LEAD_WEBHOOK_URL` for [lead notifications](#get-told-about-new-leads). Keep `OPENAI_API_KEY` there: it is not read from `config/agent-config.json`.
 
 If your CRM or automation tool runs on the same machine or private network, the webhook URL may have an address such as `http://192.168.1.10:5678/lead`. Janua refuses such a URL at startup until you also set `JANUA_LEAD_WEBHOOK_ALLOW_PRIVATE_NETWORK=true` (off by default). In Docker, `localhost` is Janua's own container: use `host.docker.internal` for the host with Docker Desktop, or the name of a service on the same Docker network. Those names work without the setting.
 
