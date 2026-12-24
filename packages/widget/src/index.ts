@@ -1,3 +1,5 @@
+import { sourceLinks } from "./source-links.js";
+
 type WidgetConfig = {
   color: string;
   position: "bottom-right" | "bottom-left";
@@ -23,6 +25,7 @@ type LeadFormConfig = Record<
 type RestoredMessage = {
   role: "user" | "assistant";
   content: string;
+  sources?: unknown;
 };
 
 /** The colour of a site that has not chosen one. Must be the same as the server's default. */
@@ -62,8 +65,11 @@ class JanuaWidget {
 
   private readonly showsBranding: boolean;
 
-  constructor(options: { token: string; baseUrl: string; showsBranding: boolean }) {
+  private readonly showsSources: boolean;
+
+  constructor(options: { token: string; baseUrl: string; showsBranding: boolean; showsSources: boolean }) {
     this.showsBranding = options.showsBranding;
+    this.showsSources = options.showsSources;
     this.token = options.token;
     this.baseUrl = options.baseUrl.replace(/\/$/, "");
     this.conversationId = getOrCreateId(this.token, "conversationId");
@@ -117,7 +123,8 @@ class JanuaWidget {
     }
 
     for (const message of body.messages) {
-      this.addMessage(message.role, message.content);
+      const bubble = this.addMessage(message.role, message.content);
+      if (message.role === "assistant") this.showSources(bubble, message.sources);
     }
   }
 
@@ -238,8 +245,9 @@ class JanuaWidget {
           assistantBubble.textContent += token;
           this.scrollToBottom();
         }
-        if (event.event === "sources") {
-          continue;
+        // An empty answer is replaced by a general reply below, which came from no page.
+        if (event.event === "sources" && content.trim()) {
+          this.showSources(assistantBubble, safeJson<{ sources?: unknown }>(event.data, {}).sources);
         }
         if (event.event === "lead") {
           this.showLeadForm(message);
@@ -270,6 +278,8 @@ class JanuaWidget {
   }
 
   private async retryOrFail(message: string, assistantBubble: HTMLDivElement, attempt: number): Promise<void> {
+    // The links of an answer that is being asked for again must not stay under what replaces it.
+    this.showSources(assistantBubble, []);
     if (attempt >= MAX_AUTO_RETRIES) {
       assistantBubble.removeAttribute("aria-label");
       assistantBubble.textContent = ASSISTANT_UNAVAILABLE_MESSAGE;
@@ -280,6 +290,27 @@ class JanuaWidget {
     await delay(RETRY_DELAY_MS);
     this.showTypingIndicator(assistantBubble);
     await this.streamAssistant(message, assistantBubble, attempt + 1);
+  }
+
+  /** Lists the pages an answer came from under its bubble, in place of any that were listed there. */
+  private showSources(bubble: HTMLDivElement, sources: unknown): void {
+    if (bubble.nextElementSibling?.classList.contains("janua-widget__sources")) bubble.nextElementSibling.remove();
+    const links = this.showsSources ? sourceLinks(sources) : [];
+    if (links.length === 0) return;
+    const row = document.createElement("div");
+    row.className = "janua-widget__sources";
+    row.append("Sources: ");
+    for (const [index, { url, title }] of links.entries()) {
+      if (index > 0) row.append(" · ");
+      const link = document.createElement("a");
+      link.href = url;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = title;
+      row.appendChild(link);
+    }
+    bubble.after(row);
+    this.scrollToBottom();
   }
 
   private showLeadForm(message: string): void {
@@ -441,6 +472,10 @@ class JanuaWidget {
       .janua-widget__message { max-width: 82%; padding: 9px 13px; border-radius: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
       .janua-widget__message--assistant { align-self: flex-start; border-bottom-left-radius: 5px; background: var(--janua-fill); }
       .janua-widget__message--user { align-self: flex-end; border-bottom-right-radius: 5px; background: var(--janua-color); color: var(--janua-on-color); }
+      .janua-widget__sources { align-self: flex-start; max-width: 82%; margin-top: -3px; padding: 0 13px; color: var(--janua-text-3); font-size: 12px; line-height: 17px; overflow-wrap: anywhere; }
+      .janua-widget__sources a { display: inline; color: var(--janua-text-2); text-decoration: none; }
+      .janua-widget__sources a:hover { text-decoration: underline; }
+      .janua-widget__sources a:focus-visible { outline: 2px solid #2f6ae6; outline-offset: 2px; }
       .janua-widget__footer { padding: 10px 12px 12px; }
       .janua-widget__composer { display: flex; align-items: center; gap: 6px; padding: 5px 5px 5px 12px; border: 1px solid var(--janua-line-strong); border-radius: 12px; }
       .janua-widget__composer:focus-within { border-color: #2f6ae6; box-shadow: 0 0 0 3px rgba(47, 106, 230, .16); }
@@ -551,7 +586,12 @@ function boot(): void {
   const script = bootScript ?? document.querySelector<HTMLScriptElement>("script[data-token][src]");
   const token = script?.dataset.token ?? "dev-site-token";
   const baseUrl = resolveBaseUrl(script);
-  new JanuaWidget({ token, baseUrl, showsBranding: script?.dataset.branding !== "off" });
+  new JanuaWidget({
+    token,
+    baseUrl,
+    showsBranding: script?.dataset.branding !== "off",
+    showsSources: script?.dataset.sources !== "off",
+  });
 }
 
 function resolveBaseUrl(script: HTMLScriptElement | null | undefined): string {

@@ -5,7 +5,7 @@
   "scripts": {
     "build": "esbuild src/index.ts --bundle --format=iife --global-name=JanuaWidgetBundle --outfile=dist/widget.js --target=es2020",
     "dev": "pnpm build --watch",
-    "test": "vitest run --passWithNoTests"
+    "test": "vitest run"
   },
   "devDependencies": {
     "esbuild": "^0.28.2",
