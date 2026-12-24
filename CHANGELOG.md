@@ -69,7 +69,7 @@ Janua has no compatibility guarantees yet. Check these before upgrading.
 - The widget resets margins, letter spacing and link weight inside itself, so the rules of the page it sits on change it less.
 - The server now serves every file of the Admin build under `/admin/`, not only `admin.js`, and browsers keep files with a hash in their name for a year. A path with a file extension that is not in the build now returns 404 instead of the Admin page. If a proxy in front of Janua only lets `/admin/admin.js` through, allow `/admin/*`.
 
-- The lead webhook URL is now also refused for these addresses: `100.64.0.0/10`, `192.0.0.0/24`, `198.18.0.0/15`, all of `fe80::/10`, `fec0::/10`, IPv6 multicast, Teredo (`2001::/32`), and IPv6 addresses that contain a private IPv4 address, such as `::ffff:10.0.0.1`. With such a URL Janua does not start, unless `JANUA_LEAD_WEBHOOK_ALLOW_PRIVATE_NETWORK` is on. Redirects of the webhook to such an address, or to `localhost`, are now refused too. As before, only an address written in the URL is checked, not what a host name resolves to.
+- The lead webhook URL is now also refused for these addresses: `100.64.0.0/10`, `192.0.0.0/24`, `198.18.0.0/15`, all of `fe80::/10`, `fec0::/10`, IPv6 multicast, Teredo (`2001::/32`), and IPv6 addresses that contain a private IPv4 address, such as `::ffff:10.0.0.1`. With such a URL Janua does not start, unless `JANUA_LEAD_WEBHOOK_ALLOW_PRIVATE_NETWORK` is on. Redirects of the webhook to any local or private address are now refused too, unless that setting is on. As before, only an address written in the URL is checked, not what a host name resolves to.
 
 ### Added
 
@@ -81,7 +81,7 @@ Janua has no compatibility guarantees yet. Check these before upgrading.
 - A text found by meaning alone is given to the assistant, but its page is only linked under the answer when it is clearly similar to the question (0.1 above the minimum similarity).
 - A source whose passages could not be processed for the search by meaning is still ready, and says why in `warnings`. Janua tries again by itself, but not after the model service refused the request (400, 401, 403 or 404): then it tries after a restart or a save. `searchByMeaning` in `GET /api/admin/knowledge-sources` says whether the provider has a model for it.
 - The settings `JANUA_CRAWL_MAX_PAGES` (1 to 500, 50 by default) and `JANUA_CRAWL_ALLOW_PRIVATE_NETWORK` (off by default), for reading websites as sources.
-- The setting `JANUA_LEAD_WEBHOOK_ALLOW_PRIVATE_NETWORK` (off by default) lets the lead webhook reach `localhost` and private addresses, for a receiver on the same machine or network. The error for a refused URL names it.
+- The setting `JANUA_LEAD_WEBHOOK_ALLOW_PRIVATE_NETWORK` (off by default) lets the lead webhook reach `localhost` and private addresses, for a receiver on the same machine or network. The error at startup for a refused URL names it.
 - An FAQ now matches a message by whole words and their short endings, such as "price" and "prices", and no longer by any part of a word, such as "art" in "party".
 - A message is no longer turned away as unrelated to the business when an FAQ or passage holds two of its words, common words aside, or the only one it has. The check also gets the names of the sources, page titles and the passages found.
 - While the business info is still the demo and a source has passages, answers leave out the demo business info and the unchanged demo FAQ. `GET /api/admin/knowledge-sources` says so in `demoLeftOut`.
