@@ -1,17 +1,40 @@
 import { z } from "zod";
 import { businessInfoSchema } from "../knowledge/knowledge-types.js";
-import { leadFormConfigSchema } from "../lead/lead-types.js";
+import { DEFAULT_LEAD_FORM_RULES, leadFormConfigSchema, leadFormRulesSchema } from "../lead/lead-types.js";
 
-export const publicWidgetConfigSchema = z
+/** What the merchant chooses about the widget. */
+export const widgetSettingsSchema = z
   .object({
-    color: z.string(),
+    color: z.string().regex(/^#[0-9a-fA-F]{6}$/, "Must be a colour such as #232B3B"),
     position: z.enum(["bottom-right", "bottom-left"]),
-    greeting: z.string(),
-    avatarUrl: z.string(),
     darkMode: z.enum(["auto", "light", "dark"]),
-    siteName: z.string(),
-    leadForm: leadFormConfigSchema,
+    greeting: z.string().trim().min(1).max(300),
+    suggestedQuestions: z
+      .array(z.string().trim().min(1).max(80))
+      .max(4)
+      .refine((questions) => new Set(questions).size === questions.length, "Questions must not repeat"),
+    leadForm: leadFormRulesSchema,
+    showBranding: z.boolean().meta({ description: 'Whether the "Powered by Janua" line is shown.' }),
+    showSources: z.boolean().meta({ description: "Whether an answer links the pages it was based on." }),
   })
+  .meta({ id: "WidgetSettings" });
+
+export type WidgetSettings = z.infer<typeof widgetSettingsSchema>;
+
+export const DEFAULT_WIDGET_SETTINGS: WidgetSettings = {
+  color: "#232B3B",
+  position: "bottom-right",
+  darkMode: "auto",
+  greeting: "Hi! How can I help today?",
+  suggestedQuestions: [],
+  leadForm: DEFAULT_LEAD_FORM_RULES,
+  showBranding: true,
+  showSources: true,
+};
+
+/** The settings as the widget reads them: with the title, and the lead form's labels. */
+export const publicWidgetConfigSchema = widgetSettingsSchema
+  .extend({ siteName: z.string(), leadForm: leadFormConfigSchema })
   .meta({ id: "WidgetConfig" });
 
 export type PublicWidgetConfig = z.infer<typeof publicWidgetConfigSchema>;

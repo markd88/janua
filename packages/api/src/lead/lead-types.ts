@@ -57,6 +57,31 @@ export interface LeadCapturedEvent {
 
 export type LeadFormFieldKey = "name" | "email" | "phone" | "company";
 
+const fieldRuleSchema = z
+  .object({ enabled: z.boolean(), required: z.boolean() })
+  .refine((rule) => rule.enabled || !rule.required, {
+    message: "A field that is not enabled cannot be required",
+    path: ["required"],
+  })
+  .meta({ id: "FieldRule" });
+
+export type FieldRule = z.infer<typeof fieldRuleSchema>;
+
+/** Which fields the merchant asks for. The name is not one of them: it is always asked and required. */
+export const leadFormRulesSchema = z
+  .object({ email: fieldRuleSchema, phone: fieldRuleSchema, company: fieldRuleSchema })
+  .refine((rules) => rules.email.enabled || rules.phone.enabled, {
+    message: "At least one of email and phone must be enabled",
+  });
+
+export type LeadFormRules = z.infer<typeof leadFormRulesSchema>;
+
+export const DEFAULT_LEAD_FORM_RULES: LeadFormRules = {
+  email: { enabled: true, required: false },
+  phone: { enabled: true, required: false },
+  company: { enabled: false, required: false },
+};
+
 const leadFormFieldConfigSchema = z
   .object({
     enabled: z.boolean(),
@@ -65,8 +90,6 @@ const leadFormFieldConfigSchema = z
     placeholder: z.string(),
   })
   .meta({ id: "LeadFormFieldConfig" });
-
-export type LeadFormFieldConfig = z.infer<typeof leadFormFieldConfigSchema>;
 
 export const leadFormConfigSchema = z.object({
   name: leadFormFieldConfigSchema,
@@ -77,62 +100,12 @@ export const leadFormConfigSchema = z.object({
 
 export type LeadFormConfig = z.infer<typeof leadFormConfigSchema>;
 
-export const LEAD_FORM_FIELD_KEYS: LeadFormFieldKey[] = ["name", "phone", "email", "company"];
-
-export const DEFAULT_LEAD_FORM_CONFIG: LeadFormConfig = {
-  name: {
-    enabled: true,
-    required: true,
-    label: "Name",
-    placeholder: "Your name",
-  },
-  phone: {
-    enabled: true,
-    required: false,
-    label: "Phone",
-    placeholder: "Phone number",
-  },
-  email: {
-    enabled: true,
-    required: false,
-    label: "Email",
-    placeholder: "you@example.com",
-  },
-  company: {
-    enabled: false,
-    required: false,
-    label: "Company",
-    placeholder: "Company name",
-  },
-};
-
-export function normalizeLeadFormConfig(value: unknown): LeadFormConfig {
-  const input = isRecord(value) ? value : {};
-  return Object.fromEntries(
-    LEAD_FORM_FIELD_KEYS.map((key) => {
-      const raw = isRecord(input[key]) ? input[key] : {};
-      const fallback = DEFAULT_LEAD_FORM_CONFIG[key];
-      const enabled = key === "name" || key === "email" || key === "phone" ? true : false;
-      const required = key === "name" ? true : false;
-      return [
-        key,
-        {
-          enabled,
-          required: required && enabled,
-          label: textOrDefault(raw.label, fallback.label, 80),
-          placeholder: textOrDefault(raw.placeholder, fallback.placeholder, 120),
-        } satisfies LeadFormFieldConfig,
-      ];
-    }),
-  ) as LeadFormConfig;
-}
-
-function textOrDefault(value: unknown, fallback: string, maxLength: number): string {
-  if (typeof value !== "string") return fallback;
-  const trimmed = value.trim();
-  return trimmed ? trimmed.slice(0, maxLength) : fallback;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+/** The form as the widget shows it: the merchant's rules with the labels and placeholders. */
+export function buildLeadForm({ email, phone, company }: LeadFormRules): LeadFormConfig {
+  return {
+    name: { enabled: true, required: true, label: "Name", placeholder: "Your name" },
+    email: { ...email, label: "Email", placeholder: "you@example.com" },
+    phone: { ...phone, label: "Phone", placeholder: "Phone number" },
+    company: { ...company, label: "Company", placeholder: "Company name" },
+  };
 }

@@ -6,6 +6,8 @@ Janua has no compatibility guarantees yet. Check these before upgrading.
 
 ### Changed
 
+- `GET /api/widget-config` no longer returns `avatarUrl`. The `widget.color`, `widget.position`, `widget.greeting`, `widget.avatar_url` and `widget.dark_mode` rows of the settings table are no longer read.
+- `POST /api/lead` enforces the saved lead form: a required field that is missing or blank returns 400 `REQUEST_INVALID`, and a field that is switched off is not stored.
 - **Renamed** `ADMIN_API_KEY` to `JANUA_ADMIN_API_KEY`. The old name is ignored.
 - **Renamed** `LEAD_WEBHOOK_URL` to `JANUA_LEAD_WEBHOOK_URL`. The old name is ignored.
 - Invalid configuration now stops startup instead of being silently replaced by a default. This covers environment variables (non-numeric numbers, booleans other than `true`, `false`, `1` or `0`, unknown LLM providers, `openai` without `OPENAI_API_KEY`) and malformed or wrongly typed `agent-config.json`.
@@ -73,6 +75,8 @@ Janua has no compatibility guarantees yet. Check these before upgrading.
 
 ### Added
 
+- `GET` and `PUT /api/admin/widget-settings` read and replace the widget settings: colour, position, theme, greeting, suggested questions, lead form fields and footer.
+- `GET /api/widget-config` also returns `suggestedQuestions`, `showBranding` and `showSources`.
 - The assistant can now answer from your website and from pasted text, in English. In the new **Sources** section on the Business Knowledge page of the Admin you add websites and texts, follow the reading of a website, read it again, and edit or delete sources. The section also says when search is by words only, and asks for your business details while answers leave out the demo ones.
 - Website sources: `POST /api/admin/knowledge-sources` with `{ "type": "website", "url" }` adds a website, which the server reads in the background, one website at a time. The list of sources shows the progress. `POST /api/admin/knowledge-sources/:id/recrawl` reads it again, and answers use the old content until that has succeeded. A website that was not finished when the server stopped is read again at the next start.
 - Text sources: the Admin API can add, change and delete pieces of text that the assistant answers from, at `/api/admin/knowledge-sources`. The list leaves out the texts themselves, and `GET /api/admin/knowledge-sources/:id` returns one source with its text. A text holds up to 30,000 characters, and all sources together up to 10,000 passages.

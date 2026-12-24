@@ -482,6 +482,21 @@
         ],
         "type": "object"
       },
+      "FieldRule": {
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "required": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled",
+          "required"
+        ],
+        "type": "object"
+      },
       "KnowledgeSource": {
         "description": "An approved fact that an answer was based on.",
         "properties": {
@@ -844,10 +859,8 @@
       },
       "WidgetConfig": {
         "properties": {
-          "avatarUrl": {
-            "type": "string"
-          },
           "color": {
+            "pattern": "^#[0-9a-fA-F]{6}$",
             "type": "string"
           },
           "darkMode": {
@@ -859,6 +872,8 @@
             "type": "string"
           },
           "greeting": {
+            "maxLength": 300,
+            "minLength": 1,
             "type": "string"
           },
           "leadForm": {
@@ -891,18 +906,112 @@
             ],
             "type": "string"
           },
+          "showBranding": {
+            "description": "Whether the \"Powered by Janua\" line is shown.",
+            "type": "boolean"
+          },
+          "showSources": {
+            "description": "Whether an answer links the pages it was based on.",
+            "type": "boolean"
+          },
           "siteName": {
             "type": "string"
+          },
+          "suggestedQuestions": {
+            "items": {
+              "maxLength": 80,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 4,
+            "type": "array"
           }
         },
         "required": [
           "color",
           "position",
-          "greeting",
-          "avatarUrl",
           "darkMode",
-          "siteName",
-          "leadForm"
+          "greeting",
+          "suggestedQuestions",
+          "leadForm",
+          "showBranding",
+          "showSources",
+          "siteName"
+        ],
+        "type": "object"
+      },
+      "WidgetSettings": {
+        "properties": {
+          "color": {
+            "pattern": "^#[0-9a-fA-F]{6}$",
+            "type": "string"
+          },
+          "darkMode": {
+            "enum": [
+              "auto",
+              "light",
+              "dark"
+            ],
+            "type": "string"
+          },
+          "greeting": {
+            "maxLength": 300,
+            "minLength": 1,
+            "type": "string"
+          },
+          "leadForm": {
+            "properties": {
+              "company": {
+                "$ref": "#/components/schemas/FieldRule"
+              },
+              "email": {
+                "$ref": "#/components/schemas/FieldRule"
+              },
+              "phone": {
+                "$ref": "#/components/schemas/FieldRule"
+              }
+            },
+            "required": [
+              "email",
+              "phone",
+              "company"
+            ],
+            "type": "object"
+          },
+          "position": {
+            "enum": [
+              "bottom-right",
+              "bottom-left"
+            ],
+            "type": "string"
+          },
+          "showBranding": {
+            "description": "Whether the \"Powered by Janua\" line is shown.",
+            "type": "boolean"
+          },
+          "showSources": {
+            "description": "Whether an answer links the pages it was based on.",
+            "type": "boolean"
+          },
+          "suggestedQuestions": {
+            "items": {
+              "maxLength": 80,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 4,
+            "type": "array"
+          }
+        },
+        "required": [
+          "color",
+          "position",
+          "darkMode",
+          "greeting",
+          "suggestedQuestions",
+          "leadForm",
+          "showBranding",
+          "showSources"
         ],
         "type": "object"
       }
@@ -3009,6 +3118,194 @@
           }
         ],
         "summary": "Get what is needed to install the widget",
+        "tags": [
+          "Site"
+        ]
+      }
+    },
+    "/api/admin/widget-settings": {
+      "get": {
+        "operationId": "getWidgetSettings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "settings": {
+                      "$ref": "#/components/schemas/WidgetSettings"
+                    }
+                  },
+                  "required": [
+                    "settings"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The widget settings."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The site token, session, API key or password is missing or wrong."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request comes from another origin."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Too many requests. The X-RateLimit-Reset header says when to try again."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unexpected server error."
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "adminApiKey": []
+          },
+          {
+            "adminBearer": []
+          }
+        ],
+        "summary": "Get the widget settings",
+        "tags": [
+          "Site"
+        ]
+      },
+      "put": {
+        "operationId": "saveWidgetSettings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WidgetSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "settings": {
+                      "$ref": "#/components/schemas/WidgetSettings"
+                    }
+                  },
+                  "required": [
+                    "settings"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The saved widget settings."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The site token, session, API key or password is missing or wrong."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request comes from another origin."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request body is larger than 100 KB."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Too many requests. The X-RateLimit-Reset header says when to try again."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unexpected server error."
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "adminApiKey": []
+          },
+          {
+            "adminBearer": []
+          }
+        ],
+        "summary": "Replace the widget settings",
         "tags": [
           "Site"
         ]

@@ -118,6 +118,8 @@ export function createApp(dependencies: AppDependencies, services = createServic
   const { conversationService, leadService, chatService } = services;
   adminAuthService.ensureAccount();
   knowledgeService.ensureDemoContent();
+  // Read once now, so that a stored value that cannot be used is logged at startup.
+  siteService.getWidgetSettings();
 
   const app = createApiRouter();
   registerErrorHandler(app);

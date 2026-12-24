@@ -5,7 +5,7 @@ import type { ConversationService } from "../conversation/conversation-service.j
 import type { SiteService } from "../site/site-service.js";
 import type { LeadDao } from "./lead-dao.js";
 import {
-  DEFAULT_LEAD_FORM_CONFIG,
+  buildLeadForm,
   type LeadCapturedEvent,
   type LeadCaptureResult,
   type LeadFormConfig,
@@ -71,10 +71,10 @@ export function createLeadService({
     async submit(input: LeadFormInput & { siteToken: string; visitorId: string }): Promise<LeadCaptureResult> {
       const { siteToken, conversationId, visitorId } = input;
       siteService.assertSiteToken(siteToken);
+      const fields = applyLeadForm(input, buildLeadForm(siteService.getWidgetSettings().leadForm));
       conversationService.ensure({ conversationId, visitorId });
-      assertRequiredFields(input, DEFAULT_LEAD_FORM_CONFIG);
 
-      const result = await capture(input);
+      const result = await capture(fields);
       conversationService.appendMessage({
         conversationId,
         visitorId,
@@ -110,8 +110,15 @@ export async function deliverLeadWebhook(
   await deliverWebhook(url, event, options);
 }
 
-function assertRequiredFields(input: LeadFormInput, form: LeadFormConfig): void {
+/**
+ * The input without the fields the merchant does not ask for.
+ * Throws BadRequestError when a required field is missing or blank.
+ */
+function applyLeadForm(input: LeadFormInput, form: LeadFormConfig): LeadFormInput {
+  const fields = { ...input };
   for (const key of ["name", "email", "phone", "company"] as const) {
     if (form[key].required && !input[key]?.trim()) throw new BadRequestError(`${form[key].label} is required`);
+    if (key !== "name" && !form[key].enabled) delete fields[key];
   }
+  return fields;
 }

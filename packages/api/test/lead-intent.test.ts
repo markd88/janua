@@ -1,24 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { normalizeLeadFormConfig } from "../src/lead/lead-types.js";
 import { LeadCaptureFlow, parseTriggerWords } from "../src/chat/lead-intent-service.js";
 import { createLeadDao } from "../src/lead/lead-dao.js";
 import { createTestApp } from "./test-app.js";
 
 describe("LeadCaptureFlow", () => {
-  it("normalizes fixed lead form fields", () => {
-    const config = normalizeLeadFormConfig({
-      name: { enabled: false, required: false, label: "Full name", placeholder: "Jane" },
-      email: { enabled: false, required: false, label: "Email", placeholder: "jane@example.com" },
-      phone: { enabled: true, required: true, label: "Phone", placeholder: "Call number" },
-      company: { enabled: false, required: true, label: "Company", placeholder: "Company name" },
-    });
-
-    expect(config.name).toMatchObject({ enabled: true, required: true, label: "Full name" });
-    expect(config.email).toMatchObject({ enabled: true, required: false });
-    expect(config.phone).toMatchObject({ enabled: true, required: false });
-    expect(config.company).toMatchObject({ enabled: false, required: false });
-  });
-
   it("detects trigger words and deduplicates same email within 24h", async () => {
     const { db, services } = createTestApp();
     const { leadService } = services;

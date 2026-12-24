@@ -1,13 +1,16 @@
 import { randomUUID } from "node:crypto";
 import type { AppConfig } from "../common/config/config-types.js";
 import { UnauthorizedError } from "../common/error/app-error.js";
+import { logFailure } from "../common/error/log-failure.js";
 import type { KnowledgeService } from "../knowledge/knowledge-service.js";
 import { DEMO_BUSINESS_INFO } from "../knowledge/knowledge-types.js";
-import { DEFAULT_LEAD_FORM_CONFIG } from "../lead/lead-types.js";
+import { buildLeadForm } from "../lead/lead-types.js";
 import type { SettingsDao } from "./settings-dao.js";
-import type { AdminSettings, PublicWidgetConfig, SiteSettings } from "./site-types.js";
+import { readStoredWidgetSettings } from "./widget-settings-util.js";
+import type { AdminSettings, PublicWidgetConfig, SiteSettings, WidgetSettings } from "./site-types.js";
 
 const DEVELOPMENT_SITE_TOKEN = "dev-site-token";
+const WIDGET_SETTINGS_KEY = "widget.settings";
 
 export type SiteService = ReturnType<typeof createSiteService>;
 
@@ -20,6 +23,19 @@ export function createSiteService({
   knowledgeService: KnowledgeService;
   config: AppConfig;
 }) {
+  let hasLoggedInvalidSettings = false;
+
+  /** The saved settings, with the default in place of anything stored that breaks a rule. */
+  function getWidgetSettings(): WidgetSettings {
+    const { settings, error, invalidFields } = readStoredWidgetSettings(settingsDao.get(WIDGET_SETTINGS_KEY));
+    // Once, not on every request for the widget's config.
+    if (error && !hasLoggedInvalidSettings) {
+      hasLoggedInvalidSettings = true;
+      logFailure("widget_settings.invalid", error, { fields: invalidFields });
+    }
+    return settings;
+  }
+
   function getSiteSettings(requestUrl: string): SiteSettings {
     const baseUrl = config.publicBaseUrl || new URL(requestUrl).origin;
     const widgetScriptUrl = `${baseUrl}/api/widget.js`;
@@ -65,15 +81,19 @@ export function createSiteService({
       return settingsDao.get("site_token") ?? DEVELOPMENT_SITE_TOKEN;
     },
 
+    getWidgetSettings,
+
+    saveWidgetSettings(settings: WidgetSettings): WidgetSettings {
+      settingsDao.set(WIDGET_SETTINGS_KEY, JSON.stringify(settings));
+      return settings;
+    },
+
     getWidgetConfig(): PublicWidgetConfig {
+      const { leadForm, ...settings } = getWidgetSettings();
       return {
-        color: settingsDao.get("widget.color") ?? "#232B3B",
-        position: (settingsDao.get("widget.position") as PublicWidgetConfig["position"]) ?? "bottom-right",
-        greeting: settingsDao.get("widget.greeting") ?? "Hi! How can I help today?",
-        avatarUrl: settingsDao.get("widget.avatar_url") ?? "",
-        darkMode: (settingsDao.get("widget.dark_mode") as PublicWidgetConfig["darkMode"]) ?? "auto",
+        ...settings,
         siteName: widgetSiteName(knowledgeService.getBusinessInfo().businessName),
-        leadForm: DEFAULT_LEAD_FORM_CONFIG,
+        leadForm: buildLeadForm(leadForm),
       };
     },
 

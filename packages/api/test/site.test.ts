@@ -281,6 +281,201 @@ describe("Site API", () => {
   });
 });
 
+describe("Widget settings", () => {
+  const DEFAULTS = {
+    color: "#232B3B",
+    position: "bottom-right",
+    darkMode: "auto",
+    greeting: "Hi! How can I help today?",
+    suggestedQuestions: [],
+    leadForm: {
+      email: { enabled: true, required: false },
+      phone: { enabled: true, required: false },
+      company: { enabled: false, required: false },
+    },
+    showBranding: true,
+    showSources: true,
+  };
+  const CHANGED = {
+    color: "#aaBB00",
+    position: "bottom-left",
+    darkMode: "dark",
+    greeting: "Welcome!",
+    suggestedQuestions: ["What are your prices?", "Are you open today?"],
+    leadForm: {
+      email: { enabled: false, required: false },
+      phone: { enabled: true, required: true },
+      company: { enabled: true, required: false },
+    },
+    showBranding: false,
+    showSources: false,
+  };
+
+  async function readSettings(app: Hono) {
+    const response = await app.request("/api/admin/widget-settings", { headers: adminHeaders() });
+    expect(response.status).toBe(200);
+    return (await response.json()).settings;
+  }
+
+  function saveSettings(app: Hono, settings: unknown) {
+    return app.request("/api/admin/widget-settings", {
+      method: "PUT",
+      body: JSON.stringify(settings),
+      headers: adminHeaders(),
+    });
+  }
+
+  async function readPublicConfig(app: Hono) {
+    const response = await app.request("/api/widget-config?siteToken=dev-site-token");
+    expect(response.status).toBe(200);
+    return response.json();
+  }
+
+  function createAppWithStoredSettings(value: string) {
+    const db = openDatabase(":memory:");
+    createSettingsDao(db).set("widget.settings", value);
+    const logSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    onTestFinished(() => logSpy.mockRestore());
+    return { app: createTestApp({ db }).app, logSpy };
+  }
+
+  it("has defaults while nothing is saved", async () => {
+    const { app } = createTestApp();
+
+    expect(await readSettings(app)).toEqual(DEFAULTS);
+    expect(await readPublicConfig(app)).toEqual({
+      ...DEFAULTS,
+      siteName: "Chat with us",
+      leadForm: {
+        name: { enabled: true, required: true, label: "Name", placeholder: "Your name" },
+        email: { enabled: true, required: false, label: "Email", placeholder: "you@example.com" },
+        phone: { enabled: true, required: false, label: "Phone", placeholder: "Phone number" },
+        company: { enabled: false, required: false, label: "Company", placeholder: "Company name" },
+      },
+    });
+  });
+
+  it("returns what was saved to the Admin and to the widget", async () => {
+    const { app } = createTestApp();
+
+    const saved = await saveSettings(app, CHANGED);
+
+    expect(saved.status).toBe(200);
+    expect((await saved.json()).settings).toEqual(CHANGED);
+    expect(await readSettings(app)).toEqual(CHANGED);
+    expect(await readPublicConfig(app)).toMatchObject({
+      ...CHANGED,
+      leadForm: {
+        name: { enabled: true, required: true },
+        email: { enabled: false, required: false, label: "Email" },
+        phone: { enabled: true, required: true, label: "Phone" },
+        company: { enabled: true, required: false, label: "Company" },
+      },
+    });
+  });
+
+  it("trims the greeting and the suggested questions", async () => {
+    const { app } = createTestApp();
+
+    await saveSettings(app, {
+      ...DEFAULTS,
+      greeting: `  ${"a".repeat(300)}  `,
+      suggestedQuestions: [`  ${"q".repeat(80)}  `],
+    });
+
+    expect(await readSettings(app)).toMatchObject({
+      greeting: "a".repeat(300),
+      suggestedQuestions: ["q".repeat(80)],
+    });
+  });
+
+  const off = { enabled: false, required: false };
+  it.each<[string, Record<string, unknown>, string]>([
+    ["a colour that is not one", { color: "red" }, "color"],
+    ["a short colour", { color: "#fff" }, "color"],
+    ["an unknown position", { position: "top-left" }, "position"],
+    ["an unknown theme", { darkMode: "blue" }, "darkMode"],
+    ["a blank greeting", { greeting: "   " }, "greeting"],
+    ["a greeting of 301 characters", { greeting: "a".repeat(301) }, "greeting"],
+    ["five questions", { suggestedQuestions: ["1", "2", "3", "4", "5"] }, "suggestedQuestions"],
+    ["a blank question", { suggestedQuestions: [" "] }, "suggestedQuestions.0"],
+    ["a question of 81 characters", { suggestedQuestions: ["q".repeat(81)] }, "suggestedQuestions.0"],
+    ["duplicate questions", { suggestedQuestions: ["Prices?", " Prices? "] }, "suggestedQuestions"],
+    ["email and phone both off", { leadForm: { email: off, phone: off, company: off } }, "leadForm"],
+    [
+      "a field that is required but off",
+      { leadForm: { ...DEFAULTS.leadForm, company: { enabled: false, required: true } } },
+      "leadForm.company.required",
+    ],
+  ])("refuses %s", async (_case, change, field) => {
+    const { app } = createTestApp();
+
+    const response = await saveSettings(app, { ...DEFAULTS, ...change });
+    const body = await response.json();
+
+    expect(response.status).toBe(400);
+    expect(body.error).toMatchObject({ code: "REQUEST_INVALID", message: expect.stringContaining(`${field}:`) });
+    expect(await readSettings(app)).toEqual(DEFAULTS);
+  });
+
+  it("needs a session to read or save", async () => {
+    const { app } = createTestApp();
+
+    const read = await app.request("/api/admin/widget-settings");
+    const save = await app.request("/api/admin/widget-settings", {
+      method: "PUT",
+      body: JSON.stringify(CHANGED),
+      headers: { "Content-Type": "application/json" },
+    });
+
+    expect(read.status).toBe(401);
+    expect(save.status).toBe(401);
+    expect(await readSettings(app)).toEqual(DEFAULTS);
+  });
+
+  it("uses the defaults for a stored value that is not JSON, and logs it once", async () => {
+    const { app, logSpy } = createAppWithStoredSettings("{not json");
+
+    expect(await readSettings(app)).toEqual(DEFAULTS);
+    expect(await readPublicConfig(app)).toMatchObject({ color: "#232B3B" });
+    expect(logSpy).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(String(logSpy.mock.calls[0]?.[0]))).toMatchObject({ event: "widget_settings.invalid" });
+  });
+
+  it("replaces only the bad fields of a stored value", async () => {
+    const stored = {
+      ...CHANGED,
+      color: "url(javascript:alert(1))",
+      greeting: "a".repeat(10_000),
+      leadForm: { ...CHANGED.leadForm, company: "yes" },
+    };
+    const { app, logSpy } = createAppWithStoredSettings(JSON.stringify(stored));
+
+    expect(await readSettings(app)).toEqual({
+      ...CHANGED,
+      color: DEFAULTS.color,
+      greeting: DEFAULTS.greeting,
+      leadForm: { ...CHANGED.leadForm, company: DEFAULTS.leadForm.company },
+    });
+    await readPublicConfig(app);
+    expect(logSpy).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(String(logSpy.mock.calls[0]?.[0])).fields).toEqual(["color", "greeting", "leadForm.company"]);
+  });
+
+  it("uses the default lead form when the stored fields break a rule together", async () => {
+    const stored = { ...CHANGED, leadForm: { email: off, phone: off, company: off } };
+    const { app } = createAppWithStoredSettings(JSON.stringify(stored));
+
+    expect(await readSettings(app)).toEqual({ ...CHANGED, leadForm: DEFAULTS.leadForm });
+  });
+
+  it.each(["null", "[]", '"text"'])("uses the defaults for a stored value of %s", async (value) => {
+    const { app } = createAppWithStoredSettings(value);
+
+    expect(await readSettings(app)).toEqual(DEFAULTS);
+  });
+});
+
 describe("Admin files", () => {
   const PAGE = '<!doctype html><div id="app"></div>';
 

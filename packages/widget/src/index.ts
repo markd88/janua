@@ -4,7 +4,6 @@ type WidgetConfig = {
   color: string;
   position: "bottom-right" | "bottom-left";
   greeting: string;
-  avatarUrl: string;
   darkMode: "auto" | "light" | "dark";
   siteName: string;
   leadForm: LeadFormConfig;
@@ -48,7 +47,6 @@ class JanuaWidget {
     color: DEFAULT_COLOR,
     position: "bottom-right",
     greeting: "Hi! How can I help today?",
-    avatarUrl: "",
     darkMode: "auto",
     siteName: "Chat with us",
     leadForm: defaultLeadFormConfig(),

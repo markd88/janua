@@ -138,6 +138,11 @@ export type Error = {
     };
 };
 
+export type FieldRule = {
+    enabled: boolean;
+    required: boolean;
+};
+
 /**
  * An approved fact that an answer was based on.
  */
@@ -230,6 +235,27 @@ export type SiteSettings = {
 export type TextSourceInput = {
     name: string;
     text: string;
+};
+
+export type WidgetSettings = {
+    color: string;
+    darkMode: 'auto' | 'light' | 'dark';
+    greeting: string;
+    leadForm: {
+        company: FieldRule;
+        email: FieldRule;
+        phone: FieldRule;
+    };
+    position: 'bottom-right' | 'bottom-left';
+    /**
+     * Whether the "Powered by Janua" line is shown.
+     */
+    showBranding: boolean;
+    /**
+     * Whether an answer links the pages it was based on.
+     */
+    showSources: boolean;
+    suggestedQuestions: Array<string>;
 };
 
 export type GetBusinessInfoData = {
@@ -1167,3 +1193,89 @@ export type GetSiteSettingsResponses = {
 };
 
 export type GetSiteSettingsResponse = GetSiteSettingsResponses[keyof GetSiteSettingsResponses];
+
+export type GetWidgetSettingsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/admin/widget-settings';
+};
+
+export type GetWidgetSettingsErrors = {
+    /**
+     * The site token, session, API key or password is missing or wrong.
+     */
+    401: Error;
+    /**
+     * The request comes from another origin.
+     */
+    403: Error;
+    /**
+     * Too many requests. The X-RateLimit-Reset header says when to try again.
+     */
+    429: Error;
+    /**
+     * Unexpected server error.
+     */
+    500: Error;
+};
+
+export type GetWidgetSettingsError = GetWidgetSettingsErrors[keyof GetWidgetSettingsErrors];
+
+export type GetWidgetSettingsResponses = {
+    /**
+     * The widget settings.
+     */
+    200: {
+        settings: WidgetSettings;
+    };
+};
+
+export type GetWidgetSettingsResponse = GetWidgetSettingsResponses[keyof GetWidgetSettingsResponses];
+
+export type SaveWidgetSettingsData = {
+    body: WidgetSettings;
+    path?: never;
+    query?: never;
+    url: '/api/admin/widget-settings';
+};
+
+export type SaveWidgetSettingsErrors = {
+    /**
+     * The request is invalid.
+     */
+    400: Error;
+    /**
+     * The site token, session, API key or password is missing or wrong.
+     */
+    401: Error;
+    /**
+     * The request comes from another origin.
+     */
+    403: Error;
+    /**
+     * The request body is larger than 100 KB.
+     */
+    413: Error;
+    /**
+     * Too many requests. The X-RateLimit-Reset header says when to try again.
+     */
+    429: Error;
+    /**
+     * Unexpected server error.
+     */
+    500: Error;
+};
+
+export type SaveWidgetSettingsError = SaveWidgetSettingsErrors[keyof SaveWidgetSettingsErrors];
+
+export type SaveWidgetSettingsResponses = {
+    /**
+     * The saved widget settings.
+     */
+    200: {
+        settings: WidgetSettings;
+    };
+};
+
+export type SaveWidgetSettingsResponse = SaveWidgetSettingsResponses[keyof SaveWidgetSettingsResponses];

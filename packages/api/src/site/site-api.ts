@@ -4,11 +4,16 @@ import type { Context } from "hono";
 import { z } from "zod";
 import type { AppConfig } from "../common/config/config-types.js";
 import { NotFoundError } from "../common/error/app-error.js";
-import { ADMIN_SECURITY, errorResponses, jsonResponse } from "../common/http/api-contract.js";
+import { ADMIN_SECURITY, errorResponses, jsonBody, jsonResponse } from "../common/http/api-contract.js";
 import { createApiRouter } from "../common/http/api-router.js";
 import { renderDemoPage } from "./demo-page.js";
 import type { SiteService } from "./site-service.js";
-import { adminSettingsSchema, publicWidgetConfigSchema, siteSettingsSchema } from "./site-types.js";
+import {
+  adminSettingsSchema,
+  publicWidgetConfigSchema,
+  siteSettingsSchema,
+  widgetSettingsSchema,
+} from "./site-types.js";
 import { readAdminFile, readEntryFile } from "./static-asset-util.js";
 
 const getWidgetConfigRoute = createRoute({
@@ -47,6 +52,35 @@ const getSiteSettingsRoute = createRoute({
   responses: {
     200: jsonResponse("The site settings.", z.object({ site: siteSettingsSchema })),
     ...errorResponses(401, 403),
+  },
+});
+
+const widgetSettingsResponseSchema = z.object({ settings: widgetSettingsSchema });
+
+const getWidgetSettingsRoute = createRoute({
+  method: "get",
+  path: "/api/admin/widget-settings",
+  operationId: "getWidgetSettings",
+  tags: ["Site"],
+  summary: "Get the widget settings",
+  security: ADMIN_SECURITY,
+  responses: {
+    200: jsonResponse("The widget settings.", widgetSettingsResponseSchema),
+    ...errorResponses(401, 403),
+  },
+});
+
+const saveWidgetSettingsRoute = createRoute({
+  method: "put",
+  path: "/api/admin/widget-settings",
+  operationId: "saveWidgetSettings",
+  tags: ["Site"],
+  summary: "Replace the widget settings",
+  security: ADMIN_SECURITY,
+  request: { body: jsonBody(widgetSettingsSchema) },
+  responses: {
+    200: jsonResponse("The saved widget settings.", widgetSettingsResponseSchema),
+    ...errorResponses(400, 401, 403, 413),
   },
 });
 
@@ -91,6 +125,11 @@ export function createSiteApi({ siteService, config }: { siteService: SiteServic
 
   api.openapi(getAdminSettingsRoute, (c) => c.json({ settings: siteService.getAdminSettings(c.req.url) }, 200));
   api.openapi(getSiteSettingsRoute, (c) => c.json({ site: siteService.getSiteSettings(c.req.url) }, 200));
+
+  api.openapi(getWidgetSettingsRoute, (c) => c.json({ settings: siteService.getWidgetSettings() }, 200));
+  api.openapi(saveWidgetSettingsRoute, (c) =>
+    c.json({ settings: siteService.saveWidgetSettings(c.req.valid("json")) }, 200),
+  );
 
   return api;
 }

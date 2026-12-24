@@ -5,7 +5,7 @@ import { WebhookResponseError } from "../src/clients/webhook/webhook-client.js";
 import { createConversationDao } from "../src/conversation/conversation-dao.js";
 import { openDatabase, type Database } from "../src/db/database.js";
 import { createLeadDao } from "../src/lead/lead-dao.js";
-import type { LeadNotifier, LeadRecord } from "../src/lead/lead-types.js";
+import type { LeadFormRules, LeadNotifier, LeadRecord } from "../src/lead/lead-types.js";
 import { listen } from "./public-network.js";
 import { adminHeaders, createTestApp } from "./test-app.js";
 
@@ -31,6 +31,70 @@ describe("Lead API", () => {
 
     expect(response.status).toBe(201);
     await expect(response.json()).resolves.toMatchObject({ success: true, notificationStatus: "not_configured" });
+  });
+
+  describe("with the merchant's lead form", () => {
+    function createAppWithForm(rules: Partial<LeadFormRules>) {
+      const { app, services, db } = createTestApp();
+      const settings = services.siteService.getWidgetSettings();
+      services.siteService.saveWidgetSettings({ ...settings, leadForm: { ...settings.leadForm, ...rules } });
+      return { app, db };
+    }
+
+    function submit(app: Hono, fields: Record<string, string>) {
+      return app.request("/api/lead", {
+        method: "POST",
+        body: JSON.stringify({
+          conversationId: "conv_form",
+          visitorId: "visitor_form",
+          siteToken: "dev-site-token",
+          name: "Ada",
+          message: "Please contact me",
+          ...fields,
+        }),
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+
+    const required = { enabled: true, required: true };
+
+    it.each<[keyof LeadFormRules, string, Record<string, string>]>([
+      ["phone", "Phone", {}],
+      ["phone", "Phone", { phone: "   " }],
+      ["email", "Email", { email: "" }],
+      ["company", "Company", {}],
+    ])("refuses a lead without the required %s", async (key, label, fields) => {
+      const { app, db } = createAppWithForm({ [key]: required });
+
+      const response = await submit(app, fields);
+      const body = await response.json();
+
+      expect(response.status).toBe(400);
+      expect(body.error).toEqual({ code: "REQUEST_INVALID", message: `${label} is required` });
+      expect(createLeadDao(db).list()).toEqual([]);
+      expect(createConversationDao(db).get("conv_form")).toBeUndefined();
+    });
+
+    it("accepts a lead that has the required field", async () => {
+      const { app, db } = createAppWithForm({ phone: required });
+
+      const response = await submit(app, { phone: "555-0100" });
+
+      expect(response.status).toBe(201);
+      expect(createLeadDao(db).list()).toMatchObject([{ name: "Ada", phone: "555-0100" }]);
+    });
+
+    it("does not store a field that is switched off", async () => {
+      const { app, db } = createAppWithForm({ email: { enabled: false, required: false } });
+
+      const response = await submit(app, { email: "ada@example.com", phone: "555-0100", company: "Acme" });
+
+      expect(response.status).toBe(201);
+      const [lead] = createLeadDao(db).list();
+      expect(lead).toMatchObject({ name: "Ada", phone: "555-0100" });
+      expect(lead?.email).toBeUndefined();
+      expect(lead?.company).toBeUndefined();
+    });
   });
 
   it("records lead form submission in the conversation transcript", async () => {
