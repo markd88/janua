@@ -19,6 +19,11 @@ export const storedSettingsSchema = z.object({
   showSources: z.boolean(),
 });
 
+const askedFieldRuleSchema = fieldRuleSchema.refine(({ enabled, required }) => enabled || !required, {
+  message: "A field that is not asked cannot be required",
+  path: ["required"],
+});
+
 /** The server's rules, so that each message stands under its field. */
 export const widgetSettingsFormSchema = storedSettingsSchema.extend({
   color: z.string().regex(COLOR, "Enter a colour such as #232B3B"),
@@ -38,15 +43,17 @@ export const widgetSettingsFormSchema = storedSettingsSchema.extend({
     .refine(
       // Empty ones have a message of their own.
       (questions) => {
-        const texts = questions.map(({ text }) => text).filter(Boolean);
+        const texts = questions.map(({ text }) => text.toLowerCase()).filter(Boolean);
         return new Set(texts).size === texts.length;
       },
       "Two questions are the same",
     ),
-  leadForm: storedSettingsSchema.shape.leadForm.refine(
-    ({ email, phone }) => email.enabled || phone.enabled,
-    "Ask for an email or a phone number, so that you can reach the visitor",
-  ),
+  leadForm: z
+    .object({ email: askedFieldRuleSchema, phone: askedFieldRuleSchema, company: askedFieldRuleSchema })
+    .refine(
+      ({ email, phone }) => email.enabled || phone.enabled,
+      "Ask for an email or a phone number, so that you can reach the visitor",
+    ),
 });
 
 export type WidgetSettingsFormValues = z.infer<typeof widgetSettingsFormSchema>;

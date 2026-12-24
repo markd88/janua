@@ -11,6 +11,7 @@ import { renderPreviewPage, WIDGET_PREVIEW_PATH } from "./preview-page.js";
 import type { SiteService } from "./site-service.js";
 import {
   adminSettingsSchema,
+  adminWidgetSettingsSchema,
   publicWidgetConfigSchema,
   siteSettingsSchema,
   widgetSettingsSchema,
@@ -56,8 +57,6 @@ const getSiteSettingsRoute = createRoute({
   },
 });
 
-const widgetSettingsResponseSchema = z.object({ settings: widgetSettingsSchema });
-
 const getWidgetSettingsRoute = createRoute({
   method: "get",
   path: "/api/admin/widget-settings",
@@ -66,7 +65,7 @@ const getWidgetSettingsRoute = createRoute({
   summary: "Get the widget settings",
   security: ADMIN_SECURITY,
   responses: {
-    200: jsonResponse("The widget settings.", widgetSettingsResponseSchema),
+    200: jsonResponse("The widget settings and title.", adminWidgetSettingsSchema),
     ...errorResponses(401, 403),
   },
 });
@@ -80,7 +79,7 @@ const saveWidgetSettingsRoute = createRoute({
   security: ADMIN_SECURITY,
   request: { body: jsonBody(widgetSettingsSchema) },
   responses: {
-    200: jsonResponse("The saved widget settings.", widgetSettingsResponseSchema),
+    200: jsonResponse("The saved widget settings, and the title.", adminWidgetSettingsSchema),
     ...errorResponses(400, 401, 403, 413),
   },
 });
@@ -128,10 +127,11 @@ export function createSiteApi({ siteService, config }: { siteService: SiteServic
   api.openapi(getAdminSettingsRoute, (c) => c.json({ settings: siteService.getAdminSettings(c.req.url) }, 200));
   api.openapi(getSiteSettingsRoute, (c) => c.json({ site: siteService.getSiteSettings(c.req.url) }, 200));
 
-  api.openapi(getWidgetSettingsRoute, (c) => c.json({ settings: siteService.getWidgetSettings() }, 200));
-  api.openapi(saveWidgetSettingsRoute, (c) =>
-    c.json({ settings: siteService.saveWidgetSettings(c.req.valid("json")) }, 200),
-  );
+  api.openapi(getWidgetSettingsRoute, (c) => c.json(siteService.getAdminWidgetSettings(), 200));
+  api.openapi(saveWidgetSettingsRoute, (c) => {
+    siteService.saveWidgetSettings(c.req.valid("json"));
+    return c.json(siteService.getAdminWidgetSettings(), 200);
+  });
 
   return api;
 }

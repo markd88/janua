@@ -143,10 +143,10 @@ export function createFakeServer(seed: Partial<FakeState> = {}): {
       }),
     ),
     route("GET", "/api/admin/site", () => HttpResponse.json({ site: siteSettings(state) })),
-    route("GET", "/api/admin/widget-settings", () => HttpResponse.json({ settings: state.widgetSettings })),
+    route("GET", "/api/admin/widget-settings", () => HttpResponse.json(widgetSettingsAnswer(state))),
     route("PUT", "/api/admin/widget-settings", ({ body }) => {
       state.widgetSettings = parseWidgetSettings(body);
-      return HttpResponse.json({ settings: state.widgetSettings });
+      return HttpResponse.json(widgetSettingsAnswer(state));
     }),
     route("GET", "/api/admin/business-info", () => HttpResponse.json({ businessInfo: state.businessInfo })),
     route("PUT", "/api/admin/business-info", ({ body }) => {
@@ -358,6 +358,10 @@ export function makeWidgetSettings(overrides: Partial<WidgetSettings> = {}): Wid
     showSources: true,
     ...overrides,
   };
+}
+
+function widgetSettingsAnswer(state: FakeState) {
+  return { settings: state.widgetSettings, siteName: state.businessInfo.businessName };
 }
 
 function siteSettings(state: FakeState) {

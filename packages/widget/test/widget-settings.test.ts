@@ -40,15 +40,14 @@ describe("readWidgetSettings", () => {
     expect(readWidgetSettings(config)).toEqual(config);
   });
 
-  it("fills in the title and the lead form's texts for the settings of the Admin", () => {
-    const { leadForm, siteName } = readWidgetSettings({
+  it("fills in the lead form's texts for the settings of the Admin", () => {
+    const { leadForm } = readWidgetSettings({
       leadForm: {
         email: { enabled: false, required: false },
         phone: { enabled: true, required: true },
         company: { enabled: true, required: false },
       },
     });
-    expect(siteName).toBe("Chat with us");
     expect(leadForm).toEqual({
       name: DEFAULTS.leadForm.name,
       email: { ...DEFAULTS.leadForm.email, enabled: false },
@@ -102,6 +101,11 @@ describe("readWidgetSettings", () => {
       "<img src=x onerror=alert(1)>",
       "b".repeat(80),
     ]);
+  });
+
+  it("takes questions that differ only in case for the same, as the server does", () => {
+    const suggestedQuestions = ["Prices?", "prices?", "PRICES?", "Hours?"];
+    expect(readWidgetSettings({ suggestedQuestions }).suggestedQuestions).toEqual(["Prices?", "Hours?"]);
   });
 
   it("does not require a field that is switched off", () => {

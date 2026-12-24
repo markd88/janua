@@ -125,7 +125,8 @@ function suggestedQuestions(value: unknown, issues: string[]): string[] {
   }
   if (value.length > 4) issues.push("suggestedQuestions: Too big: expected array to have <=4 items");
   const questions = value.map((item, index) => text(item, `suggestedQuestions.${index}`, { min: 1, max: 80 }, issues));
-  if (new Set(questions).size < questions.length) issues.push("suggestedQuestions: Questions must not repeat");
+  if (new Set(questions.map((question) => question.toLowerCase())).size < questions.length)
+    issues.push("suggestedQuestions: Questions must not repeat");
   return questions;
 }
 

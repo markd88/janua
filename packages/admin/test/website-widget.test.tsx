@@ -114,9 +114,11 @@ describe("the widget settings", () => {
 
     expect(colorText()).toHaveValue("#0A7F5B");
     expect(colorPicker()).toHaveValue("#0a7f5b");
-    expect(screen.getByRole("radio", { name: "Left" })).toBeChecked();
-    expect(screen.getByRole("radio", { name: "Right" })).not.toBeChecked();
-    expect(screen.getByRole("radio", { name: "Dark" })).toBeChecked();
+    const position = within(screen.getByRole("radiogroup", { name: "Position" }));
+    expect(position.getByRole("radio", { name: "Left" })).toBeChecked();
+    expect(position.getByRole("radio", { name: "Right" })).not.toBeChecked();
+    const theme = within(screen.getByRole("radiogroup", { name: "Theme" }));
+    expect(theme.getByRole("radio", { name: "Dark" })).toBeChecked();
     expect(greeting()).toHaveValue("Welcome to Harbor Dental!");
     expect(questions().map(({ value }) => value)).toEqual(["What are your prices?", "Are you open today?"]);
     expect(leadField("Email", "Ask")).toBeChecked();
@@ -377,9 +379,13 @@ describe("the first message", () => {
     const { user, saves } = await openForm(makeWidgetSettings({ suggestedQuestions: ["One?"] }));
 
     await user.click(addQuestion()!);
-    await user.keyboard("One? ");
+    // Neither spaces nor capitals make it another question.
+    await user.keyboard("one? ");
     await user.click(saveButton());
     expect(await screen.findByText("Two questions are the same")).toBeVisible();
+    expect(screen.getByRole("group", { name: "Suggested questions (up to 4)" })).toHaveAccessibleDescription(
+      "Two questions are the same",
+    );
     expect(saves()).toHaveLength(0);
 
     await user.type(questions()[0]!, "?");
@@ -421,6 +427,23 @@ describe("the lead form", () => {
     expect(leadField("Email", "Required")).toBeEnabled();
   });
 
+  it("is not saved with a field that is required but not asked, as the server would refuse it", async () => {
+    const { leadForm } = makeWidgetSettings();
+    // The checkboxes do not allow this, so it has to come from the server.
+    const company = { enabled: false, required: true };
+    const { user, saves } = await openForm(makeWidgetSettings({ leadForm: { ...leadForm, company } }));
+    const message = "A field that is not asked cannot be required";
+
+    await user.type(greeting(), "!");
+    await user.click(saveButton());
+    expect(await screen.findByText(message)).toBeVisible();
+    expect(leadField("Company", "Required")).toHaveAccessibleDescription(message);
+    expect(saves()).toHaveLength(0);
+
+    await user.click(leadField("Company", "Ask"));
+    await waitFor(() => expect(screen.queryByText(message)).not.toBeInTheDocument());
+  });
+
   it("is not saved without both email and phone", async () => {
     const { user, saves } = await openForm();
     const message = "Ask for an email or a phone number, so that you can reach the visitor";
@@ -429,6 +452,8 @@ describe("the lead form", () => {
     await user.click(leadField("Phone", "Ask"));
     await user.click(saveButton());
     expect(await screen.findByText(message)).toBeVisible();
+    expect(leadField("Email", "Ask")).toHaveAccessibleDescription(message);
+    expect(leadField("Phone", "Ask")).toHaveAccessibleDescription(message);
     expect(saves()).toHaveLength(0);
 
     await user.click(leadField("Phone", "Ask"));
@@ -437,6 +462,9 @@ describe("the lead form", () => {
 });
 
 describe("the preview", () => {
+  /** The title that visitors see. The server decides on it. */
+  const siteName = "Harbor Dental";
+
   /** jsdom loads nothing into the frame, so the test says that the widget in it is ready. */
   function spyOnPreview() {
     const frame = screen.getByTitle<HTMLIFrameElement>("Widget preview");
@@ -457,7 +485,7 @@ describe("the preview", () => {
 
     sendReady();
     expect(postMessage).toHaveBeenCalledExactlyOnceWith(
-      { type: "janua-preview", settings: savedSettings, view: "chat" },
+      { type: "janua-preview", settings: { ...savedSettings, siteName }, view: "chat" },
       window.location.origin,
     );
 
@@ -467,7 +495,7 @@ describe("the preview", () => {
       leadForm: { ...savedSettings.leadForm, company: { enabled: false, required: false } },
     };
     expect(postMessage).toHaveBeenLastCalledWith(
-      { type: "janua-preview", settings: changed, view: "chat" },
+      { type: "janua-preview", settings: { ...changed, siteName }, view: "chat" },
       window.location.origin,
     );
 
@@ -477,7 +505,12 @@ describe("the preview", () => {
     expect(postMessage).toHaveBeenLastCalledWith(
       {
         type: "janua-preview",
-        settings: { ...changed, greeting: "", suggestedQuestions: [...savedSettings.suggestedQuestions, ""] },
+        settings: {
+          ...changed,
+          siteName,
+          greeting: "",
+          suggestedQuestions: [...savedSettings.suggestedQuestions, ""],
+        },
         view: "chat",
       },
       window.location.origin,
@@ -485,7 +518,7 @@ describe("the preview", () => {
 
     await user.click(discardButton());
     expect(postMessage).toHaveBeenLastCalledWith(
-      { type: "janua-preview", settings: savedSettings, view: "chat" },
+      { type: "janua-preview", settings: { ...savedSettings, siteName }, view: "chat" },
       window.location.origin,
     );
   });
@@ -511,7 +544,7 @@ describe("the preview", () => {
 
     expect(screen.getByRole("button", { name: "Lead form" })).toHaveAttribute("aria-pressed", "true");
     expect(postMessage).toHaveBeenLastCalledWith(
-      { type: "janua-preview", settings: makeWidgetSettings(), view: "lead-form" },
+      { type: "janua-preview", settings: { ...makeWidgetSettings(), siteName }, view: "lead-form" },
       window.location.origin,
     );
   });
@@ -534,5 +567,24 @@ describe("the preview", () => {
     sendReady({ origin: "https://elsewhere.example" });
 
     expect(postMessage).not.toHaveBeenCalled();
+
+    sendReady();
+    expect(postMessage).toHaveBeenCalledOnce();
+  });
+
+  it("shows the defaults when the settings could not be loaded", async () => {
+    const { failNext } = createFakeServer();
+    failNext("GET", "/api/admin/widget-settings", 500, "SERVER_ERROR", "Internal server error");
+    renderAdmin({ route: "/site" });
+    await screen.findByRole("alert");
+    const { postMessage, sendReady } = spyOnPreview();
+
+    sendReady();
+
+    // Without settings, the widget takes its defaults.
+    expect(postMessage).toHaveBeenCalledExactlyOnceWith(
+      { type: "janua-preview", settings: undefined, view: "chat" },
+      window.location.origin,
+    );
   });
 });

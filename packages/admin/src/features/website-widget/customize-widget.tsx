@@ -8,7 +8,7 @@ import { WidgetSettingsForm } from "./widget-settings-form.js";
 
 /** The form for the widget's settings, next to a preview of what it holds, or below it on a narrow screen. */
 export function CustomizeWidget() {
-  const { settings: savedSettings, isPending, error } = useWidgetSettings();
+  const { settings: savedSettings, siteName, isPending, error } = useWidgetSettings();
   const [formSettings, setFormSettings] = useState<WidgetSettings>();
 
   return (
@@ -20,7 +20,7 @@ export function CustomizeWidget() {
         {savedSettings ? <WidgetSettingsForm savedSettings={savedSettings} onChange={setFormSettings} /> : null}
       </Card>
       <div className="order-first min-w-0 self-start min-[1100px]:sticky min-[1100px]:top-2 min-[1100px]:order-none">
-        <WidgetPreviewCard settings={formSettings} />
+        <WidgetPreviewCard settings={formSettings} siteName={siteName} />
       </div>
     </div>
   );

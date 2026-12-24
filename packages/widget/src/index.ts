@@ -84,6 +84,7 @@ class JanuaWidget {
     this.config = settings;
     this.applyConfig();
     this.messages.replaceChildren();
+    this.input.value = "";
     this.showGreeting();
     if (view === "lead-form") this.showLeadForm("");
   }
@@ -154,7 +155,7 @@ class JanuaWidget {
       const button = document.createElement("button");
       button.type = "button";
       button.textContent = question;
-      button.addEventListener("click", () => void this.sendMessage(question));
+      button.addEventListener("click", () => void this.sendMessage(question), { once: true });
       row.appendChild(button);
     }
     this.messages.appendChild(row);

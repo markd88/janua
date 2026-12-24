@@ -20,7 +20,7 @@ export function renderDemoPage(siteToken: string): string {
         <h1>Welcome to Janua Spa</h1>
         <ol>
           <li><a href="/admin/knowledge">Open Business Knowledge</a> in Admin and fill in your business info so the AI knows what business it is answering for.</li>
-          <li>Come back to this demo page and use the AI chat in the bottom-right corner.</li>
+          <li>Come back to this demo page and use the AI chat in the corner of the page.</li>
           <li>Try asking <strong>What spa services do you offer?</strong> or <strong>I want to book a massage</strong>, then go back to Admin to check the captured lead.</li>
         </ol>
       </section>

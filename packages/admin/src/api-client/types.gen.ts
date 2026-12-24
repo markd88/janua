@@ -1224,10 +1224,14 @@ export type GetWidgetSettingsError = GetWidgetSettingsErrors[keyof GetWidgetSett
 
 export type GetWidgetSettingsResponses = {
     /**
-     * The widget settings.
+     * The widget settings and title.
      */
     200: {
         settings: WidgetSettings;
+        /**
+         * The title of the widget, which follows from the business name.
+         */
+        siteName: string;
     };
 };
 
@@ -1271,10 +1275,14 @@ export type SaveWidgetSettingsError = SaveWidgetSettingsErrors[keyof SaveWidgetS
 
 export type SaveWidgetSettingsResponses = {
     /**
-     * The saved widget settings.
+     * The saved widget settings, and the title.
      */
     200: {
         settings: WidgetSettings;
+        /**
+         * The title of the widget, which follows from the business name.
+         */
+        siteName: string;
     };
 };
 

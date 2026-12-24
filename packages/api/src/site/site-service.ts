@@ -7,7 +7,13 @@ import { DEMO_BUSINESS_INFO } from "../knowledge/knowledge-types.js";
 import { buildLeadForm } from "../lead/lead-types.js";
 import type { SettingsDao } from "./settings-dao.js";
 import { readStoredWidgetSettings } from "./widget-settings-util.js";
-import type { AdminSettings, PublicWidgetConfig, SiteSettings, WidgetSettings } from "./site-types.js";
+import type {
+  AdminSettings,
+  AdminWidgetSettings,
+  PublicWidgetConfig,
+  SiteSettings,
+  WidgetSettings,
+} from "./site-types.js";
 
 const DEVELOPMENT_SITE_TOKEN = "dev-site-token";
 const WIDGET_SETTINGS_KEY = "widget.settings";
@@ -34,6 +40,10 @@ export function createSiteService({
       logFailure("widget_settings.invalid", error, { fields: invalidFields });
     }
     return settings;
+  }
+
+  function getSiteName(): string {
+    return widgetSiteName(knowledgeService.getBusinessInfo().businessName);
   }
 
   function getSiteSettings(requestUrl: string): SiteSettings {
@@ -83,16 +93,19 @@ export function createSiteService({
 
     getWidgetSettings,
 
-    saveWidgetSettings(settings: WidgetSettings): WidgetSettings {
+    getAdminWidgetSettings(): AdminWidgetSettings {
+      return { settings: getWidgetSettings(), siteName: getSiteName() };
+    },
+
+    saveWidgetSettings(settings: WidgetSettings): void {
       settingsDao.set(WIDGET_SETTINGS_KEY, JSON.stringify(settings));
-      return settings;
     },
 
     getWidgetConfig(): PublicWidgetConfig {
       const { leadForm, ...settings } = getWidgetSettings();
       return {
         ...settings,
-        siteName: widgetSiteName(knowledgeService.getBusinessInfo().businessName),
+        siteName: getSiteName(),
         leadForm: buildLeadForm(leadForm),
       };
     },

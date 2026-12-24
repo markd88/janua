@@ -12,7 +12,10 @@ export const widgetSettingsSchema = z
     suggestedQuestions: z
       .array(z.string().trim().min(1).max(80))
       .max(4)
-      .refine((questions) => new Set(questions).size === questions.length, "Questions must not repeat"),
+      .refine(
+        (questions) => new Set(questions.map((question) => question.toLowerCase())).size === questions.length,
+        "Questions must not repeat",
+      ),
     leadForm: leadFormRulesSchema,
     showBranding: z.boolean().meta({ description: 'Whether the "Powered by Janua" line is shown.' }),
     showSources: z.boolean().meta({ description: "Whether an answer links the pages it was based on." }),
@@ -31,6 +34,14 @@ export const DEFAULT_WIDGET_SETTINGS: WidgetSettings = {
   showBranding: true,
   showSources: true,
 };
+
+/** What the Admin gets: the title is not a setting, but its preview shows it. */
+export const adminWidgetSettingsSchema = z.object({
+  settings: widgetSettingsSchema,
+  siteName: z.string().meta({ description: "The title of the widget, which follows from the business name." }),
+});
+
+export type AdminWidgetSettings = z.infer<typeof adminWidgetSettingsSchema>;
 
 /** The settings as the widget reads them: with the title, and the lead form's labels. */
 export const publicWidgetConfigSchema = widgetSettingsSchema

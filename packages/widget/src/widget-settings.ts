@@ -20,7 +20,7 @@ const MAX_GREETING_CHARACTERS = 300;
 const MAX_QUESTIONS = 4;
 const MAX_QUESTION_CHARACTERS = 80;
 
-/** What a site gets that has chosen nothing. Must be the same as the server's defaults. */
+/** What a site gets that has chosen nothing. A test in `packages/api` holds it to the server's defaults. */
 export const DEFAULT_WIDGET_CONFIG: WidgetConfig = {
   color: "#232B3B",
   position: "bottom-right",
@@ -39,7 +39,7 @@ export const DEFAULT_WIDGET_CONFIG: WidgetConfig = {
 };
 
 /**
- * Reads the config of the server, or the settings that the Admin sends to a preview, which have no title and no
+ * Reads the config of the server, or the settings that the Admin sends to a preview, which have no
  * texts for the lead form. Whatever is missing or cannot be used gets its default. It does not throw.
  */
 export function readWidgetSettings(value: unknown): WidgetConfig {
@@ -62,7 +62,9 @@ export function readWidgetSettings(value: unknown): WidgetConfig {
 function readQuestions(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
   const questions = value.map((question) => cut(readText(question, ""), MAX_QUESTION_CHARACTERS)).filter(Boolean);
-  return [...new Set(questions)].slice(0, MAX_QUESTIONS);
+  const isFirst = (question: string, index: number) =>
+    questions.findIndex((other) => other.toLowerCase() === question.toLowerCase()) === index;
+  return questions.filter(isFirst).slice(0, MAX_QUESTIONS);
 }
 
 function readLeadForm(value: unknown): LeadFormConfig {

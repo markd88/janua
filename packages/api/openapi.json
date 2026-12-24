@@ -3134,16 +3134,21 @@
                   "properties": {
                     "settings": {
                       "$ref": "#/components/schemas/WidgetSettings"
+                    },
+                    "siteName": {
+                      "description": "The title of the widget, which follows from the business name.",
+                      "type": "string"
                     }
                   },
                   "required": [
-                    "settings"
+                    "settings",
+                    "siteName"
                   ],
                   "type": "object"
                 }
               }
             },
-            "description": "The widget settings."
+            "description": "The widget settings and title."
           },
           "401": {
             "content": {
@@ -3222,16 +3227,21 @@
                   "properties": {
                     "settings": {
                       "$ref": "#/components/schemas/WidgetSettings"
+                    },
+                    "siteName": {
+                      "description": "The title of the widget, which follows from the business name.",
+                      "type": "string"
                     }
                   },
                   "required": [
-                    "settings"
+                    "settings",
+                    "siteName"
                   ],
                   "type": "object"
                 }
               }
             },
-            "description": "The saved widget settings."
+            "description": "The saved widget settings, and the title."
           },
           "400": {
             "content": {

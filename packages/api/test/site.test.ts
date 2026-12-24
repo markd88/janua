@@ -10,6 +10,7 @@ import { closeDatabase, openDatabase } from "../src/db/database.js";
 import { runFirstRunSetup } from "../src/site/first-run-service.js";
 import { createSettingsDao } from "../src/site/settings-dao.js";
 import { createSiteService } from "../src/site/site-service.js";
+import { DEFAULT_WIDGET_CONFIG } from "../../widget/src/widget-settings.js";
 import { adminHeaders, createDemoKnowledgeService, createTestApp, testConfig } from "./test-app.js";
 
 describe("Site API", () => {
@@ -270,7 +271,7 @@ describe("Site API", () => {
     expect(demoHtml).toContain("Welcome to Janua Spa");
     expect(demoHtml).toContain('<a href="/admin/knowledge">Open Business Knowledge</a>');
     expect(demoHtml).toContain("in Admin and fill in your business info");
-    expect(demoHtml).toContain("use the AI chat in the bottom-right corner");
+    expect(demoHtml).toContain("use the AI chat in the corner of the page");
     expect(demoHtml).toContain("go back to Admin to check the captured lead");
     expect(demoHtml).toContain('data-token="real-demo-token"');
     expect(demoHtml).not.toContain('data-token="dev-site-token"');
@@ -367,6 +368,26 @@ describe("Widget settings", () => {
     });
   });
 
+  it("has the same defaults as the widget, which shows its own until it has the server's", async () => {
+    expect(DEFAULT_WIDGET_CONFIG).toEqual(await readPublicConfig(createTestApp().app));
+  });
+
+  it("tells the Admin the title that visitors see", async () => {
+    const { app, services } = createTestApp();
+    const read = async () => (await app.request("/api/admin/widget-settings", { headers: adminHeaders() })).json();
+    // The demo business is not the merchant's.
+    expect(await read()).toEqual({ settings: DEFAULTS, siteName: "Chat with us" });
+
+    services.knowledgeService.setBusinessInfo({
+      ...services.knowledgeService.getBusinessInfo(),
+      businessName: "Harbor Dental",
+    });
+
+    expect(await read()).toEqual({ settings: DEFAULTS, siteName: "Harbor Dental" });
+    expect(await (await saveSettings(app, CHANGED)).json()).toEqual({ settings: CHANGED, siteName: "Harbor Dental" });
+    expect((await readPublicConfig(app)).siteName).toBe("Harbor Dental");
+  });
+
   it("returns what was saved to the Admin and to the widget", async () => {
     const { app } = createTestApp();
 
@@ -413,6 +434,7 @@ describe("Widget settings", () => {
     ["a blank question", { suggestedQuestions: [" "] }, "suggestedQuestions.0"],
     ["a question of 81 characters", { suggestedQuestions: ["q".repeat(81)] }, "suggestedQuestions.0"],
     ["duplicate questions", { suggestedQuestions: ["Prices?", " Prices? "] }, "suggestedQuestions"],
+    ["questions that differ only in case", { suggestedQuestions: ["Prices?", "prices?"] }, "suggestedQuestions"],
     ["email and phone both off", { leadForm: { email: off, phone: off, company: off } }, "leadForm"],
     [
       "a field that is required but off",
@@ -443,6 +465,18 @@ describe("Widget settings", () => {
     expect(read.status).toBe(401);
     expect(save.status).toBe(401);
     expect(await readSettings(app)).toEqual(DEFAULTS);
+  });
+
+  it("logs a stored value that cannot be read at startup, before any request", () => {
+    const { logSpy } = createAppWithStoredSettings("{not json");
+
+    expect(logSpy).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(String(logSpy.mock.calls[0]?.[0]))).toEqual({
+      ts: expect.any(String),
+      level: "error",
+      event: "widget_settings.invalid",
+      errorType: "SyntaxError",
+    });
   });
 
   it("uses the defaults for a stored value that is not JSON, and logs it once", async () => {
@@ -479,6 +513,32 @@ describe("Widget settings", () => {
     const { app } = createAppWithStoredSettings(JSON.stringify(stored));
 
     expect(await readSettings(app)).toEqual({ ...CHANGED, leadForm: DEFAULTS.leadForm });
+  });
+
+  it.each<[string, Record<string, unknown>, Record<string, unknown>, string[]]>([
+    [
+      "questions that are not a list",
+      { suggestedQuestions: "x" },
+      { suggestedQuestions: DEFAULTS.suggestedQuestions },
+      ["suggestedQuestions"],
+    ],
+    [
+      "no lead form",
+      { leadForm: null },
+      { leadForm: DEFAULTS.leadForm },
+      ["leadForm.email", "leadForm.phone", "leadForm.company"],
+    ],
+    [
+      "a lead field that is required but off",
+      { leadForm: { ...CHANGED.leadForm, email: { enabled: false, required: true } } },
+      { leadForm: { ...CHANGED.leadForm, email: DEFAULTS.leadForm.email } },
+      ["leadForm.email"],
+    ],
+  ])("keeps the rest of a stored value with %s", async (_case, change, replaced, fields) => {
+    const { app, logSpy } = createAppWithStoredSettings(JSON.stringify({ ...CHANGED, ...change }));
+
+    expect(await readSettings(app)).toEqual({ ...CHANGED, ...replaced });
+    expect(JSON.parse(String(logSpy.mock.calls[0]?.[0])).fields).toEqual(fields);
   });
 
   it.each(["null", "[]", '"text"'])("uses the defaults for a stored value of %s", async (value) => {

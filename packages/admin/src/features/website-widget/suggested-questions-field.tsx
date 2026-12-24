@@ -24,6 +24,7 @@ export function SuggestedQuestionsField({ form }: { form: UseFormReturn<WidgetSe
       ref={group}
       role="group"
       aria-labelledby="widget-questions-label"
+      aria-describedby="widget-questions-error"
       tabIndex={-1}
       className="grid gap-2 outline-none"
     >
