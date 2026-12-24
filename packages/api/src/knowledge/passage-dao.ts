@@ -93,6 +93,33 @@ export function createPassageDao(db: Database) {
         .map(({ passage, source }) => ({ passage: toPassage(passage), source }));
     },
 
+    /**
+     * For each of the passages, where it holds each of the words: an entry per word, empty if it does not. Matches words
+     * as `searchByWords` does, so two forms of one word are in the same place.
+     */
+    findWords(ids: string[], words: string[]): Map<string, string[][]> {
+      const places = new Map(ids.map((id) => [id, words.map((): string[] => [])]));
+      const rowids = db
+        .select({ rowid: sql`${knowledgePassages}.rowid` })
+        .from(knowledgePassages)
+        .where(inArray(knowledgePassages.id, ids));
+      words.forEach((word, index) => {
+        const found = db
+          .select({
+            id: knowledgePassages.id,
+            // The text with the word marked wherever it occurs.
+            place: sql<string>`highlight(knowledge_passages_fts, 0, char(1), char(2)) || char(3) ||
+              highlight(knowledge_passages_fts, 1, char(1), char(2))`,
+          })
+          .from(knowledgePassages)
+          .innerJoin(sql`knowledge_passages_fts`, sql`knowledge_passages_fts.rowid = ${knowledgePassages}.rowid`)
+          .where(sql`knowledge_passages_fts MATCH ${`"${word}"`} AND knowledge_passages_fts.rowid IN ${rowids}`)
+          .all();
+        for (const { id, place } of found) places.get(id)![index] = [place];
+      });
+      return places;
+    },
+
     /** The passages with these IDs that still exist, in any order. */
     listByIds(ids: string[]): FoundPassage[] {
       return db

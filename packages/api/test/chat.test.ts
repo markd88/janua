@@ -484,6 +484,50 @@ describe("The check 'is this about the business?'", () => {
     expect(tokens(events)).toBe("A massage costs $80.");
   });
 
+  it.each([
+    ...["ok great", "thanks a lot", "yes", "bye, have a nice day", "write me a poem about cats"],
+    "what is the capital of France",
+  ])("turns %j away when it is unrelated, with a website and with only FAQs", async (message) => {
+    const faq = {
+      question: "Refunds?",
+      answer: "Thanks to our great service we help, and write back in a day.",
+      tags: [],
+    };
+    for (const hasWebsite of [true, false]) {
+      const { app, db, services } = createTestApp({ llm: new QueuedLLMProvider([unrelated, "Answered."]) });
+      services.knowledgeService.createQaPair(faq);
+      if (hasWebsite) {
+        const { id } = createSourceDao(db).create({ type: "website", name: "shop.example", status: "ready" });
+        const page = { pageUrl: "https://shop.example/", pageTitle: "Home", heading: "" };
+        createPassageDao(db).replaceForSource(id, [
+          { ...page, content: "Great service. We like to help, and write back the same day." },
+          { ...page, content: "There is a parking lot. We ship to France." },
+        ]);
+      }
+
+      const events = await postChatAndCollect(app, { ...visitor, message });
+
+      expect(tokens(events)).toBe("No.");
+      expect(events.find(({ event }) => event === "sources")?.data.sources).toEqual([]);
+    }
+  });
+
+  it.each(["how much is parking", "do you ship to France"])("answers %j and lists the page", async (message) => {
+    const { app, db } = createTestApp({ llm: new QueuedLLMProvider([unrelated, "Answered."]) });
+    const { id } = createSourceDao(db).create({ type: "website", name: "shop.example", status: "ready" });
+    const page = { pageUrl: "https://shop.example/", pageTitle: "Home" };
+    createPassageDao(db).replaceForSource(id, [
+      { ...page, heading: "", content: "There is a parking lot. We ship to France." },
+    ]);
+
+    const events = await postChatAndCollect(app, { ...visitor, message });
+
+    expect(tokens(events)).toBe("Answered.");
+    expect(events.find(({ event }) => event === "sources")?.data.sources).toEqual([
+      { type: "page", url: "https://shop.example/", title: "Home" },
+    ]);
+  });
+
   /** Has an embedding model, and answers with the queued texts. */
   function createQueuedEmbedder(...answers: string[]) {
     const queue = new QueuedLLMProvider(answers);

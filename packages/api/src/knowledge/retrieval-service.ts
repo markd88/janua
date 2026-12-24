@@ -1,11 +1,11 @@
 import { isDeepStrictEqual } from "node:util";
-import { ModelUnavailableError, type LlmClient } from "../clients/llm/llm-types.js";
+import { LlmRequestError, ModelUnavailableError, type LlmClient } from "../clients/llm/llm-types.js";
 import { failureDetails, logFailure } from "../common/error/log-failure.js";
 import { withTimeLimit } from "../common/time/time-limit.js";
 import type { KnowledgeDao } from "./knowledge-dao.js";
 import type { Passage, QaPair, SourceSummary } from "./knowledge-types.js";
 import type { PassageDao } from "./passage-dao.js";
-import { isSameWord, questionWords, wordsOf } from "./question-words-util.js";
+import { isSameWord, isStrongMatch, questionWords, wordsOf } from "./question-words-util.js";
 import { fuseRanks } from "./rank-fusion.js";
 import type { SourceDao } from "./source-dao.js";
 import { minSimilarityFor } from "./similarity-threshold-util.js";
@@ -28,8 +28,14 @@ const MEANING_OFF_WARNING = "Search by meaning is off for this source: ";
 export type RetrievedItem =
   { kind: "faq"; pair: QaPair } | { kind: "passage"; passage: Passage; source: SourceSummary };
 
-/** `byWords` is false for an item that was found by its meaning alone. */
-export type SearchResult = RetrievedItem & { byWords: boolean };
+/**
+ * An item can match by its words, by its meaning, or both. One that only shares a word with the question by chance, see
+ * `isStrongMatch`, is found as well, but is no match.
+ */
+export type SearchResult = RetrievedItem & { isMatch: boolean; matchesByWords: boolean };
+
+/** `refused` is a failure that trying again does not change. */
+type JobOutcome = "done" | "failed" | "refused";
 
 interface RankedItem {
   key: string;
@@ -64,6 +70,8 @@ export function createRetrievalService({
   /** How long the next retry waits. */
   let retryMs = FIRST_RETRY_MS;
   let isStopped = false;
+  /** Whether something has no vector because it was refused, and nothing has been embedded since. */
+  let hasRefused = false;
 
   function resetIndex(): void {
     indexedModel = undefined;
@@ -97,15 +105,16 @@ export function createRetrievalService({
   }
 
   /**
-   * Runs one job after the other, so that the last one for a source or an FAQ sees its latest text. Never rejects:
-   * resolves to whether the job succeeded.
+   * Runs one job after the other, so that the last one for a source or an FAQ sees its latest text. Never rejects.
    */
-  function enqueue(job: () => Promise<void>): Promise<boolean> {
+  function enqueue(job: () => Promise<void>): Promise<JobOutcome> {
     const done = lastJob.then(job).then(
-      () => true,
-      (error) => {
+      (): JobOutcome => "done",
+      (error): JobOutcome => {
         logFailure("knowledge.embedding_failed", error);
-        return false;
+        if (!isRefusal(error)) return "failed";
+        hasRefused = true;
+        return "refused";
       },
     );
     lastJob = done;
@@ -150,26 +159,27 @@ export function createRetrievalService({
     resetIndex();
   }
 
-  /** Whether everything has a vector of the current model afterwards. */
+  /** Whether something failed that can succeed later. */
   async function embedOutdated(): Promise<boolean> {
-    let succeeded = await enqueue(embedPairs);
+    hasRefused = false;
+    let hasFailed = (await enqueue(embedPairs)) === "failed";
     for (const { id } of sourceDao.listWithPassages()) {
       // Queued one by one, so that a source the merchant saves meanwhile is next in line.
-      succeeded = (await enqueue(() => embedPassages(id))) && succeeded;
+      if ((await enqueue(() => embedPassages(id))) === "failed") hasFailed = true;
     }
-    return succeeded;
+    return hasFailed;
   }
 
-  /** Embeds what is missing, and tries again later while something fails. Never rejects. */
+  /** Embeds what is missing, and tries again later while something fails that can succeed. Never rejects. */
   async function embedOutdatedUntilDone(): Promise<void> {
-    let succeeded = false;
+    let hasFailed = true;
     try {
-      succeeded = await embedOutdated();
+      hasFailed = await embedOutdated();
     } catch (error) {
       logFailure("knowledge.embedding_failed", error);
     }
-    if (succeeded) retryMs = FIRST_RETRY_MS;
-    else scheduleRetry();
+    if (hasFailed) scheduleRetry();
+    else retryMs = FIRST_RETRY_MS;
   }
 
   /** One retry covers everything that is missing, so nothing is added to one that is already waiting. */
@@ -183,10 +193,16 @@ export function createRetrievalService({
     retryMs = Math.min(retryMs * 2, MAX_RETRY_MS);
   }
 
-  /** Embeds what was just saved. A failure is tried again later, also when nobody waits for the job any more. */
+  /**
+   * Embeds what was just saved. A failure is tried again later, also when nobody waits for the job any more. A success
+   * shows that the model service accepts requests again, so what it refused before is tried once more.
+   */
   async function embedSaved(job: () => Promise<void>): Promise<void> {
     resetIndex();
-    if (embed && !(await enqueue(job))) scheduleRetry();
+    if (!embed) return;
+    const outcome = await enqueue(job);
+    if (outcome === "failed") scheduleRetry();
+    if (outcome === "done" && hasRefused && !isStopped) void embedOutdatedUntilDone();
   }
 
   return {
@@ -196,7 +212,10 @@ export function createRetrievalService({
     /** Call after deleting an FAQ or passages. The methods that embed do it themselves. */
     resetIndex,
 
-    /** The FAQs and passages that match the question, best first. `matched` says whether there are any. */
+    /**
+     * The FAQs and passages that match the question, best first, and after them those that only share a word with it.
+     * `matched` says whether there are any of the first.
+     */
     async search(question: string): Promise<{ items: SearchResult[]; matched: boolean }> {
       const nearestKeys = await searchByMeaning(question);
 
@@ -209,16 +228,30 @@ export function createRetrievalService({
           entry,
         ]),
       );
-      const faqsByWords = searchFaqsByWords(pairs, question).map(rankFaq);
-      const passagesByWords = passageDao.searchByWords(question, WORD_SEARCH_LIMIT).map(rankPassage);
-      const keysByWords = new Set([...faqsByWords, ...passagesByWords].map(({ key }) => key));
+      const words = questionWords(question);
+      const faqsFound = searchFaqsByWords(pairs, words);
+      const passagesFound = passageDao.searchByWords(question, WORD_SEARCH_LIMIT);
+      const passageWords = passageDao.findWords(
+        passagesFound.map(({ passage }) => passage.id),
+        words,
+      );
+      const matchesByWords = new Set([
+        ...faqsFound.filter(({ places }) => isStrongMatch(places)).map(({ pair }) => faqKey(pair.id)),
+        ...[...passageWords].filter(([, places]) => isStrongMatch(places)).map(([id]) => passageKey(id)),
+      ]);
+      const matchesByMeaning = new Set(nearestKeys);
       const results = fuseRanks<RetrievedItem>([
-        faqsByWords,
-        passagesByWords,
+        faqsFound.map(({ pair }) => rankFaq(pair)),
+        passagesFound.map(rankPassage),
         nearestKeys.flatMap((key) => byKey.get(key) ?? []),
       ]);
-      const items = limitPerPage(results.map(({ key, item }) => ({ ...item, byWords: keysByWords.has(key) })));
-      return { items, matched: items.length > 0 };
+      const found = results.map(({ key, item }) => ({
+        ...item,
+        isMatch: matchesByWords.has(key) || matchesByMeaning.has(key),
+        matchesByWords: matchesByWords.has(key),
+      }));
+      const items = limitPerPage([...found.filter((item) => item.isMatch), ...found.filter((item) => !item.isMatch)]);
+      return { items, matched: items.some((item) => item.isMatch) };
     },
 
     /**
@@ -238,7 +271,7 @@ export function createRetrievalService({
 
     /**
      * Gives everything that lacks one a vector of the current model, also after a change of model. Resolves after the
-     * first attempt and never rejects. While something fails, tries again later, waiting longer each time.
+     * first attempt and never rejects. While something fails that can succeed, tries again later, waiting longer each time.
      */
     async reembedOutdated(): Promise<void> {
       if (embed && !isStopped) await embedOutdatedUntilDone();
@@ -276,20 +309,21 @@ function rankPassage(found: { passage: Passage; source: SourceSummary }): Ranked
   return { key: passageKey(found.passage.id), item: { kind: "passage", ...found } };
 }
 
-/** The FAQs that hold a word of the question, those with more of its words first. */
-function searchFaqsByWords(pairs: QaPair[], question: string): QaPair[] {
-  const words = questionWords(question);
+/** The FAQs that hold one of the words, those with more of them first, with where they hold each. */
+function searchFaqsByWords(pairs: QaPair[], words: string[]): Array<{ pair: QaPair; places: string[][] }> {
   return pairs
-    .map((pair) => ({ pair, score: scorePair(pair, words) }))
+    .map((pair) => {
+      const places = placesInPair(pair, words);
+      return { pair, places, score: places.filter((found) => found.length > 0).length };
+    })
     .filter((scored) => scored.score > 0)
     .sort((a, b) => b.score - a.score)
-    .slice(0, WORD_SEARCH_LIMIT)
-    .map((scored) => scored.pair);
+    .slice(0, WORD_SEARCH_LIMIT);
 }
 
-function scorePair(pair: QaPair, words: string[]): number {
-  const pairWords = wordsOf(`${pair.question} ${pair.answer} ${pair.tags.join(" ")}`);
-  return words.filter((word) => pairWords.some((pairWord) => isSameWord(word, pairWord))).length;
+function placesInPair({ question, answer, tags }: QaPair, words: string[]): string[][] {
+  const pairWords = wordsOf(`${question} ${answer} ${tags.join(" ")}`);
+  return words.map((word) => pairWords.filter((pairWord) => isSameWord(word, pairWord)));
 }
 
 /** A text source counts as one page. */
@@ -317,6 +351,13 @@ function pairText({ question, answer }: QaPair): string {
   return `${question}\n${answer}`.slice(0, MAX_EMBEDDED_CHARACTERS);
 }
 
+/** Answers that stay the same however often one asks: a bad request, a key without access, an address that is not there. */
+const REFUSALS = new Set([400, 401, 403, 404]);
+
+function isRefusal(error: unknown): boolean {
+  return error instanceof LlmRequestError && REFUSALS.has(error.status);
+}
+
 /** A network error of Node or of its fetch, such as ECONNREFUSED. */
 const NETWORK_ERROR = /^(E[A-Z]+$|EAI_|UND_ERR_)/;
 
@@ -324,6 +365,9 @@ const NETWORK_ERROR = /^(E[A-Z]+$|EAI_|UND_ERR_)/;
 function describeFailure(error: unknown): string {
   if (error instanceof ModelUnavailableError) return "the embedding model is not installed";
   const { status, code, errorType } = failureDetails(error);
+  if (isRefusal(error)) {
+    return `the model service refused the request (${status}). Janua tries again after a restart or when you save a text or an FAQ`;
+  }
   if (status) return `the model service refused the request (${status})`;
   if (errorType === "TimeoutError" || (code && NETWORK_ERROR.test(code))) return "the model service did not answer";
   return "the request to the model service failed";

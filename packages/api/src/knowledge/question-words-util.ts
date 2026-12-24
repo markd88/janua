@@ -5,9 +5,12 @@ const STOP_WORDS = new Set(
     "some that the their them there these they this those was were what when where which who why will with would " +
     "you your " +
     // Greetings and filler.
-    "afternoon evening good hello hey know morning need please tell thank thanks want"
+    "bye day good great hello help hey know like lot make need nice okay please sure tell thank thanks want write yes"
   ).split(" "),
 );
+
+/** On their own, these times of day say something, as in "evening appointments". */
+const GREETINGS = /\b(good|great|nice)\s+(morning|afternoon|evening)\b/gi;
 
 /** Endings such as "s" and "ing". */
 const MAX_ENDING_CHARACTERS = 3;
@@ -32,7 +35,23 @@ export function isSameWord(a: string, b: string): boolean {
   );
 }
 
-/** The words of a question that a search by words looks for: three characters or more, common words aside. */
+/**
+ * The words of a question that a search by words looks for: three characters or more, common words and greetings aside.
+ */
 export function questionWords(question: string): string[] {
-  return [...new Set(wordsOf(question).filter((word) => word.length >= 3 && !STOP_WORDS.has(word)))];
+  return [
+    ...new Set(wordsOf(question.replace(GREETINGS, " ")).filter((word) => word.length >= 3 && !STOP_WORDS.has(word))),
+  ];
+}
+
+/**
+ * Whether a text is about what was asked, rather than sharing a word by chance: it holds two different words of the
+ * question, or the only one there is. `places` has an entry for each word of the question, which says where the text
+ * holds it. Words found in the same place are forms of one word, such as "price" and "prices".
+ */
+export function isStrongMatch(places: string[][]): boolean {
+  const [first, ...others] = places.filter((found) => found.length > 0);
+  if (!first) return false;
+  const holdsAll = others.length + 1 === places.length;
+  return holdsAll || others.some((found) => !found.some((place) => first.includes(place)));
 }

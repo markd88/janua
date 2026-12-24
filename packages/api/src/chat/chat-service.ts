@@ -280,8 +280,8 @@ function selectedModelName(config: AppConfig): string {
 }
 
 /**
- * The reply to an unrelated message, or undefined when the message should be answered. A message that shares a
- * word with an FAQ or a passage is always answered: that is better evidence than the model's guess. A match by meaning
+ * The reply to an unrelated message, or undefined when the message should be answered. A message that an FAQ or a
+ * passage matches by its words is always answered: that is better evidence than the model's guess. A match by meaning
  * alone is not, because what counts as similar is itself a guess.
  */
 function offTopicRedirect(intent: BusinessIntentResult, matchedByWords: boolean): string | undefined {

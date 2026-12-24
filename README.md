@@ -19,7 +19,7 @@ Janua helps small businesses turn website visitors into leads they can actually 
 Janua is designed around the full lead-capture loop:
 
 - **Answer with approved business knowledge:** Use business basics, FAQ, your website and pasted text instead of inventing facts.
-- **Show where an answer came from:** Visitors get links to the pages of your website that were used.
+- **Show where an answer came from:** Visitors get links to the pages of your website an answer was based on.
 - **Detect buying intent:** Ask for contact details when visitors want pricing, booking, or follow-up.
 - **Hand off to a simple Admin:** Review lead status, contact fields, and the full conversation transcript.
 - **Embed on any website:** Copy a lightweight widget snippet from the Admin and paste it into your site.
@@ -87,7 +87,7 @@ Use Janua:
 
 ## Teach The Assistant From Your Website
 
-The assistant can answer from your own pages and texts, so you do not have to write every answer as an FAQ.
+The assistant can answer from your own pages and texts, so you do not have to write every answer as an FAQ. The model is given the text of the pages as reference, so only add sites that you control.
 
 In Admin, open `Business Knowledge` and find `Sources`:
 
@@ -109,6 +109,7 @@ What it does not read:
 - Text that a page shows only after running JavaScript. A page with almost no other text is skipped, and the source lists it in its warnings.
 - Pages behind a sign-in.
 - Menus, headers, footers, sidebars and forms.
+- Anything outside the `<main>` element, when a page has one, or else outside its `<article>` elements.
 
 Janua does not read a website again by itself. After you change your site, click `Re-crawl`.
 
@@ -117,9 +118,9 @@ Janua refuses websites on private and local addresses, such as `localhost` or `1
 How answers use this content:
 
 - Janua searches it by the words of a question and, with Ollama or OpenAI, also by its meaning: see [Configuration](#configuration). The `fake` provider searches by words only.
-- FAQs still work, and they rank above pages.
+- FAQs still work, and they come first in what the assistant is given.
 - While your business information is still the demo one, a source with content makes answers leave out the demo details and the unchanged demo FAQ. Fill in your own under `Business Knowledge`.
-- Under an answer, the widget links up to three website pages that the model was given for it. Text sources and FAQs have no link. Add `data-sources="off"` to the widget's script tag to hide the links.
+- Under an answer, the widget links up to three website pages that the answer was based on: pages the model was given because they match the question. A page that only shares one word with a longer question is not linked. Text sources and FAQs have no link. Add `data-sources="off"` to the widget's script tag to hide the links.
 
 Limits:
 

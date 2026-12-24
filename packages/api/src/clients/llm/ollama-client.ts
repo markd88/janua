@@ -1,6 +1,7 @@
 import { embedInBatches } from "./embedding-util.js";
 import {
   LlmRequestError,
+  ModelUnavailableError,
   type ChatChunk,
   type EmbeddingKind,
   type Embeddings,
@@ -90,7 +91,8 @@ export class OllamaClient implements LlmClient {
     } catch (error) {
       // The model may be missing, or have been removed since: the next call looks again.
       if (this.embeddingModelReady === ready) this.embeddingModelReady = undefined;
-      throw error;
+      const isMissing = error instanceof LlmRequestError && error.status === 404;
+      throw isMissing ? new ModelUnavailableError(`Model ${model} is not installed`) : error;
     }
   }
 

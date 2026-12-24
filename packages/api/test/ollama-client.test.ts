@@ -97,6 +97,21 @@ describe("OllamaClient.embed", () => {
     });
   });
 
+  it("says that the model is not there when it was removed, and gets it again on the next call", async () => {
+    let isInstalled = false;
+    const calls = stubOllama({
+      "/api/tags": () => Response.json(PULLED),
+      "/api/embed": (body) => (isInstalled ? embedAll(body) : new Response("", { status: 404 })),
+    });
+    const client = createClient();
+
+    await expect(client.embed(["a"], "document")).rejects.toMatchObject({ name: "ModelUnavailableError" });
+
+    isInstalled = true;
+    await client.embed(["a"], "document");
+    expect(calls.filter(({ path }) => path === "/api/tags")).toHaveLength(2);
+  });
+
   it("marks a question as one for nomic-embed-text, in any version, and for no other model", async () => {
     const models = ["nomic-embed-text:latest", "nomic-embed-text:v1.5", "all-minilm:latest"];
     const calls = stubOllama({
