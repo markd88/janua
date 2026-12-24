@@ -5,6 +5,8 @@ import { isSignedOut, sessionQueryKey, type Session } from "./session.js";
 type RequestMeta = {
   /** The component shows a failure itself, so the error bar ignores these requests. */
   showsOwnError?: boolean;
+  /** The query is asked for again and again by itself, so doing that says nothing about other requests. */
+  isPolled?: boolean;
   /** The request is an attempt to sign in: a 401 means a wrong password, not an expired session. */
   isSignIn?: boolean;
 };
@@ -26,7 +28,8 @@ export const SESSION_EXPIRED_MESSAGE = "Session expired. Please sign in again.";
  *   shown in the next.
  * - Any other failure goes to `showError`.
  * - `clearError` is called once a request succeeds that was sent after the failure. One sent before it, such as
- *   another part of the same page, says nothing about whether the problem is over.
+ *   another part of the same page, says nothing about whether the problem is over. Nor does a query that is polled:
+ *   once it has loaded, it only clears the message of its own failure.
  */
 export function createQueryClient({
   showError,
@@ -38,6 +41,7 @@ export function createQueryClient({
   // Counts events, to tell which came first.
   let clock = 0;
   let lastErrorAt = 0;
+  let lastErrorFrom: object | undefined;
   let signedInAt = 0;
   const sentAt = new WeakMap<object, number>();
 
@@ -54,8 +58,10 @@ export function createQueryClient({
     );
   }
 
-  function handleSuccess(request: object, meta: RequestMeta = {}): void {
-    if (!meta.showsOwnError && (sentAt.get(request) ?? 0) > lastErrorAt) {
+  /** `isRepeat`: a polled query that had loaded before. */
+  function handleSuccess(request: object, meta: RequestMeta = {}, isRepeat = false): void {
+    const canClear = !meta.showsOwnError && (!isRepeat || lastErrorFrom === request);
+    if (canClear && (sentAt.get(request) ?? 0) > lastErrorAt) {
       notifyManager.schedule(clearError);
     }
     if (meta.isSignIn) {
@@ -75,6 +81,7 @@ export function createQueryClient({
     if (isExpired && (sentAt.get(request) ?? 0) < signedInAt) return;
     if (meta.showsOwnError && !isExpired) return;
     lastErrorAt = ++clock;
+    lastErrorFrom = request;
     // Together, or the page that is about to go would show the message for a moment.
     notifyManager.batch(() => {
       if (isExpired) setSession("signed-out");
@@ -84,7 +91,8 @@ export function createQueryClient({
 
   const queryCache = new QueryCache({
     onError: (error, query) => handleError(error, query, query.meta),
-    onSuccess: (_data, query) => handleSuccess(query, query.meta),
+    onSuccess: (_data, query) =>
+      handleSuccess(query, query.meta, query.meta?.isPolled && query.state.dataUpdateCount > 1),
   });
   queryCache.subscribe((event) => {
     if (event.type === "updated" && event.action.type === "fetch") handleStart(event.query);

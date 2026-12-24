@@ -19,6 +19,7 @@ export function useSources() {
   return useQuery({
     queryKey: sourcesQueryKey,
     queryFn: fetchSources,
+    meta: { isPolled: true },
     refetchInterval: ({ state }) => (state.data?.sources.some(isBeingRead) ? POLL_INTERVAL_MS : false),
   });
 }

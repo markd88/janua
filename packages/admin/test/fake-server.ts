@@ -196,6 +196,19 @@ export function createFakeServer(seed: Partial<FakeState> = {}): {
     ),
     route("POST", "/api/admin/knowledge-sources", ({ body }) => {
       const input = parseContentSource(body);
+      if (input.type === "website") {
+        const url = new URL(input.url);
+        if (url.username || url.password) {
+          return errorResponse(
+            400,
+            "REQUEST_INVALID",
+            "url: The address must start with http:// or https://, without a username or password",
+          );
+        }
+        if (state.sources.some((item) => item.url && websiteKey(item.url) === websiteKey(input.url))) {
+          return errorResponse(400, "REQUEST_INVALID", "This website is already a source");
+        }
+      }
       const now = new Date().toISOString();
       const source = makeSource({
         ...(input.type === "website"
@@ -219,7 +232,10 @@ export function createFakeServer(seed: Partial<FakeState> = {}): {
       const found = state.sources.find((item) => item.id === id);
       if (!found) return errorResponse(404, "NOT_FOUND", "Source not found");
       if (found.type !== "website") return errorResponse(400, "REQUEST_INVALID", "Only a website can be read again");
-      return HttpResponse.json({ source: changeSource(id, { status: "waiting", error: undefined }) });
+      // One that is already waiting or being read stays as it is.
+      if (found.status === "waiting" || found.status === "reading") return HttpResponse.json({ source: found });
+      const changes = { status: "waiting" as const, error: undefined, pagesFound: 0, pagesRead: 0 };
+      return HttpResponse.json({ source: changeSource(id, changes) });
     }),
     route("DELETE", "/api/admin/knowledge-sources/:id", ({ id }) => {
       if (!state.sources.some((item) => item.id === id)) return errorResponse(404, "NOT_FOUND", "Source not found");
@@ -271,6 +287,12 @@ export function makeQaPair(overrides: Partial<QaPair> = {}): QaPair {
     updatedAt: "2026-01-01T09:00:00.000Z",
     ...overrides,
   };
+}
+
+/** What makes two addresses the same website for the API: all but a slash at the end of the path. */
+function websiteKey(address: string): string {
+  const { origin, pathname, search } = new URL(address);
+  return `${origin}${pathname.replace(/\/$/, "")}${search}`;
 }
 
 /** A text source that is ready. Give a website its `type`, `url` and page counts. */

@@ -25,6 +25,6 @@ export function statusTag(source: ContentSource): { label: string; className: st
         className: "border-tag-green-line bg-tag-green-fill text-tag-green-text",
       };
     case "failed":
-      return { label: `Failed: ${source.error}`, className: "border-tag-red-line bg-tag-red-fill text-tag-red-text" };
+      return { label: "Failed", className: "border-tag-red-line bg-tag-red-fill text-tag-red-text" };
   }
 }

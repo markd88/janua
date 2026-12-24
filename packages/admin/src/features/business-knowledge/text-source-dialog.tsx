@@ -29,7 +29,7 @@ export function TextSourceDialog({ source }: { source?: ContentSource }) {
   const add = useAddSource("text", { onAdded: handleSaved });
   const update = useUpdateTextSource(source?.id ?? "", { onSaved: handleSaved });
   const { isPending, error, clearError } = source ? update : add;
-  const title = source ? "Edit text" : "Add text";
+  const title = source ? `Edit ${source.name}` : "Add text";
   const fieldId = `text-source-${source?.id ?? "new"}`;
   const messages = [formState.errors.name?.message, formState.errors.text?.message, error?.message].filter(
     (message) => message !== undefined,
@@ -47,7 +47,7 @@ export function TextSourceDialog({ source }: { source?: ContentSource }) {
     <Dialog open={isOpen} onOpenChange={changeOpen}>
       <DialogTrigger asChild>
         {source ? (
-          <Button variant="ghost" size="sm">
+          <Button variant="ghost" size="sm" aria-label={`Edit ${source.name}`}>
             Edit
           </Button>
         ) : (
@@ -56,7 +56,7 @@ export function TextSourceDialog({ source }: { source?: ContentSource }) {
       </DialogTrigger>
       <DialogContent aria-describedby={undefined}>
         <div className="flex items-start justify-between gap-4.5">
-          <DialogTitle>{title}</DialogTitle>
+          <DialogTitle className="wrap-anywhere">{title}</DialogTitle>
           <DialogClose asChild>
             <Button variant="outline">Close</Button>
           </DialogClose>

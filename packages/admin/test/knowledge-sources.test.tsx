@@ -10,6 +10,16 @@ const SOURCES = "/api/admin/knowledge-sources";
 const sent = (requests: RecordedRequest[], method: string) =>
   requests.filter((request) => request.method === method && request.path.startsWith(SOURCES));
 
+/** A time as the list writes it, in the language of the test run. */
+const shortDate = (value: string, year?: "numeric") =>
+  new Date(value).toLocaleString(undefined, {
+    year,
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+
 const website = (overrides: Parameters<typeof makeSource>[0] = {}) =>
   makeSource({
     id: "source_web",
@@ -24,7 +34,7 @@ const website = (overrides: Parameters<typeof makeSource>[0] = {}) =>
   });
 
 /** The row of a source, found by its name. */
-async function findRow(name: string): Promise<HTMLElement> {
+async function findRow(name: string | RegExp): Promise<HTMLElement> {
   const header = await screen.findByRole("rowheader", { name });
   return header.closest("tr")!;
 }
@@ -41,6 +51,7 @@ const buttons = (row: HTMLElement) =>
 
 describe("sources", () => {
   it("lists each source with its type, status, passages and time", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date("2026-06-01T12:00:00.000Z") });
     createFakeServer({
       sources: [website({ updatedAt: "2026-01-02T09:00:00.000Z" }), makeSource({ passageCount: 6 })],
     });
@@ -57,14 +68,14 @@ describe("sources", () => {
       "Website",
       "Ready · 12 pages",
       "87",
-      new Date("2026-01-02T09:00:00.000Z").toLocaleString(),
+      shortDate("2026-01-02T09:00:00.000Z"),
     ]);
     expect(cells(await findRow("Price list"))).toEqual([
       "Price list",
       "Text",
       "Ready",
       "6",
-      new Date("2026-01-01T09:00:00.000Z").toLocaleString(),
+      shortDate("2026-01-01T09:00:00.000Z"),
     ]);
     expect(buttons(await findRow("harbor.example"))).toEqual(["Re-crawl", "Delete"]);
     expect(buttons(await findRow("Price list"))).toEqual(["Edit", "Delete"]);
@@ -145,6 +156,93 @@ describe("sources", () => {
     expect(sent(requests, "GET")).toHaveLength(1);
   });
 
+  it("says the year of an update in another year, and the whole time on hover", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date("2027-06-01T12:00:00.000Z") });
+    createFakeServer({ sources: [makeSource()] });
+    renderAdmin({ route: "/knowledge" });
+
+    const time = within(await findRow("Price list")).getByText(shortDate("2026-01-01T09:00:00.000Z", "numeric"));
+    expect(time).toHaveAttribute("title", new Date("2026-01-01T09:00:00.000Z").toLocaleString());
+  });
+
+  it("shows the address of a website that is more than a host", async () => {
+    createFakeServer({
+      sources: [
+        website(),
+        website({ id: "source_docs", name: "docs.example", url: "https://docs.example/help/start" }),
+      ],
+    });
+    renderAdmin({ route: "/knowledge" });
+
+    const host = await findRow("harbor.example");
+    expect(within(host).getByText("harbor.example")).toHaveAttribute("title", "https://harbor.example/");
+    expect(within(host).queryByText("https://harbor.example/")).not.toBeInTheDocument();
+    const row = await findRow(/^docs\.example/);
+    expect(within(row).getByText("https://docs.example/help/start")).toBeVisible();
+  });
+
+  it("keeps the error of a failed action while the list is asked for again and again", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { requests, failNext } = createFakeServer({
+      sources: [
+        website(),
+        website({ id: "source_blog", name: "blog.example", url: "https://blog.example/", status: "reading" }),
+      ],
+    });
+    failNext("POST", `${SOURCES}/source_web/recrawl`, 500, "SERVER_ERROR", "Internal server error");
+    const { user } = renderAdmin({ route: "/knowledge" });
+
+    await user.click(within(await findRow("harbor.example")).getByRole("button", { name: "Re-crawl harbor.example" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Internal server error");
+    const asked = sent(requests, "GET").length;
+    await vi.advanceTimersByTimeAsync(4_000);
+
+    expect(sent(requests, "GET").length).toBeGreaterThan(asked);
+    expect(screen.getByRole("alert")).toHaveTextContent("Internal server error");
+  });
+
+  it("takes its own error away when asking again succeeds", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { failNext } = createFakeServer({ sources: [website({ status: "reading" })] });
+    renderAdmin({ route: "/knowledge" });
+    await findRow("harbor.example");
+
+    failNext("GET", SOURCES, 500, "SERVER_ERROR", "Internal server error");
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Internal server error");
+    await vi.advanceTimersByTimeAsync(2_000);
+
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+  });
+
+  it("leaves a website alone that the server is already reading", async () => {
+    const { state } = createFakeServer({ sources: [website()] });
+    const { user } = renderAdmin({ route: "/knowledge" });
+    const row = await findRow("harbor.example");
+
+    state.sources = [website({ status: "reading", pagesRead: 3 })];
+    await user.click(within(row).getByRole("button", { name: "Re-crawl harbor.example" }));
+
+    expect(await within(row).findByText("Reading 3 of 12")).toBeVisible();
+  });
+
+  it.each([
+    ["https://harbor.example", "This website is already a source"],
+    [
+      "https://ada:secret@blog.example",
+      "url: The address must start with http:// or https://, without a username or password",
+    ],
+  ])("shows why the server does not add %s", async (url, message) => {
+    createFakeServer({ sources: [website()] });
+    const { user } = renderAdmin({ route: "/knowledge" });
+    await user.click(await screen.findByRole("button", { name: "Add website" }));
+    const dialog = await screen.findByRole("dialog", { name: "Add website" });
+    await user.type(within(dialog).getByLabelText("Website address"), url);
+    await user.click(within(dialog).getByRole("button", { name: "Add website" }));
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(message);
+  });
+
   it("keeps the passage count while a website is read again", async () => {
     createFakeServer({ sources: [website({ status: "reading", pagesRead: 4 })] });
     renderAdmin({ route: "/knowledge" });
@@ -153,16 +251,18 @@ describe("sources", () => {
   });
 
   it("shows why a website failed, and reads it again", async () => {
-    const { requests } = createFakeServer({
+    const { requests, state } = createFakeServer({
       sources: [website({ status: "failed", error: "the site did not answer", passageCount: 0 })],
     });
     const { user } = renderAdmin({ route: "/knowledge" });
 
     const row = await findRow("harbor.example");
-    expect(within(row).getByText("Failed: the site did not answer")).toBeVisible();
-    await user.click(within(row).getByRole("button", { name: "Re-crawl" }));
+    expect(within(row).getByText("Failed")).toBeVisible();
+    expect(within(row).getByText("the site did not answer")).toHaveAttribute("title", "the site did not answer");
+    await user.click(within(row).getByRole("button", { name: "Re-crawl harbor.example" }));
 
     expect(await within(row).findByText("Waiting")).toBeVisible();
+    expect(state.sources[0]).toMatchObject({ pagesFound: 0, pagesRead: 0 });
     expect(sent(requests, "POST").map((request) => request.path)).toEqual([`${SOURCES}/source_web/recrawl`]);
   });
 
@@ -190,7 +290,7 @@ describe("sources", () => {
 
     await user.click(await screen.findByRole("button", { name: "Add website" }));
     const dialog = await screen.findByRole("dialog", { name: "Add website" });
-    await user.type(within(dialog).getByRole("textbox", { name: "Website address" }), "https://harbor.example");
+    await user.type(within(dialog).getByLabelText("Website address"), "https://harbor.example");
     await user.click(within(dialog).getByRole("button", { name: "Add website" }));
 
     const row = await findRow("harbor.example");
@@ -207,7 +307,7 @@ describe("sources", () => {
     const { user } = renderAdmin({ route: "/knowledge" });
     await user.click(await screen.findByRole("button", { name: "Add website" }));
     const dialog = await screen.findByRole("dialog", { name: "Add website" });
-    const address = within(dialog).getByRole("textbox", { name: "Website address" });
+    const address = within(dialog).getByLabelText("Website address");
     const submit = within(dialog).getByRole("button", { name: "Add website" });
 
     await user.type(address, "harbor.example");
@@ -235,7 +335,7 @@ describe("sources", () => {
     const { user } = renderAdmin({ route: "/knowledge" });
     await user.click(await screen.findByRole("button", { name: "Add website" }));
     const dialog = await screen.findByRole("dialog", { name: "Add website" });
-    const address = within(dialog).getByRole("textbox", { name: "Website address" });
+    const address = within(dialog).getByLabelText("Website address");
     await user.type(address, "https://harbor.example");
     await user.click(within(dialog).getByRole("button", { name: "Add website" }));
 
@@ -249,8 +349,8 @@ describe("sources", () => {
 
     await user.click(await screen.findByRole("button", { name: "Add text" }));
     const dialog = await screen.findByRole("dialog", { name: "Add text" });
-    await user.type(within(dialog).getByRole("textbox", { name: "Title" }), "Opening hours");
-    await user.type(within(dialog).getByRole("textbox", { name: "Text" }), "Open on Sundays.");
+    await user.type(within(dialog).getByLabelText("Title"), "Opening hours");
+    await user.type(within(dialog).getByLabelText("Text"), "Open on Sundays.");
     await user.click(within(dialog).getByRole("button", { name: "Add text" }));
 
     expect(cells(await findRow("Opening hours")).slice(1, 3)).toEqual(["Text", "Ready"]);
@@ -266,7 +366,7 @@ describe("sources", () => {
     const { user } = renderAdmin({ route: "/knowledge" });
     await user.click(await screen.findByRole("button", { name: "Add text" }));
     const dialog = await screen.findByRole("dialog", { name: "Add text" });
-    const text = within(dialog).getByRole("textbox", { name: "Text" });
+    const text = within(dialog).getByLabelText("Text");
 
     // Typing 30,001 characters one by one would take too long.
     fireEvent.change(text, { target: { value: "a".repeat(30_001) } });
@@ -288,10 +388,10 @@ describe("sources", () => {
     failNext("PUT", `${SOURCES}/source_1`, 400, "REQUEST_INVALID", "text: Add some text besides the headings");
     const { user } = renderAdmin({ route: "/knowledge" });
 
-    await user.click(within(await findRow("Price list")).getByRole("button", { name: "Edit" }));
-    const dialog = await screen.findByRole("dialog", { name: "Edit text" });
-    const title = within(dialog).getByRole("textbox", { name: "Title" });
-    const text = within(dialog).getByRole("textbox", { name: "Text" });
+    await user.click(within(await findRow("Price list")).getByRole("button", { name: "Edit Price list" }));
+    const dialog = await screen.findByRole("dialog", { name: "Edit Price list" });
+    const title = within(dialog).getByLabelText("Title");
+    const text = within(dialog).getByLabelText("Text");
     expect(title).toHaveValue("Price list");
     expect(text).toHaveValue("A cleaning costs 90 dollars.");
     await user.type(title, " 2027");
@@ -313,14 +413,14 @@ describe("sources", () => {
   it("starts an edit from what is stored, not from what was discarded", async () => {
     createFakeServer({ sources: [makeSource()] });
     const { user } = renderAdmin({ route: "/knowledge" });
-    const edit = within(await findRow("Price list")).getByRole("button", { name: "Edit" });
+    const edit = within(await findRow("Price list")).getByRole("button", { name: "Edit Price list" });
 
     await user.click(edit);
-    await user.type(await screen.findByRole("textbox", { name: "Title" }), " draft");
+    await user.type(await screen.findByLabelText("Title"), " draft");
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     await user.click(edit);
 
-    expect(await screen.findByRole("textbox", { name: "Title" })).toHaveValue("Price list");
+    expect(await screen.findByLabelText("Title")).toHaveValue("Price list");
   });
 
   it("asks before it deletes a source", async () => {
@@ -328,13 +428,13 @@ describe("sources", () => {
     const { user } = renderAdmin({ route: "/knowledge" });
     const row = await findRow("Price list");
 
-    await user.click(within(row).getByRole("button", { name: "Delete" }));
-    const dialog = await screen.findByRole("dialog", { name: "Delete source" });
+    await user.click(within(row).getByRole("button", { name: "Delete Price list" }));
+    const dialog = await screen.findByRole("dialog", { name: "Delete Price list" });
     expect(dialog).toHaveAccessibleDescription("Delete this source? The assistant will stop using it.");
     await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(sent(requests, "DELETE")).toEqual([]);
 
-    await user.click(within(row).getByRole("button", { name: "Delete" }));
+    await user.click(within(row).getByRole("button", { name: "Delete Price list" }));
     await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete" }));
 
     expect(await screen.findByText(/Add your website or paste text/)).toBeVisible();
@@ -343,13 +443,25 @@ describe("sources", () => {
     expect(sent(requests, "DELETE").map((request) => request.path)).toEqual([`${SOURCES}/source_1`]);
   });
 
+  it("closes the dialog after a delete even if the list cannot be loaded again", async () => {
+    const { failNext } = createFakeServer({ sources: [makeSource()] });
+    const { user } = renderAdmin({ route: "/knowledge" });
+    await user.click(within(await findRow("Price list")).getByRole("button", { name: "Delete Price list" }));
+    failNext("GET", SOURCES, 500, "SERVER_ERROR", "Internal server error");
+
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Internal server error");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
   it("says in the dialog why a source could not be deleted", async () => {
     const { failNext } = createFakeServer({ sources: [makeSource()] });
     failNext("DELETE", `${SOURCES}/source_1`, 500, "SERVER_ERROR", "Internal server error");
     const { user } = renderAdmin({ route: "/knowledge" });
 
-    await user.click(within(await findRow("Price list")).getByRole("button", { name: "Delete" }));
-    const dialog = await screen.findByRole("dialog", { name: "Delete source" });
+    await user.click(within(await findRow("Price list")).getByRole("button", { name: "Delete Price list" }));
+    const dialog = await screen.findByRole("dialog", { name: "Delete Price list" });
     await user.click(within(dialog).getByRole("button", { name: "Delete" }));
 
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("Internal server error");

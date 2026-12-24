@@ -4,8 +4,11 @@ import { toShownError } from "../../lib/api-error.js";
 import { useToast } from "../../lib/toast.js";
 import { sourcesQueryKey } from "./use-sources.js";
 
-/** Deletes a source. `isDeleting` lasts until the list is up to date. */
-export function useDeleteSource(id: string) {
+/**
+ * Deletes a source. `onDeleted` is called as soon as the server has done that, `isDeleting` lasts until the list is up
+ * to date.
+ */
+export function useDeleteSource(id: string, { onDeleted }: { onDeleted: () => void }) {
   const queryClient = useQueryClient();
   const showToast = useToast();
   const mutationKey = ["delete-source", id];
@@ -13,6 +16,7 @@ export function useDeleteSource(id: string) {
     mutationKey,
     mutationFn: () => deleteContentSource({ path: { id } }),
     onSuccess: async () => {
+      onDeleted();
       await queryClient.invalidateQueries({ queryKey: sourcesQueryKey });
       showToast("Source deleted");
     },
