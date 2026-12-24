@@ -1,6 +1,7 @@
 import { deliverWebhook } from "../clients/webhook/webhook-client.js";
 import { BadRequestError, NotFoundError } from "../common/error/app-error.js";
 import { failureDetails, logFailure } from "../common/error/log-failure.js";
+import type { Page, PaginationInput } from "../common/http/pagination.js";
 import type { ConversationService } from "../conversation/conversation-service.js";
 import type { SiteService } from "../site/site-service.js";
 import { toCsv } from "./lead-csv-util.js";
@@ -92,8 +93,8 @@ export function createLeadService({
       return result;
     },
 
-    list(query: LeadFilter & LeadSort): LeadRecord[] {
-      return leadDao.list(query);
+    listPage(query: LeadFilter & LeadSort, pagination: PaginationInput): Page<LeadRecord> {
+      return leadDao.listPage(query, pagination);
     },
 
     countByStatus(): LeadCounts {

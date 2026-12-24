@@ -433,22 +433,45 @@ describe("Admin lead list", () => {
     await expect(listNames(app, `q=${encodeURIComponent(character)}`)).resolves.toEqual([`with ${character} inside`]);
   });
 
+  it.each([
+    ["émile", "Émile"],
+    ["иван", "ИВАН"],
+    ["ΜΑΡΊΑ", "Μαρία"],
+  ])("finds %s as %s, whatever the alphabet, in the list and the export", async (q, name) => {
+    for (const field of ["name", "email", "phone", "company"]) {
+      const { app } = createAppWithLeads([{ name: "Match", [field]: name }, { name: "Grace" }]);
+      const query = `q=${encodeURIComponent(q)}`;
+
+      const exported = await app.request(`/api/admin/leads/export?${query}`, { headers: adminHeaders() });
+
+      await expect(listNames(app, query), field).resolves.toHaveLength(1);
+      expect((await exported.text()).trimEnd().split("\r\n"), field).toHaveLength(2);
+    }
+  });
+
   it("ignores spaces around the search", async () => {
     const { app } = createAppWithLeads([{ name: "Ada" }, { name: "Grace" }]);
 
     await expect(listNames(app, "q=%20ada%20")).resolves.toEqual(["Ada"]);
   });
 
-  it.each([`q=`, `q=%20%20`, `q=${"a".repeat(101)}`, "status=lost", "sort=email", "order=up"])(
-    "refuses %s",
-    async (query) => {
-      const { app } = createTestApp();
+  it.each([
+    `q=`,
+    `q=%20%20`,
+    `q=${"a".repeat(101)}`,
+    "q=%00",
+    "q=a%1Fb",
+    "q=a%7F",
+    "status=lost",
+    "sort=email",
+    "order=up",
+  ])("refuses %s", async (query) => {
+    const { app } = createTestApp();
 
-      const response = await app.request(`/api/admin/leads?${query}`, { headers: adminHeaders() });
+    const response = await app.request(`/api/admin/leads?${query}`, { headers: adminHeaders() });
 
-      expect(response.status).toBe(400);
-    },
-  );
+    expect(response.status).toBe(400);
+  });
 
   // Oldest first. Upper and lower case are mixed, to show that sorting by name ignores it.
   const unsorted: Partial<LeadRecord>[] = [
@@ -472,6 +495,12 @@ describe("Admin lead list", () => {
     const pages = await Promise.all([1, 2, 3].map((page) => listNames(app, `${query}&limit=2&page=${page}`)));
 
     expect(pages.flat()).toEqual(expected);
+  });
+
+  it("sorts names that differ only in case together, whatever the alphabet", async () => {
+    const { app } = createAppWithLeads(["émile a", "Zoë", "Émile c", "émile b"].map((name) => ({ name })));
+
+    await expect(listNames(app, "sort=name&order=asc")).resolves.toEqual(["Zoë", "émile a", "émile b", "Émile c"]);
   });
 
   it("orders leads that tie by id, so that pages never repeat or skip one", async () => {
@@ -502,13 +531,13 @@ describe("Admin lead list", () => {
     expect(body.pagination).toEqual({ page: 2, limit: 1, total: 2 });
   });
 
-  it("answers an empty page beyond the last one", async () => {
+  it.each([9, Number.MAX_SAFE_INTEGER])("answers an empty page beyond the last one: %d", async (page) => {
     const { app } = createAppWithLeads([{ name: "Ada" }]);
 
-    const response = await app.request("/api/admin/leads?q=ada&page=9", { headers: adminHeaders() });
+    const response = await app.request(`/api/admin/leads?q=ada&page=${page}`, { headers: adminHeaders() });
 
     expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toEqual({ items: [], pagination: { page: 9, limit: 20, total: 1 } });
+    await expect(response.json()).resolves.toEqual({ items: [], pagination: { page, limit: 20, total: 1 } });
   });
 });
 
@@ -522,13 +551,20 @@ describe("Admin lead counts", () => {
   it("counts zero of each status when there are no leads", async () => {
     const { app } = createTestApp();
 
-    await expect(counts(app)).resolves.toEqual({ new: 0, contacted: 0, not_interested: 0 });
+    await expect(counts(app)).resolves.toEqual({ new: 0, contacted: 0, notInterested: 0 });
   });
 
   it("counts the leads of each status", async () => {
-    const { app } = createAppWithLeads([{ status: "new" }, { status: "new" }, { status: "contacted" }]);
+    const { app } = createAppWithLeads([
+      { status: "new" },
+      { status: "new" },
+      { status: "new" },
+      { status: "contacted" },
+      { status: "not_interested" },
+      { status: "not_interested" },
+    ]);
 
-    await expect(counts(app)).resolves.toEqual({ new: 2, contacted: 1, not_interested: 0 });
+    await expect(counts(app)).resolves.toEqual({ new: 3, contacted: 1, notInterested: 2 });
   });
 
   it("requires a session or API key", async () => {
@@ -617,7 +653,7 @@ describe("Admin lead export", () => {
     await expect(exportedNames(app, "status=new&q=ADA")).resolves.toEqual(["Ada"]);
   });
 
-  it.each(["status=lost", "q="])("refuses %s", async (query) => {
+  it.each(["status=lost", "q=", "q=%00", "q=a%0Ab"])("refuses %s", async (query) => {
     const { app } = createTestApp();
 
     const response = await app.request(`/api/admin/leads/export?${query}`, { headers: adminHeaders() });
@@ -633,6 +669,15 @@ describe("Admin lead export", () => {
 });
 
 describe("LeadDao", () => {
+  it("reads only the leads of the page, and counts all that match", () => {
+    const { db } = createAppWithLeads(["Ada 1", "Ada 2", "Ada 3", "Grace"].map((name) => ({ name })));
+
+    const page = createLeadDao(db).listPage({ q: "ada" }, { page: 2, limit: 2 });
+
+    expect(page.items.map((lead) => lead.name)).toEqual(["Ada 1"]);
+    expect(page.pagination).toEqual({ page: 2, limit: 2, total: 3 });
+  });
+
   it("updates and returns a single SQLite lead status", () => {
     const { db, leadDao } = createDaos("conv_sqlite_status");
     leadDao.upsert(

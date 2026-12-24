@@ -617,14 +617,14 @@
           "new": {
             "type": "integer"
           },
-          "not_interested": {
+          "notInterested": {
             "type": "integer"
           }
         },
         "required": [
           "new",
           "contacted",
-          "not_interested"
+          "notInterested"
         ],
         "type": "object"
       },
@@ -2535,12 +2535,12 @@
             }
           },
           {
-            "description": "Only the leads whose name, email, phone or company holds this text. Case is ignored for the letters A to Z.",
+            "description": "Only the leads whose name, email, phone or company holds this text, whatever the case. Control characters are refused.",
             "in": "query",
             "name": "q",
             "required": false,
             "schema": {
-              "description": "Only the leads whose name, email, phone or company holds this text. Case is ignored for the letters A to Z.",
+              "description": "Only the leads whose name, email, phone or company holds this text, whatever the case. Control characters are refused.",
               "maxLength": 100,
               "minLength": 1,
               "type": "string"
@@ -2760,12 +2760,12 @@
             }
           },
           {
-            "description": "Only the leads whose name, email, phone or company holds this text. Case is ignored for the letters A to Z.",
+            "description": "Only the leads whose name, email, phone or company holds this text, whatever the case. Control characters are refused.",
             "in": "query",
             "name": "q",
             "required": false,
             "schema": {
-              "description": "Only the leads whose name, email, phone or company holds this text. Case is ignored for the letters A to Z.",
+              "description": "Only the leads whose name, email, phone or company holds this text, whatever the case. Control characters are refused.",
               "maxLength": 100,
               "minLength": 1,
               "type": "string"

@@ -198,7 +198,7 @@ export type Lead = {
 export type LeadCounts = {
     contacted: number;
     new: number;
-    not_interested: number;
+    notInterested: number;
 };
 
 export type LeadStatusUpdate = {
@@ -914,7 +914,7 @@ export type ListLeadsData = {
          */
         status?: 'new' | 'contacted' | 'not_interested';
         /**
-         * Only the leads whose name, email, phone or company holds this text. Case is ignored for the letters A to Z.
+         * Only the leads whose name, email, phone or company holds this text, whatever the case. Control characters are refused.
          */
         q?: string;
         sort?: 'created_at' | 'name' | 'status';
@@ -1006,7 +1006,7 @@ export type ExportLeadsData = {
          */
         status?: 'new' | 'contacted' | 'not_interested';
         /**
-         * Only the leads whose name, email, phone or company holds this text. Case is ignored for the letters A to Z.
+         * Only the leads whose name, email, phone or company holds this text, whatever the case. Control characters are refused.
          */
         q?: string;
     };

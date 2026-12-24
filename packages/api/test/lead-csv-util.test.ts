@@ -48,6 +48,14 @@ describe("toCsv", () => {
     }
   });
 
+  it.each([" ", "   ", "\n", " \t", "\u00A0"])("guards a formula after the whitespace %j", (space) => {
+    expect(csvOf({ message: `${space}=1+1` })).toContain(`"'${space}=1+1"`);
+  });
+
+  it("leaves other text after whitespace as it is", () => {
+    expect(csvOf({ message: " 1 + 1 = 2" })).toContain('" 1 + 1 = 2"');
+  });
+
   it("guards a formula that also needs its quotes doubled", () => {
     expect(csvOf({ name: '=HYPERLINK("x")' })).toContain(`"'=HYPERLINK(""x"")"`);
   });

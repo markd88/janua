@@ -1,4 +1,6 @@
 import { and, asc, count, desc, eq, gte, or, sql, type SQL } from "drizzle-orm";
+import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
+import type { Page, PaginationInput } from "../common/http/pagination.js";
 import type { Database } from "../db/database.js";
 import { leads } from "../db/schema.js";
 import type { LeadCounts, LeadFilter, LeadRecord, LeadSort, LeadStatus, NotificationStatus } from "./lead-types.js";
@@ -9,22 +11,25 @@ type LeadRow = typeof leads.$inferSelect;
 
 const SORT_COLUMNS = {
   created_at: leads.createdAt,
-  // SQLite ignores case here for the letters A to Z only.
-  name: sql`${leads.name} COLLATE NOCASE`,
+  name: lowercase(leads.name),
   status: leads.status,
 };
+
+/** For every alphabet: `unicode_lower` is registered in db/database.ts. */
+function lowercase(column: SQLiteColumn): SQL {
+  return sql`unicode_lower(${column})`;
+}
 
 function matching({ status, q }: LeadFilter): SQL | undefined {
   return and(status && eq(leads.status, status), q ? holds(q) : undefined);
 }
 
-/** `q` as part of the name or a contact detail. SQLite's LIKE ignores case for the letters A to Z only. */
+/** `q` as part of the name or a contact detail, whatever the case. Unlike LIKE, instr has no wildcards. */
 function holds(q: string): SQL | undefined {
-  // `%` and `_` would otherwise stand for any text.
-  const pattern = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
+  const text = q.toLowerCase();
   return or(
     ...[leads.name, leads.email, leads.phone, leads.company].map(
-      (column) => sql`${column} LIKE ${pattern} ESCAPE '\\'`,
+      (column) => sql`instr(${lowercase(column)}, ${text}) > 0`,
     ),
   );
 }
@@ -46,6 +51,18 @@ export function createLeadDao(db: Database) {
       .where(and(eq(leads.email, email), gte(leads.createdAt, since)))
       .orderBy(desc(leads.createdAt))
       .get();
+  }
+
+  function select({ sort = "created_at", order = "desc", ...filter }: LeadFilter & Partial<LeadSort>) {
+    const direction = order === "asc" ? asc : desc;
+    return (
+      db
+        .select()
+        .from(leads)
+        .where(matching(filter))
+        // Ties always fall back to the same order, so that pages never repeat or skip a lead.
+        .orderBy(direction(SORT_COLUMNS[sort]), desc(leads.createdAt), asc(leads.id))
+    );
   }
 
   return {
@@ -80,26 +97,25 @@ export function createLeadDao(db: Database) {
       return { id, isUpdate: false, lead: toLeadRecord(row) };
     },
 
-    /** Every lead that matches the filter, newest first unless sorted otherwise. */
-    list({ sort = "created_at", order = "desc", ...filter }: LeadFilter & Partial<LeadSort> = {}): LeadRecord[] {
-      const direction = order === "asc" ? asc : desc;
-      return (
-        db
-          .select()
-          .from(leads)
-          .where(matching(filter))
-          // Ties always fall back to the same order, so that pages never repeat or skip a lead.
-          .orderBy(direction(SORT_COLUMNS[sort]), desc(leads.createdAt), asc(leads.id))
-          .all()
-          .map(toLeadRecord)
-      );
+    /** Every lead that matches the filter, newest first. */
+    list(filter: LeadFilter = {}): LeadRecord[] {
+      return select(filter).all().map(toLeadRecord);
+    },
+
+    /** One page of the leads that match the filter, newest first unless sorted otherwise. */
+    listPage(query: LeadFilter & Partial<LeadSort>, { page, limit }: PaginationInput): Page<LeadRecord> {
+      const rows = select(query)
+        .limit(limit)
+        .offset((page - 1) * limit)
+        .all();
+      const total = db.select({ total: count() }).from(leads).where(matching(query)).get()?.total ?? 0;
+      return { items: rows.map(toLeadRecord), pagination: { page, limit, total } };
     },
 
     countByStatus(): LeadCounts {
-      const counts: LeadCounts = { new: 0, contacted: 0, not_interested: 0 };
       const rows = db.select({ status: leads.status, total: count() }).from(leads).groupBy(leads.status).all();
-      for (const { status, total } of rows) counts[status] = total;
-      return counts;
+      const totalOf = (status: LeadStatus) => rows.find((row) => row.status === status)?.total ?? 0;
+      return { new: totalOf("new"), contacted: totalOf("contacted"), notInterested: totalOf("not_interested") };
     },
 
     /** False when there is no such lead. The conversation stays. */

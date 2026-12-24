@@ -2,7 +2,7 @@ import { createRoute, type OpenAPIHono } from "@hono/zod-openapi";
 import { z } from "zod";
 import { ADMIN_SECURITY, errorResponses, idParamsSchema, jsonBody, jsonResponse } from "../common/http/api-contract.js";
 import { createApiRouter } from "../common/http/api-router.js";
-import { pageSchema, paginate, paginationQuerySchema } from "../common/http/pagination.js";
+import { pageSchema, paginationQuerySchema } from "../common/http/pagination.js";
 import { visitorRequestSchema } from "../conversation/conversation-types.js";
 import type { LeadService } from "./lead-service.js";
 import {
@@ -125,7 +125,7 @@ export function createLeadApi({ leadService }: { leadService: LeadService }): Op
 
   api.openapi(listLeadsRoute, (c) => {
     const { page, limit, ...query } = c.req.valid("query");
-    return c.json(paginate(leadService.list(query), { page, limit }), 200);
+    return c.json(leadService.listPage(query, { page, limit }), 200);
   });
 
   api.openapi(countLeadsRoute, (c) => c.json(leadService.countByStatus(), 200));

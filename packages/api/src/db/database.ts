@@ -32,6 +32,10 @@ export function openDatabase(filename: string, options: OpenDatabaseOptions = {}
   const client = new SqliteDatabase(filename);
   client.pragma("journal_mode = WAL");
   client.pragma("foreign_keys = ON");
+  // SQLite's own lower() and LIKE ignore case for the letters A to Z only.
+  client.function("unicode_lower", { deterministic: true }, (value) =>
+    typeof value === "string" ? value.toLowerCase() : value,
+  );
   const db = drizzle(client, { schema });
   try {
     migrate(db, { migrationsFolder: options.migrationsDir ?? defaultMigrationsDir() });

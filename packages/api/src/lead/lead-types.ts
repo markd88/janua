@@ -15,10 +15,18 @@ export type LeadStatus = (typeof LEAD_STATUSES)[number];
 
 export const leadFilterSchema = z.object({
   status: z.enum(LEAD_STATUSES).optional().meta({ description: "Only the leads with this status." }),
-  q: z.string().trim().min(1).max(100).optional().meta({
-    description:
-      "Only the leads whose name, email, phone or company holds this text. Case is ignored for the letters A to Z.",
-  }),
+  q: z
+    .string()
+    .trim()
+    .min(1)
+    .max(100)
+    .refine((text) => !/\p{Cc}/u.test(text), { error: "must not contain control characters" })
+    .optional()
+    .meta({
+      description:
+        "Only the leads whose name, email, phone or company holds this text, whatever the case. " +
+        "Control characters are refused.",
+    }),
 });
 
 export type LeadFilter = z.infer<typeof leadFilterSchema>;
@@ -34,8 +42,8 @@ export const leadCountsSchema = z
   .object({
     new: z.number().int(),
     contacted: z.number().int(),
-    not_interested: z.number().int(),
-  } satisfies Record<LeadStatus, z.ZodNumber>)
+    notInterested: z.number().int(),
+  })
   .meta({ id: "LeadCounts" });
 
 export type LeadCounts = z.infer<typeof leadCountsSchema>;

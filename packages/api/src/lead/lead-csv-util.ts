@@ -2,7 +2,8 @@ import type { LeadRecord } from "./lead-types.js";
 
 /** Tells Excel that the file is UTF-8, so that it reads other alphabets. */
 const BYTE_ORDER_MARK = "\uFEFF";
-const FORMULA_START = /^[=+\-@\t\r]/;
+/** Also after whitespace, which a spreadsheet may drop. */
+const FORMULA_START = /^\s*[=+\-@\t\r]/;
 
 const COLUMNS: [title: string, value: (lead: LeadRecord) => string | undefined][] = [
   ["Created", (lead) => lead.createdAt],

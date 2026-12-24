@@ -144,7 +144,6 @@ describe("OpenAPI contract", () => {
     });
 
     expect(names).toContain("businessName");
-    // The lead counts are keyed by the status values, one of which has an underscore.
-    expect(names.filter((name) => !/^[a-z][a-zA-Z]*$/.test(name))).toEqual(["not_interested"]);
+    expect(names.filter((name) => !/^[a-z][a-zA-Z]*$/.test(name))).toEqual([]);
   });
 });
