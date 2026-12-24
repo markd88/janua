@@ -68,6 +68,7 @@ Janua has no compatibility guarantees yet. Check these before upgrading.
 - `PUT /api/admin/business-info` now accepts at most 20 custom fields and answers 400 `REQUEST_INVALID` with `customFields: At most 20 custom fields are allowed` for more. Before, a form with many long fields failed for being too large, with no hint at the reason.
 - The chat widget has a new look to match the Admin: a plain button that says "Chat with us", a white panel with a title bar, grey and coloured message bubbles, and a send button inside the message field. The contact form is titled "How can we reach you?" and its button says "Send my details". A "Powered by Janua" line links to the project; add `data-branding="off"` to the script tag to hide it.
 - The widget's default colour is now `#232B3B` instead of `#4F46E5`. In dark mode the default colour becomes a light one; a colour you chose yourself is kept.
+- Text on a colour you chose yourself is now white or dark, whichever is easier to read. Before, it was always white.
 - The widget resets margins, letter spacing and link weight inside itself, so the rules of the page it sits on change it less.
 - The server now serves every file of the Admin build under `/admin/`, not only `admin.js`, and browsers keep files with a hash in their name for a year. A path with a file extension that is not in the build now returns 404 instead of the Admin page. If a proxy in front of Janua only lets `/admin/admin.js` through, allow `/admin/*`.
 
@@ -76,6 +77,8 @@ Janua has no compatibility guarantees yet. Check these before upgrading.
 ### Added
 
 - `GET` and `PUT /api/admin/widget-settings` read and replace the widget settings: colour, position, theme, greeting, suggested questions, lead form fields and footer.
+- The chat widget shows the suggested questions as buttons under the greeting until the visitor sends a first message, and follows `showBranding` and `showSources`. `data-branding="off"` and `data-sources="off"` on the script tag still turn them off.
+- `GET /widget-preview` is a page with the widget in a preview mode, for the Admin. It is the only page that may be shown in a frame, and only by Janua's own origin: it sends `frame-ancestors 'self'` and `X-Frame-Options: SAMEORIGIN`.
 - `GET /api/widget-config` also returns `suggestedQuestions`, `showBranding` and `showSources`.
 - The assistant can now answer from your website and from pasted text, in English. In the new **Sources** section on the Business Knowledge page of the Admin you add websites and texts, follow the reading of a website, read it again, and edit or delete sources. The section also says when search is by words only, and asks for your business details while answers leave out the demo ones.
 - Website sources: `POST /api/admin/knowledge-sources` with `{ "type": "website", "url" }` adds a website, which the server reads in the background, one website at a time. The list of sources shows the progress. `POST /api/admin/knowledge-sources/:id/recrawl` reads it again, and answers use the old content until that has succeeded. A website that was not finished when the server stopped is read again at the next start.

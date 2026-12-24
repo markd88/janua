@@ -1,25 +1,7 @@
+import { readPreviewMessage, type PreviewMessage } from "./preview-message.js";
 import { answerLinks } from "./source-links.js";
-
-type WidgetConfig = {
-  color: string;
-  position: "bottom-right" | "bottom-left";
-  greeting: string;
-  darkMode: "auto" | "light" | "dark";
-  siteName: string;
-  leadForm: LeadFormConfig;
-};
-
-type LeadFormFieldKey = "name" | "email" | "phone" | "company";
-
-type LeadFormConfig = Record<
-  LeadFormFieldKey,
-  {
-    enabled: boolean;
-    required: boolean;
-    label: string;
-    placeholder: string;
-  }
->;
+import { textColorOn } from "./text-color.js";
+import { DEFAULT_WIDGET_CONFIG, readWidgetSettings, type LeadFormFieldKey } from "./widget-settings.js";
 
 type RestoredMessage = {
   role: "user" | "assistant";
@@ -27,8 +9,6 @@ type RestoredMessage = {
   sources?: unknown;
 };
 
-/** The colour of a site that has not chosen one. Must be the same as the server's default. */
-const DEFAULT_COLOR = "#232B3B";
 const FIRST_TOKEN_TIMEOUT_MS = 30_000;
 const RETRY_DELAY_MS = 5_000;
 const MAX_AUTO_RETRIES = 3;
@@ -36,6 +16,8 @@ const LEAD_SUBMITTED_USER_MESSAGE = "I just submitted the form.";
 const LEAD_SUBMITTED_ASSISTANT_MESSAGE = "We received your form and will contact you soon.";
 const ASSISTANT_UNAVAILABLE_MESSAGE =
   "I'm not able to answer that right now. Please leave your contact details and we'll follow up.";
+const PREVIEW_REPLY = "This is a preview. Visitors get real answers on your website.";
+const PREVIEW_LEAD_REPLY = "This is a preview. The form was not sent.";
 
 class JanuaWidget {
   private readonly token: string;
@@ -43,14 +25,7 @@ class JanuaWidget {
   private readonly conversationId: string;
   private readonly visitorId: string;
   private readonly leadSubmittedKey: string;
-  private config: WidgetConfig = {
-    color: DEFAULT_COLOR,
-    position: "bottom-right",
-    greeting: "Hi! How can I help today?",
-    darkMode: "auto",
-    siteName: "Chat with us",
-    leadForm: defaultLeadFormConfig(),
-  };
+  private config = DEFAULT_WIDGET_CONFIG;
   private root!: HTMLDivElement;
   private messages!: HTMLDivElement;
   private input!: HTMLInputElement;
@@ -65,17 +40,28 @@ class JanuaWidget {
 
   private readonly showsSources: boolean;
 
-  constructor(options: { token: string; baseUrl: string; showsBranding: boolean; showsSources: boolean }) {
+  /** Shows the settings that the Admin sends, without the network, the browser's storage or a way to close it. */
+  private readonly isPreview: boolean;
+
+  constructor(options: {
+    token: string;
+    baseUrl: string;
+    showsBranding: boolean;
+    showsSources: boolean;
+    isPreview: boolean;
+  }) {
     this.showsBranding = options.showsBranding;
     this.showsSources = options.showsSources;
+    this.isPreview = options.isPreview;
     this.token = options.token;
     this.baseUrl = options.baseUrl.replace(/\/$/, "");
-    this.conversationId = getOrCreateId(this.token, "conversationId");
-    this.visitorId = getOrCreateId(this.token, "visitorId");
+    this.conversationId = this.isPreview ? "" : getOrCreateId(this.token, "conversationId");
+    this.visitorId = this.isPreview ? "" : getOrCreateId(this.token, "visitorId");
     this.leadSubmittedKey = `janua:${this.token}:leadSubmitted`;
     this.injectStyles();
     this.render();
-    void this.boot();
+    if (this.isPreview) this.startPreview();
+    else void this.boot();
   }
 
   private async boot(): Promise<void> {
@@ -83,19 +69,48 @@ class JanuaWidget {
     await this.restoreConversation();
   }
 
+  private startPreview(): void {
+    this.showPanel(true);
+    this.showPreview({ settings: this.config, view: "chat" });
+    const page = { origin: window.location.origin, parent: window.parent };
+    window.addEventListener("message", (event) => {
+      const message = readPreviewMessage(event, page);
+      if (message) this.showPreview(message);
+    });
+    window.parent.postMessage({ type: "janua-preview-ready" }, page.origin);
+  }
+
+  private showPreview({ settings, view }: PreviewMessage): void {
+    this.config = settings;
+    this.applyConfig();
+    this.messages.replaceChildren();
+    this.showGreeting();
+    if (view === "lead-form") this.showLeadForm("");
+  }
+
   private async loadConfig(): Promise<void> {
     const response = await fetch(`${this.baseUrl}/api/widget-config?siteToken=${encodeURIComponent(this.token)}`);
     if (!response.ok) return;
-    this.config = { ...this.config, ...(await response.json()) };
-    const hasOwnColor = this.config.color.toUpperCase() !== DEFAULT_COLOR;
+    this.config = readWidgetSettings(await response.json());
+    this.applyConfig();
+  }
+
+  private applyConfig(): void {
+    const { color, position, darkMode, siteName, showBranding } = this.config;
+    const hasOwnColor = color.toUpperCase() !== DEFAULT_WIDGET_CONFIG.color;
     // The default colour is dark, so it gives way to a light one on a dark panel. A site's own colour is kept as it is.
     this.root.classList.toggle("janua-widget--own-color", hasOwnColor);
-    if (hasOwnColor) this.root.style.setProperty("--janua-color", this.config.color);
-    this.root.classList.toggle("janua-widget--left", this.config.position === "bottom-left");
-    this.root.classList.toggle("janua-widget--light", this.config.darkMode === "light");
-    this.root.classList.toggle("janua-widget--dark", this.config.darkMode === "dark");
-    this.root.querySelector(".janua-widget__title")!.textContent = this.config.siteName;
-    this.root.querySelector(".janua-widget__mark")!.textContent = [...this.config.siteName.trim()][0]?.toUpperCase() ?? "";
+    // Null removes the property: a preview can go back to the default colour.
+    this.root.style.setProperty("--janua-color", hasOwnColor ? color : null);
+    this.root.style.setProperty("--janua-on-color", hasOwnColor ? textColorOn(color) : null);
+    this.root.classList.toggle("janua-widget--left", position === "bottom-left");
+    this.root.classList.toggle("janua-widget--light", darkMode === "light");
+    this.root.classList.toggle("janua-widget--dark", darkMode === "dark");
+    this.root.querySelector(".janua-widget__title")!.textContent = siteName;
+    this.root.querySelector(".janua-widget__mark")!.textContent = [...siteName][0]?.toUpperCase() ?? "";
+    const branding = this.root.querySelector<HTMLElement>(".janua-widget__branding");
+    // Absent when the script tag turns it off.
+    if (branding) branding.hidden = !showBranding;
   }
 
   private async restoreConversation(): Promise<void> {
@@ -110,13 +125,13 @@ class JanuaWidget {
     });
 
     if (!response.ok) {
-      this.addMessage("assistant", this.config.greeting);
+      this.showGreeting();
       return;
     }
 
     const body = (await response.json()) as { messages: RestoredMessage[] };
     if (body.messages.length === 0) {
-      this.addMessage("assistant", this.config.greeting);
+      this.showGreeting();
       return;
     }
 
@@ -124,6 +139,26 @@ class JanuaWidget {
       const bubble = this.addMessage(message.role, message.content);
       if (message.role === "assistant") this.showSources(bubble, message);
     }
+  }
+
+  /** The first words, with the suggested questions if the visitor has not written anything yet. */
+  private showGreeting(): void {
+    this.addMessage("assistant", this.config.greeting);
+    const hasVisitorMessage = this.messages.querySelector(".janua-widget__message--user") !== null;
+    if (hasVisitorMessage || this.config.suggestedQuestions.length === 0) return;
+    const row = document.createElement("div");
+    row.className = "janua-widget__questions";
+    row.setAttribute("role", "group");
+    row.setAttribute("aria-label", "Suggested questions");
+    for (const question of this.config.suggestedQuestions) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = question;
+      button.addEventListener("click", () => void this.sendMessage(question));
+      row.appendChild(button);
+    }
+    this.messages.appendChild(row);
+    this.scrollToBottom();
   }
 
   private render(): void {
@@ -171,13 +206,15 @@ class JanuaWidget {
     this.root.querySelector(".janua-widget__close")!.addEventListener("click", () => this.close());
     this.root.querySelector(".janua-widget__composer")!.addEventListener("submit", (event) => {
       event.preventDefault();
-      void this.sendMessage();
+      const message = this.input.value.trim();
+      if (!message) return;
+      this.input.value = "";
+      void this.sendMessage(message);
     });
   }
 
   private open(): void {
-    this.root.querySelector<HTMLElement>(".janua-widget__panel")!.hidden = false;
-    this.root.querySelector<HTMLElement>(".janua-widget__launcher")!.hidden = true;
+    this.showPanel(true);
     // A hidden list cannot scroll, so messages that arrived while the panel was closed left it at the top.
     this.scrollToBottom();
     window.setTimeout(() => {
@@ -187,17 +224,26 @@ class JanuaWidget {
   }
 
   private close(): void {
-    this.root.querySelector<HTMLElement>(".janua-widget__panel")!.hidden = true;
-    this.root.querySelector<HTMLElement>(".janua-widget__launcher")!.hidden = false;
+    if (this.isPreview) return;
+    this.showPanel(false);
     document.removeEventListener("pointerdown", this.handleOutsidePointerDown);
   }
 
-  private async sendMessage(): Promise<void> {
-    const message = this.input.value.trim();
-    if (!message) return;
-    this.input.value = "";
+  /** Shows either the panel or the launcher. */
+  private showPanel(isOpen: boolean): void {
+    this.root.querySelector<HTMLElement>(".janua-widget__panel")!.hidden = !isOpen;
+    this.root.querySelector<HTMLElement>(".janua-widget__launcher")!.hidden = isOpen;
+  }
+
+  private async sendMessage(message: string): Promise<void> {
+    this.messages.querySelector(".janua-widget__questions")?.remove();
     this.setSending(true);
     this.addMessage("user", message);
+    if (this.isPreview) {
+      this.addMessage("assistant", PREVIEW_REPLY);
+      this.setSending(false);
+      return;
+    }
     const assistantBubble = this.addTypingMessage();
 
     try {
@@ -295,7 +341,7 @@ class JanuaWidget {
   /** Lists the pages an answer came from under its bubble, in place of any that were listed there. */
   private showSources(bubble: HTMLDivElement, answer: { content: string; sources?: unknown }): void {
     if (bubble.nextElementSibling?.classList.contains("janua-widget__sources")) bubble.nextElementSibling.remove();
-    const links = this.showsSources ? answerLinks(answer) : [];
+    const links = this.showsSources && this.config.showSources ? answerLinks(answer) : [];
     if (links.length === 0) return;
     const row = document.createElement("div");
     row.className = "janua-widget__sources";
@@ -314,7 +360,7 @@ class JanuaWidget {
   }
 
   private showLeadForm(message: string): void {
-    if (this.hasSubmittedLead()) return;
+    if (!this.isPreview && this.hasSubmittedLead()) return;
     this.root.querySelector(".janua-widget__lead-form")?.remove();
     const form = document.createElement("form");
     form.className = "janua-widget__lead-form";
@@ -345,6 +391,11 @@ class JanuaWidget {
     form.appendChild(submit);
     form.addEventListener("submit", (event) => {
       event.preventDefault();
+      if (this.isPreview) {
+        submit.disabled = true;
+        this.addMessage("assistant", PREVIEW_LEAD_REPLY);
+        return;
+      }
       const data = new FormData(form);
       void this.submitLead({
         name: String(data.get("name") ?? ""),
@@ -436,7 +487,6 @@ class JanuaWidget {
         position: fixed; right: 20px; bottom: 20px; z-index: 2147483647; color: var(--janua-text);
         font: 14.5px/21px Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased;
       }
-      .janua-widget--own-color { --janua-on-color: #ffffff; }
       .janua-widget--dark {
         --janua-panel: #161c29; --janua-text: #f1f3f8; --janua-text-2: #a4acbb; --janua-text-3: #7a8394;
         --janua-fill: #232b3b; --janua-line: rgba(200, 208, 228, .12); --janua-line-strong: rgba(200, 208, 228, .24);
@@ -455,11 +505,11 @@ class JanuaWidget {
       .janua-widget button, .janua-widget input { font: inherit; }
       .janua-widget svg { fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }
       .janua-widget--left { left: 20px; right: auto; }
-      .janua-widget__launcher[hidden], .janua-widget__panel[hidden] { display: none !important; }
+      .janua-widget__launcher[hidden], .janua-widget__panel[hidden], .janua-widget__branding[hidden] { display: none !important; }
       .janua-widget__launcher { display: inline-flex; align-items: center; gap: 9px; height: 48px; padding: 0 18px 0 14px; border: 0; border-radius: 999px; background: var(--janua-color); color: var(--janua-on-color); font-size: 15px; font-weight: 550; cursor: pointer; box-shadow: 0 8px 24px rgba(21, 29, 46, .22); transition: transform 160ms ease, box-shadow 160ms ease; }
       .janua-widget__launcher:hover { transform: translateY(-1px); box-shadow: 0 12px 28px rgba(21, 29, 46, .26); }
       .janua-widget__launcher svg { width: 20px; height: 20px; stroke-width: 1.8; }
-      .janua-widget__launcher:focus-visible, .janua-widget__close:focus-visible, .janua-widget__send:focus-visible, .janua-widget__lead-form button:focus-visible { outline: 2px solid #2f6ae6; outline-offset: 2px; }
+      .janua-widget__launcher:focus-visible, .janua-widget__close:focus-visible, .janua-widget__send:focus-visible, .janua-widget__questions button:focus-visible, .janua-widget__lead-form button:focus-visible { outline: 2px solid #2f6ae6; outline-offset: 2px; }
       .janua-widget__panel { display: flex; flex-direction: column; width: min(372px, calc(100vw - 32px)); height: 600px; max-height: calc(100vh - 40px); border-radius: 18px; overflow: hidden; background: var(--janua-panel); box-shadow: 0 0 0 1px var(--janua-line), 0 20px 56px rgba(21, 29, 46, .2); }
       .janua-widget__header { display: flex; align-items: center; gap: 10px; padding: 14px 14px 12px 16px; border-bottom: 1px solid var(--janua-line); }
       .janua-widget__mark { display: grid; place-items: center; flex: 0 0 auto; width: 32px; height: 32px; border-radius: 10px; background: var(--janua-color); color: var(--janua-on-color); font-size: 14px; font-weight: 600; }
@@ -474,6 +524,9 @@ class JanuaWidget {
       .janua-widget__message { max-width: 82%; padding: 9px 13px; border-radius: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
       .janua-widget__message--assistant { align-self: flex-start; border-bottom-left-radius: 5px; background: var(--janua-fill); }
       .janua-widget__message--user { align-self: flex-end; border-bottom-right-radius: 5px; background: var(--janua-color); color: var(--janua-on-color); }
+      .janua-widget__questions { display: flex; flex-wrap: wrap; gap: 6px; }
+      .janua-widget__questions button { max-width: 100%; padding: 7px 12px; border: 1px solid var(--janua-line-strong); border-radius: 14px; background: transparent; color: var(--janua-text); font-size: 13px; line-height: 18px; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+      .janua-widget__questions button:hover { background: var(--janua-fill); }
       .janua-widget__sources { align-self: flex-start; max-width: 82%; margin-top: -3px; padding: 0 13px; color: var(--janua-text-3); font-size: 12px; line-height: 17px; overflow-wrap: anywhere; }
       .janua-widget__sources a { display: inline; color: var(--janua-text-2); text-decoration: none; }
       .janua-widget__sources a:hover { text-decoration: underline; }
@@ -485,7 +538,7 @@ class JanuaWidget {
       .janua-widget__input::placeholder, .janua-widget__lead-form input::placeholder { color: var(--janua-text-3); }
       .janua-widget__send { display: grid; place-items: center; flex: 0 0 auto; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 9px; background: var(--janua-color); color: var(--janua-on-color); cursor: pointer; }
       .janua-widget__send svg { width: 16px; height: 16px; stroke-width: 2; }
-      .janua-widget__send:disabled, .janua-widget__input:disabled { opacity: .55; cursor: not-allowed; }
+      .janua-widget__send:disabled, .janua-widget__input:disabled, .janua-widget__lead-form button:disabled { opacity: .55; cursor: not-allowed; }
       .janua-widget__branding { display: block; padding-top: 8px; color: var(--janua-text-3); font-size: 11.5px; line-height: 14px; text-align: center; text-decoration: none; }
       .janua-widget__branding:hover { color: var(--janua-text-2); }
       .janua-widget__lead-form { display: grid; align-self: stretch; gap: 10px; padding: 14px; border: 1px solid var(--janua-line); border-radius: 14px; box-shadow: 0 1px 2px rgba(52, 62, 92, .05); }
@@ -564,15 +617,6 @@ function leadFormFieldKeys(): LeadFormFieldKey[] {
   return ["name", "phone", "email", "company"];
 }
 
-function defaultLeadFormConfig(): LeadFormConfig {
-  return {
-    name: { enabled: true, required: true, label: "Name", placeholder: "Your name" },
-    phone: { enabled: true, required: false, label: "Phone", placeholder: "Phone number" },
-    email: { enabled: true, required: false, label: "Email", placeholder: "you@example.com" },
-    company: { enabled: false, required: false, label: "Company", placeholder: "Company name" },
-  };
-}
-
 function getOrCreateId(siteToken: string, name: "conversationId" | "visitorId"): string {
   const key = `janua:${siteToken}:${name}`;
   const existing = localStorage.getItem(key);
@@ -593,6 +637,7 @@ function boot(): void {
     baseUrl,
     showsBranding: script?.dataset.branding !== "off",
     showsSources: script?.dataset.sources !== "off",
+    isPreview: script?.dataset.preview !== undefined,
   });
 }
 

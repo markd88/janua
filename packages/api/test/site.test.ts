@@ -281,6 +281,18 @@ describe("Site API", () => {
   });
 });
 
+describe("Widget preview page", () => {
+  it("loads the widget as a preview, without a token or an inline script", async () => {
+    const response = await createTestApp().app.request("/widget-preview");
+    const html = await response.text();
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toContain("text/html");
+    expect(html.match(/<script[^]*?<\/script>/g)).toEqual(['<script src="/api/widget.js" data-preview></script>']);
+    expect(html).not.toContain("token");
+  });
+});
+
 describe("Widget settings", () => {
   const DEFAULTS = {
     color: "#232B3B",

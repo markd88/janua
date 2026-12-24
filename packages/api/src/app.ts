@@ -38,6 +38,7 @@ import { createLeadApi } from "./lead/lead-api.js";
 import { createLeadDao } from "./lead/lead-dao.js";
 import { createLeadService, deliverLeadWebhook } from "./lead/lead-service.js";
 import type { LeadNotifier } from "./lead/lead-types.js";
+import { WIDGET_PREVIEW_PATH } from "./site/preview-page.js";
 import { createSettingsDao } from "./site/settings-dao.js";
 import { createSiteApi } from "./site/site-api.js";
 import { createSiteService } from "./site/site-service.js";
@@ -124,7 +125,13 @@ export function createApp(dependencies: AppDependencies, services = createServic
   const app = createApiRouter();
   registerErrorHandler(app);
   if (requestLogging) app.use("*", createRequestLoggingMiddleware());
-  app.use("*", createSecurityHeadersMiddleware({ enabled: config.securityHeadersEnabled }));
+  app.use(
+    "*",
+    createSecurityHeadersMiddleware({
+      enabled: config.securityHeadersEnabled,
+      sameOriginFramePaths: [WIDGET_PREVIEW_PATH],
+    }),
+  );
 
   // The endpoints the widget calls from other sites.
   const publicCors = createPublicCorsMiddleware(config.allowedOrigins);

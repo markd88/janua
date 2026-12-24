@@ -7,6 +7,7 @@ import { NotFoundError } from "../common/error/app-error.js";
 import { ADMIN_SECURITY, errorResponses, jsonBody, jsonResponse } from "../common/http/api-contract.js";
 import { createApiRouter } from "../common/http/api-router.js";
 import { renderDemoPage } from "./demo-page.js";
+import { renderPreviewPage, WIDGET_PREVIEW_PATH } from "./preview-page.js";
 import type { SiteService } from "./site-service.js";
 import {
   adminSettingsSchema,
@@ -115,6 +116,7 @@ export function createSiteApi({ siteService, config }: { siteService: SiteServic
   api.get("/admin", adminPage);
   api.get("/admin/*", adminFileOrPage);
   api.get("/demo", (c) => c.html(renderDemoPage(siteService.getDemoSiteToken())));
+  api.get(WIDGET_PREVIEW_PATH, (c) => c.html(renderPreviewPage()));
   api.get("/widget.js", widgetScript);
   api.get("/api/widget.js", widgetScript);
 

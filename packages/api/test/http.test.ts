@@ -98,6 +98,48 @@ describe("HTTP middleware", () => {
     expect(response.headers.get("referrer-policy")).toBe("strict-origin-when-cross-origin");
   });
 
+  it("lets only its own origin frame the widget preview", async () => {
+    const response = await createTestApp().app.request("/widget-preview");
+    const csp = response.headers.get("content-security-policy") ?? "";
+
+    expect(csp).toContain("frame-ancestors 'self'");
+    expect(csp).not.toContain("frame-ancestors 'none'");
+    expect(response.headers.get("x-frame-options")).toBe("SAMEORIGIN");
+    // Nothing else differs from the other pages.
+    const demo = await createTestApp().app.request("/demo");
+    expect(csp.replace("frame-ancestors 'self'", "frame-ancestors 'none'")).toBe(
+      demo.headers.get("content-security-policy"),
+    );
+  });
+
+  it.each([
+    "/admin",
+    "/demo",
+    "/widget.js",
+    "/api/widget.js",
+    "/api/widget-config?siteToken=dev-site-token",
+    "/api/admin/site",
+    "/widget-preview/",
+    "/widget-preview/x",
+    "/x/widget-preview",
+    "/demo?path=/widget-preview",
+  ])("lets nobody frame %s", async (path) => {
+    const response = await createTestApp().app.request(path);
+
+    expect(response.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
+    expect(response.headers.get("x-frame-options")).toBe("DENY");
+  });
+
+  it("sends no security headers when they are switched off", async () => {
+    const { app } = createTestApp({ env: { JANUA_SECURITY_HEADERS_ENABLED: "false" } });
+    for (const path of ["/widget-preview", "/demo"]) {
+      const response = await app.request(path);
+      expect(response.status).toBe(200);
+      expect(response.headers.get("content-security-policy")).toBeNull();
+      expect(response.headers.get("x-frame-options")).toBeNull();
+    }
+  });
+
   it("applies server-configured site origins to public API CORS", async () => {
     const { app } = createTestApp({ env: { JANUA_ALLOWED_ORIGINS: "https://allowed-from-server.example" } });
     const allowed = await app.request("/api/widget-config?siteToken=dev-site-token", {
