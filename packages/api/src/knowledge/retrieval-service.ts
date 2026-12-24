@@ -118,7 +118,7 @@ export function createRetrievalService({
     if (!source) return;
     const warnings = source.warnings.filter((warning) => !warning.startsWith(MEANING_OFF_WARNING));
     if (failure !== undefined) warnings.push(`${MEANING_OFF_WARNING}${describeFailure(failure)}`);
-    if (!isDeepStrictEqual(warnings, source.warnings)) sourceDao.setWarnings(sourceId, warnings);
+    if (!isDeepStrictEqual(warnings, source.warnings)) sourceDao.setState(sourceId, { warnings });
   }
 
   /** Gives the source's passages the vectors they lack, and sets or removes its warning. */

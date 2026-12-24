@@ -15,6 +15,7 @@ import { createPassageDao } from "../src/knowledge/passage-dao.js";
 import { createRetrievalService } from "../src/knowledge/retrieval-service.js";
 import { createSourceDao } from "../src/knowledge/source-dao.js";
 import { createSettingsDao } from "../src/site/settings-dao.js";
+import { FakeCrawler } from "./fake-crawler.js";
 
 export const TEST_ADMIN_API_KEY = "test-admin-api-key";
 
@@ -26,6 +27,8 @@ export interface TestAppOverrides {
   llm?: LlmClient;
   db?: Database;
   notify?: AppDependencies["notify"];
+  /** A crawler that never finishes unless set here, so that no test reaches the network. */
+  crawler?: AppDependencies["crawler"];
   requestLogging?: boolean;
 }
 
@@ -52,6 +55,7 @@ export function createTestApp(overrides: TestAppOverrides = {}): {
     db,
     llm: overrides.llm ?? new FakeLlmClient(),
     notify: overrides.notify,
+    crawler: overrides.crawler ?? new FakeCrawler(),
     requestLogging: overrides.requestLogging,
   };
   const services = createServices(dependencies);

@@ -1,4 +1,4 @@
-import { desc, eq, exists, sql } from "drizzle-orm";
+import { asc, desc, eq, exists, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Database } from "../db/database.js";
 import { knowledgePassages, knowledgeSources } from "../db/schema.js";
@@ -6,6 +6,9 @@ import { parseStoredJson } from "../db/stored-json.js";
 import type { ContentSource, SourceSummary } from "./knowledge-types.js";
 
 const storedWarningsSchema = z.array(z.string());
+
+/** What reading a source changes. */
+type SourceState = Pick<ContentSource, "status" | "warnings" | "pagesFound" | "pagesRead"> & { error: string | null };
 
 type SourceRow = typeof knowledgeSources.$inferSelect;
 
@@ -22,6 +25,16 @@ export function createSourceDao(db: Database) {
     return found && toContentSource(found.row, found.passageCount);
   }
 
+  function write(
+    id: string,
+    { warnings, ...changes }: Partial<Pick<ContentSource, "name" | "text" | "updatedAt"> & SourceState>,
+  ): void {
+    db.update(knowledgeSources)
+      .set({ ...changes, warnings: warnings && JSON.stringify(warnings) })
+      .where(eq(knowledgeSources.id, id))
+      .run();
+  }
+
   return {
     get,
 
@@ -36,6 +49,21 @@ export function createSourceDao(db: Database) {
         .orderBy(desc(knowledgeSources.updatedAt))
         .all()
         .map((found) => toContentSource(found.row, found.passageCount));
+    },
+
+    /** The IDs of the sources that are waiting or being read: the one being read first, then in the order added. */
+    listUnfinishedIds(): string[] {
+      return db
+        .select({ id: knowledgeSources.id })
+        .from(knowledgeSources)
+        .where(inArray(knowledgeSources.status, ["waiting", "reading"]))
+        .orderBy(
+          sql`${knowledgeSources.status} = 'waiting'`,
+          asc(knowledgeSources.createdAt),
+          sql`${knowledgeSources}.rowid`,
+        )
+        .all()
+        .map(({ id }) => id);
     },
 
     /** The sources that have passages, most recently updated first. */
@@ -70,20 +98,14 @@ export function createSourceDao(db: Database) {
       return toContentSource(row, 0);
     },
 
-    update(id: string, changes: Partial<Pick<ContentSource, "name" | "text">>): ContentSource | undefined {
-      db.update(knowledgeSources)
-        .set({ ...changes, updatedAt: new Date().toISOString() })
-        .where(eq(knowledgeSources.id, id))
-        .run();
-      return get(id);
+    /** For new content. Sets the time of the last update. */
+    update(id: string, changes: Partial<Pick<ContentSource, "name" | "text"> & SourceState>): void {
+      write(id, { ...changes, updatedAt: new Date().toISOString() });
     },
 
-    /** Not a change by the merchant, so the time of the last update stays. */
-    setWarnings(id: string, warnings: string[]): void {
-      db.update(knowledgeSources)
-        .set({ warnings: JSON.stringify(warnings) })
-        .where(eq(knowledgeSources.id, id))
-        .run();
+    /** The content is the same as before, so the time of the last update stays. */
+    setState(id: string, changes: Partial<SourceState>): void {
+      write(id, changes);
     },
 
     /** Deletes the source and, by the foreign key, its passages. */

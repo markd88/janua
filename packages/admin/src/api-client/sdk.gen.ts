@@ -2,7 +2,7 @@
 
 import { client } from './client.gen.js';
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client/index.js';
-import type { AdminLoginData, AdminLoginErrors, AdminLoginResponses, AdminLogoutData, AdminLogoutErrors, AdminLogoutResponses, CreateContentSourceData, CreateContentSourceErrors, CreateContentSourceResponses, CreateQaPairData, CreateQaPairErrors, CreateQaPairResponses, DeleteContentSourceData, DeleteContentSourceErrors, DeleteContentSourceResponses, DeleteQaPairData, DeleteQaPairErrors, DeleteQaPairResponses, GetAdminSessionData, GetAdminSessionErrors, GetAdminSessionResponses, GetAdminSettingsData, GetAdminSettingsErrors, GetAdminSettingsResponses, GetBusinessInfoData, GetBusinessInfoErrors, GetBusinessInfoResponses, GetSiteSettingsData, GetSiteSettingsErrors, GetSiteSettingsResponses, ListContentSourcesData, ListContentSourcesErrors, ListContentSourcesResponses, ListConversationMessagesData, ListConversationMessagesErrors, ListConversationMessagesResponses, ListLeadsData, ListLeadsErrors, ListLeadsResponses, ListQaPairsData, ListQaPairsErrors, ListQaPairsResponses, UpdateBusinessInfoData, UpdateBusinessInfoErrors, UpdateBusinessInfoResponses, UpdateContentSourceData, UpdateContentSourceErrors, UpdateContentSourceResponses, UpdateLeadStatusData, UpdateLeadStatusErrors, UpdateLeadStatusResponses, UpdateQaPairData, UpdateQaPairErrors, UpdateQaPairResponses } from './types.gen.js';
+import type { AdminLoginData, AdminLoginErrors, AdminLoginResponses, AdminLogoutData, AdminLogoutErrors, AdminLogoutResponses, CreateContentSourceData, CreateContentSourceErrors, CreateContentSourceResponses, CreateQaPairData, CreateQaPairErrors, CreateQaPairResponses, DeleteContentSourceData, DeleteContentSourceErrors, DeleteContentSourceResponses, DeleteQaPairData, DeleteQaPairErrors, DeleteQaPairResponses, GetAdminSessionData, GetAdminSessionErrors, GetAdminSessionResponses, GetAdminSettingsData, GetAdminSettingsErrors, GetAdminSettingsResponses, GetBusinessInfoData, GetBusinessInfoErrors, GetBusinessInfoResponses, GetSiteSettingsData, GetSiteSettingsErrors, GetSiteSettingsResponses, ListContentSourcesData, ListContentSourcesErrors, ListContentSourcesResponses, ListConversationMessagesData, ListConversationMessagesErrors, ListConversationMessagesResponses, ListLeadsData, ListLeadsErrors, ListLeadsResponses, ListQaPairsData, ListQaPairsErrors, ListQaPairsResponses, RecrawlContentSourceData, RecrawlContentSourceErrors, RecrawlContentSourceResponses, UpdateBusinessInfoData, UpdateBusinessInfoErrors, UpdateBusinessInfoResponses, UpdateContentSourceData, UpdateContentSourceErrors, UpdateContentSourceResponses, UpdateLeadStatusData, UpdateLeadStatusErrors, UpdateLeadStatusResponses, UpdateQaPairData, UpdateQaPairErrors, UpdateQaPairResponses } from './types.gen.js';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -139,7 +139,7 @@ export const listContentSources = <ThrowOnError extends boolean = true>(options?
 /**
  * Add a source
  *
- * Website sources are not available yet.
+ * A text is ready in the answer. A website is waiting: it is read in the background, and the list shows how far.
  */
 export const createContentSource = <ThrowOnError extends boolean = true>(options: Options<CreateContentSourceData, ThrowOnError>): RequestResult<CreateContentSourceResponses, CreateContentSourceErrors, ThrowOnError, 'data'> => (options.client ?? client).post<CreateContentSourceResponses, CreateContentSourceErrors, ThrowOnError, 'data'>({
     responseStyle: 'data',
@@ -198,6 +198,26 @@ export const updateContentSource = <ThrowOnError extends boolean = true>(options
         'Content-Type': 'application/json',
         ...options.headers
     }
+});
+
+/**
+ * Read a website again
+ *
+ * Answers use the passages of the last reading until the new one has succeeded. Changes nothing for a website that is already waiting or being read.
+ */
+export const recrawlContentSource = <ThrowOnError extends boolean = true>(options: Options<RecrawlContentSourceData, ThrowOnError>): RequestResult<RecrawlContentSourceResponses, RecrawlContentSourceErrors, ThrowOnError, 'data'> => (options.client ?? client).post<RecrawlContentSourceResponses, RecrawlContentSourceErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    security: [
+        {
+            in: 'cookie',
+            name: 'janua_admin_session',
+            type: 'apiKey'
+        },
+        { name: 'X-API-Key', type: 'apiKey' },
+        { scheme: 'bearer', type: 'http' }
+    ],
+    url: '/api/admin/knowledge-sources/{id}/recrawl',
+    ...options
 });
 
 /**

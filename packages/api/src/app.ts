@@ -10,6 +10,7 @@ import { createAdminAuthDao } from "./admin-auth/admin-auth-dao.js";
 import { createAdminAuthService } from "./admin-auth/admin-auth-service.js";
 import { createChatApi, createChatRateLimitKeyResolver } from "./chat/chat-api.js";
 import { createChatService } from "./chat/chat-service.js";
+import { crawlerUserAgent, createCrawler } from "./clients/crawler/crawler-client.js";
 import type { LlmClient } from "./clients/llm/llm-types.js";
 import type { AppConfig } from "./common/config/config-types.js";
 import { registerErrorHandler } from "./common/error/error-handler.js";
@@ -31,6 +32,7 @@ import { createKnowledgeService } from "./knowledge/knowledge-service.js";
 import { createPassageDao } from "./knowledge/passage-dao.js";
 import { createRetrievalService } from "./knowledge/retrieval-service.js";
 import { createSourceDao } from "./knowledge/source-dao.js";
+import type { Crawler } from "./knowledge/source-job.js";
 import { createSourceService } from "./knowledge/source-service.js";
 import { createLeadApi } from "./lead/lead-api.js";
 import { createLeadDao } from "./lead/lead-dao.js";
@@ -46,13 +48,21 @@ export interface AppDependencies {
   llm: LlmClient;
   /** Sends new leads to the configured webhook. Tests replace it. */
   notify?: LeadNotifier;
+  /** Reads the pages of websites. Tests replace it. */
+  crawler?: Crawler;
   requestLogging?: boolean;
 }
 
 export type AppServices = ReturnType<typeof createServices>;
 
 /** Creates every DAO and service. The only place that creates DAOs. */
-export function createServices({ config, db, llm, notify = deliverLeadWebhook }: AppDependencies) {
+export function createServices({
+  config,
+  db,
+  llm,
+  notify = deliverLeadWebhook,
+  crawler = createCrawler({ ...config.crawl, userAgent: crawlerUserAgent() }),
+}: AppDependencies) {
   const trace = new AgentTraceLogger({
     enabled: config.trace.enabled,
     includeRaw: config.trace.raw,
@@ -76,7 +86,7 @@ export function createServices({ config, db, llm, notify = deliverLeadWebhook }:
     passageDao,
     retrievalService,
   });
-  const sourceService = createSourceService({ sourceDao, passageDao, retrievalService });
+  const sourceService = createSourceService({ sourceDao, passageDao, retrievalService, crawler });
   const siteService = createSiteService({ settingsDao: createSettingsDao(db), knowledgeService, config });
   const conversationService = createConversationService({ conversationDao: createConversationDao(db), siteService });
   const leadService = createLeadService({

@@ -148,7 +148,8 @@ const createContentSourceRoute = createRoute({
   operationId: "createContentSource",
   tags: ["Knowledge"],
   summary: "Add a source",
-  description: "Website sources are not available yet.",
+  description:
+    "A text is ready in the answer. A website is waiting: it is read in the background, and the list shows how far.",
   security: ADMIN_SECURITY,
   request: { body: jsonBody(contentSourceInputSchema) },
   responses: {
@@ -168,6 +169,22 @@ const updateContentSourceRoute = createRoute({
   responses: {
     200: jsonResponse("The saved source.", contentSourceResponseSchema),
     ...errorResponses(400, 401, 403, 404, 413),
+  },
+});
+
+const recrawlContentSourceRoute = createRoute({
+  method: "post",
+  path: "/api/admin/knowledge-sources/{id}/recrawl",
+  operationId: "recrawlContentSource",
+  tags: ["Knowledge"],
+  summary: "Read a website again",
+  description:
+    "Answers use the passages of the last reading until the new one has succeeded. Changes nothing for a website that is already waiting or being read.",
+  security: ADMIN_SECURITY,
+  request: { params: idParamsSchema },
+  responses: {
+    200: jsonResponse("The source.", contentSourceResponseSchema),
+    ...errorResponses(400, 401, 403, 404),
   },
 });
 
@@ -220,6 +237,10 @@ export function createKnowledgeApi({
 
   api.openapi(updateContentSourceRoute, async (c) =>
     c.json({ source: await sourceService.updateText(c.req.valid("param").id, c.req.valid("json")) }, 200),
+  );
+
+  api.openapi(recrawlContentSourceRoute, (c) =>
+    c.json({ source: sourceService.recrawl(c.req.valid("param").id) }, 200),
   );
 
   api.openapi(deleteContentSourceRoute, (c) => {

@@ -73,8 +73,9 @@ Janua has no compatibility guarantees yet. Check these before upgrading.
 
 ### Added
 
-- The settings `JANUA_CRAWL_MAX_PAGES` (1 to 500, 50 by default) and `JANUA_CRAWL_ALLOW_PRIVATE_NETWORK` (off by default), for reading websites as sources. They have no effect until website sources can be added.
-- Text sources: the Admin API can add, change and delete pieces of text that the assistant answers from, at `/api/admin/knowledge-sources`. A text holds up to 30,000 characters, and all sources together up to 10,000 passages. Website sources are refused for now.
+- The settings `JANUA_CRAWL_MAX_PAGES` (1 to 500, 50 by default) and `JANUA_CRAWL_ALLOW_PRIVATE_NETWORK` (off by default), for reading websites as sources.
+- Text sources: the Admin API can add, change and delete pieces of text that the assistant answers from, at `/api/admin/knowledge-sources`. A text holds up to 30,000 characters, and all sources together up to 10,000 passages.
+- Website sources: `POST /api/admin/knowledge-sources` with `{ "type": "website", "url" }` adds a website, which the server reads in the background, one website at a time. The list of sources shows the progress. `POST /api/admin/knowledge-sources/:id/recrawl` reads it again, and answers use the old content until that has succeeded. A website that was not finished when the server stopped is read again at the next start.
 - With the `ollama` and `openai` providers, FAQs and passages are now also found by meaning, not only by shared words. OpenAI uses `text-embedding-3-small`. Ollama uses `nomic-embed-text`, which Janua downloads at the next start (about 270 MB). The new setting `JANUA_EMBEDDING_MODEL` changes the model, and `JANUA_SEARCH_MIN_SIMILARITY` how similar a text must be to be found. FAQs and passages are sent to the provider once to be processed, also at the first start after upgrading, and each visitor's message once more than before.
 - A source whose passages could not be processed for the search by meaning is still ready, and says why in `warnings`. `searchByMeaning` in `GET /api/admin/knowledge-sources` says whether the provider has a model for it.
 - An FAQ now matches a message by whole words and their short endings, such as "price" and "prices", and no longer by any part of a word, such as "art" in "party".

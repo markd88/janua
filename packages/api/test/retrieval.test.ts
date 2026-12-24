@@ -11,6 +11,7 @@ import { createRetrievalService } from "../src/knowledge/retrieval-service.js";
 import { createSourceDao } from "../src/knowledge/source-dao.js";
 import { createSourceService } from "../src/knowledge/source-service.js";
 import { minSimilarityFor } from "../src/knowledge/similarity-threshold-util.js";
+import { FakeCrawler } from "./fake-crawler.js";
 import { FakeEmbedder } from "./fake-embedder.js";
 import { BUSINESS_TEXTS, RETRIEVAL_QUESTIONS } from "./retrieval-questions.js";
 
@@ -33,7 +34,7 @@ function setUp(llm: LlmClient = new FakeLlmClient(), db = openDatabase(":memory:
     sourceDao,
     passageDao,
     retrievalService,
-    sourceService: createSourceService({ sourceDao, passageDao, retrievalService }),
+    sourceService: createSourceService({ sourceDao, passageDao, retrievalService, crawler: new FakeCrawler() }),
     knowledgeService: createKnowledgeService({
       businessInfoDao: createBusinessInfoDao(db),
       knowledgeDao,
@@ -802,7 +803,7 @@ describe("embedding the sources", () => {
     llm.failure = networkError;
     const spa = setUp(llm);
     const { id, updatedAt, warnings } = await spa.sourceService.add(PRICING);
-    spa.sourceDao.setWarnings(id, ["The page limit was reached", ...warnings]);
+    spa.sourceDao.setState(id, { warnings: ["The page limit was reached", ...warnings] });
     llm.failure = undefined;
 
     await spa.retrievalService.reembedOutdated();
@@ -1031,7 +1032,7 @@ describe("embedding the sources", () => {
     const llm = new FakeEmbedder();
     const spa = setUp(llm);
     const { id } = await spa.sourceService.add(PRICING);
-    spa.sourceDao.setWarnings(id, [`${OFF}the model service did not answer`]);
+    spa.sourceDao.setState(id, { warnings: [`${OFF}the model service did not answer`] });
     const calls = llm.calls.length;
 
     await spa.retrievalService.reembedOutdated();

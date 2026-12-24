@@ -643,6 +643,55 @@ export type UpdateContentSourceResponses = {
 
 export type UpdateContentSourceResponse = UpdateContentSourceResponses[keyof UpdateContentSourceResponses];
 
+export type RecrawlContentSourceData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/admin/knowledge-sources/{id}/recrawl';
+};
+
+export type RecrawlContentSourceErrors = {
+    /**
+     * The request is invalid.
+     */
+    400: Error;
+    /**
+     * The site token, session, API key or password is missing or wrong.
+     */
+    401: Error;
+    /**
+     * The request comes from another origin.
+     */
+    403: Error;
+    /**
+     * There is no such resource.
+     */
+    404: Error;
+    /**
+     * Too many requests. The X-RateLimit-Reset header says when to try again.
+     */
+    429: Error;
+    /**
+     * Unexpected server error.
+     */
+    500: Error;
+};
+
+export type RecrawlContentSourceError = RecrawlContentSourceErrors[keyof RecrawlContentSourceErrors];
+
+export type RecrawlContentSourceResponses = {
+    /**
+     * The source.
+     */
+    200: {
+        source: ContentSource;
+    };
+};
+
+export type RecrawlContentSourceResponse = RecrawlContentSourceResponses[keyof RecrawlContentSourceResponses];
+
 export type DeleteQaPairData = {
     body?: never;
     path: {

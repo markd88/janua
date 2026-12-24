@@ -1,4 +1,4 @@
-import { and, count, eq, inArray, isNotNull, lt, max, ne, sql } from "drizzle-orm";
+import { and, count, countDistinct, eq, inArray, isNotNull, lt, max, ne, sql } from "drizzle-orm";
 import type { Database } from "../db/database.js";
 import { knowledgePassages, knowledgeSources } from "../db/schema.js";
 import type { Passage, PassageDraft, SourceSummary } from "./knowledge-types.js";
@@ -48,6 +48,17 @@ export function createPassageDao(db: Database) {
 
     countAll(): number {
       return db.select({ total: count() }).from(knowledgePassages).get()?.total ?? 0;
+    },
+
+    /** The number of different pages that the source has passages of. */
+    countPages(sourceId: string): number {
+      return (
+        db
+          .select({ total: countDistinct(knowledgePassages.pageUrl) })
+          .from(knowledgePassages)
+          .where(eq(knowledgePassages.sourceId, sourceId))
+          .get()?.total ?? 0
+      );
     },
 
     /** The different titles of the pages of websites, in the order they were first stored. */

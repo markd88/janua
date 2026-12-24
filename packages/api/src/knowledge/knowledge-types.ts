@@ -49,6 +49,9 @@ export const contentSourceSchema = z
 
 export type ContentSource = z.infer<typeof contentSourceSchema>;
 
+export const MAX_PASSAGES_PER_SOURCE = 2_000;
+export const MAX_PASSAGES_IN_TOTAL = 10_000;
+
 /** What a search result and an answer need of a source. Leaves out its text, which can be long. */
 export type SourceSummary = Pick<ContentSource, "id" | "type" | "name">;
 

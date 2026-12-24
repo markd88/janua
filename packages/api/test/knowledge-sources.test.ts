@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { OllamaClient } from "../src/clients/llm/ollama-client.js";
 import { createPassageDao } from "../src/knowledge/passage-dao.js";
 import { createSourceDao } from "../src/knowledge/source-dao.js";
+import { FakeCrawler, fakePage } from "./fake-crawler.js";
 import { FakeEmbedder } from "./fake-embedder.js";
 import { adminHeaders, createTestApp } from "./test-app.js";
 
@@ -164,7 +165,9 @@ describe("Knowledge sources API", () => {
     ["an empty name", { type: "text", name: " ", text: "Something." }, /^name: /],
     ["an empty text", { type: "text", name: "Empty", text: " " }, /^text: /],
     ["headings without text", { type: "text", name: "Headings", text: "# Prices" }, /^text: /],
-    ["a website", { type: "website", url: "https://spa.example" }, /^Website sources are not available yet$/],
+    ["a website that is not http or https", { type: "website", url: "ftp://spa.example" }, /^url: /],
+    ["a website address with a username", { type: "website", url: "https://user@spa.example" }, /^url: /],
+    ["a website address with a password", { type: "website", url: "https://user:secret@spa.example" }, /^url: /],
   ])("refuses %s", async (_case, body, message) => {
     const { app } = createTestApp();
 
@@ -175,6 +178,61 @@ describe("Knowledge sources API", () => {
     expect(error.code).toBe("REQUEST_INVALID");
     expect(error.message).toMatch(message);
     expect((await list(app)).sources).toEqual([]);
+  });
+
+  it("adds a website, shows its progress in the list, and reads it again on request", async () => {
+    const crawler = new FakeCrawler();
+    const { app } = createTestApp({ crawler });
+
+    const added = await send(app, "POST", PATH, { type: "website", url: "https://spa.example:8443/en#top" });
+    const { source } = await added.json();
+    expect(added.status).toBe(201);
+    expect(source).toMatchObject({
+      ...{ type: "website", name: "spa.example:8443", url: "https://spa.example:8443/en" },
+      ...{ status: "waiting", passageCount: 0 },
+    });
+
+    crawler.crawls[0].progress(12, 3);
+    expect((await list(app)).sources).toMatchObject([{ status: "reading", pagesFound: 12, pagesRead: 3 }]);
+
+    crawler.crawls[0].finish([fakePage("/", "A massage costs $80.")]);
+    await vi.waitFor(async () => expect((await list(app)).sources).toMatchObject([{ status: "ready" }]));
+
+    const again = await send(app, "POST", `${PATH}/${source.id}/recrawl`);
+    expect(again.status).toBe(200);
+    expect((await again.json()).source).toMatchObject({ id: source.id, status: "waiting", passageCount: 1 });
+  });
+
+  it.each([
+    "https://spa.example/en",
+    "https://SPA.example/en/",
+    "https://spa.example:443/en#prices",
+    "https://spa.example/en?utm_source=mail",
+  ])("refuses %s when the website is already a source", async (url) => {
+    const { app } = createTestApp();
+    await send(app, "POST", PATH, { type: "website", url: "https://spa.example/en/" });
+
+    const response = await send(app, "POST", PATH, { type: "website", url });
+
+    expect(response.status).toBe(400);
+    expect((await response.json()).error.message).toBe("This website is already a source");
+    expect((await list(app)).sources).toHaveLength(1);
+  });
+
+  it("accepts another part of a website that is already a source", async () => {
+    const { app } = createTestApp();
+    await send(app, "POST", PATH, { type: "website", url: "https://spa.example/en" });
+
+    expect((await send(app, "POST", PATH, { type: "website", url: "https://spa.example/fr" })).status).toBe(201);
+  });
+
+  it("refuses to read a source again that is missing or a text", async () => {
+    const { app } = createTestApp();
+    const { source } = await (await send(app, "POST", PATH, PRICES)).json();
+
+    expect((await send(app, "POST", `${PATH}/missing/recrawl`)).status).toBe(404);
+    expect((await send(app, "POST", `${PATH}/${source.id}/recrawl`)).status).toBe(400);
+    expect((await list(app)).sources).toEqual([source]);
   });
 
   it("refuses a text that would make more than 2,000 passages", async () => {
@@ -240,6 +298,7 @@ describe("Knowledge sources API", () => {
     ["POST", PATH],
     ["PUT", `${PATH}/some-id`],
     ["DELETE", `${PATH}/some-id`],
+    ["POST", `${PATH}/some-id/recrawl`],
   ])("answers 401 to %s %s without a session", async (method, path) => {
     const { app } = createTestApp();
 
