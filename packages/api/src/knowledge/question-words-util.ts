@@ -5,16 +5,16 @@ const STOP_WORDS = new Set(
     "some that the their them there these they this those was were what when where which who why will with would " +
     "you your " +
     // Greetings and filler.
-    "best bye day good great hello help hey know let like lot love make need nice night okay perfect please " +
-    "should sure tell thank thanks time want weekend write yes"
+    "best bye cannot day dont good great hello help hey know let like lot love make need nice okay perfect " +
+    "please should sure tell thank thanks time want write yes"
   ).split(" "),
 );
 
-/** On their own, these times of day say something, as in "evening appointments". */
-const GREETINGS = /\b(good|great|nice)\s+(morning|afternoon|evening)\b/gi;
+/** On their own, these times say something, as in "evening appointments" and "open at the weekend". */
+const GREETINGS = /\b(good|great|nice)\s+(morning|afternoon|evening|night|weekend)\b/gi;
 
 /** Such as "don't". Of others, such as "let's" and "massage's", the word before the apostrophe is looked at. */
-const NEGATIONS = /\p{L}+n['\u2019]t(?!\p{L})/giu;
+const NEGATIONS = /\p{L}+n['`\u2018\u2019\u2032]t(?!\p{L})/giu;
 
 /** Endings such as "s" and "ing". */
 const MAX_ENDING_CHARACTERS = 3;
