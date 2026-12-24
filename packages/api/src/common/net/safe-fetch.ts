@@ -2,6 +2,7 @@ import dns, { type LookupAddress } from "node:dns";
 import http, { type IncomingMessage } from "node:http";
 import https from "node:https";
 import { isIP, type LookupFunction } from "node:net";
+import { hasOverlongHost } from "./host-length.js";
 import { isPrivateIpAddress } from "./private-address.js";
 
 const MAX_REDIRECTS = 5;
@@ -80,7 +81,8 @@ export function createSafeFetch(options: { allowPrivateNetwork: boolean; lookup?
 }
 
 function parseTarget(url: string, base?: URL): URL {
-  if (!URL.canParse(url, base)) throw new UnsafeAddressError("it leads to an address that is not valid");
+  if (hasOverlongHost(url) || !URL.canParse(url, base))
+    throw new UnsafeAddressError("it leads to an address that is not valid");
   const target = new URL(url, base);
   if (target.protocol !== "http:" && target.protocol !== "https:") {
     throw new UnsafeAddressError("its address does not start with http:// or https://");

@@ -8,10 +8,10 @@ export interface Sitemap {
 
 /**
  * Reads a sitemap.xml, at most `maxEntries` addresses. Undefined for anything else, such as a page that says that there
- * is none. Throws a `MarkupError` for XML that is made to be slow.
+ * is none. Rejects like `parseMarkup`.
  */
-export function parseSitemap(xml: string, maxEntries: number): Sitemap | undefined {
-  const document = parseMarkup(xml, { isXml: true });
+export async function parseSitemap(xml: string, maxEntries: number, signal: AbortSignal): Promise<Sitemap | undefined> {
+  const document = await parseMarkup(xml, { isXml: true, signal });
   for (const root of childElements(document)) {
     if (nameOf(root) === "urlset") return { pages: locationsIn(root, "url", maxEntries), sitemaps: [] };
     if (nameOf(root) === "sitemapindex") return { pages: [], sitemaps: locationsIn(root, "sitemap", maxEntries) };

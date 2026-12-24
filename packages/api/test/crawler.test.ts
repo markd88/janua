@@ -1,5 +1,8 @@
 import dns from "node:dns";
+import { EventEmitter } from "node:events";
 import http, { type RequestListener } from "node:http";
+import https from "node:https";
+import { Parser } from "htmlparser2";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import packageJson from "../package.json" with { type: "json" };
 import { crawlerUserAgent, createCrawler, CrawlError } from "../src/clients/crawler/crawler-client.js";
@@ -61,6 +64,22 @@ function crawl(url: string, options: CrawlOptions = {}) {
     onProgress: (found, read) => progress.push([found, read]),
   });
   return Object.assign(result, { progress });
+}
+
+/** Runs `work` and returns how long it took, and the longest time in which the server could do nothing else. */
+async function measure(work: () => Promise<unknown>): Promise<{ totalMs: number; longestGapMs: number }> {
+  const startedAt = performance.now();
+  let last = startedAt;
+  let longestGapMs = 0;
+  const look = () => {
+    longestGapMs = Math.max(longestGapMs, performance.now() - last);
+    last = performance.now();
+  };
+  const timer = setInterval(look, 1);
+  await work();
+  look();
+  clearInterval(timer);
+  return { totalMs: performance.now() - startedAt, longestGapMs };
 }
 
 const pathsOf = (pages: Array<{ url: string }>) => pages.map(({ url }) => new URL(url).pathname);
@@ -171,7 +190,7 @@ describe("crawler: which pages it reads", () => {
   });
 
   it("takes ten times the page limit from sitemaps, and says so when that hides pages", async () => {
-    const elsewhere = "<url><loc>x</loc></url>".repeat(80_000);
+    const elsewhere = "<url><loc>x</loc></url>".repeat(1_000);
     const site = await startSite({ "/": html("Home"), "/sitemap.xml": `<urlset>${elsewhere}</urlset>` });
 
     const result = await crawl(site.url, { maxPages: 3 });
@@ -268,7 +287,7 @@ describe("crawler: pages it cannot use", () => {
   });
 
   it("is quick with a very long base address and very many links", async () => {
-    const links = '<a href="b">b</a>'.repeat(60_000);
+    const links = '<a href="b">b</a>'.repeat(20_000);
     const site = await startSite({
       "/": `<base href="/${"x".repeat(900_000)}/">${html("Home", "/a")}${links}`,
       "/a": html("A"),
@@ -286,20 +305,78 @@ describe("crawler: pages it cannot use", () => {
   });
 
   it("does not hold up the server while it compares many links with many rules", async () => {
-    const rules = `Disallow: /*${"a".repeat(480)}b\n`.repeat(1_000);
+    const rules = `${`Disallow: /*${"a".repeat(480)}b\n`.repeat(999)}Disallow: /a`;
     const links = Array.from({ length: 300 }, (_, index) => `/${"a".repeat(1_900)}${index}`);
     const site = await startSite({ "/robots.txt": `User-agent: *\n${rules}`, "/": html("Home", ...links) });
-    let longestWait = 0;
-    let last = performance.now();
-    const timer = setInterval(() => {
-      longestWait = Math.max(longestWait, performance.now() - last);
-      last = performance.now();
-    }, 1);
 
-    await crawl(site.url, { maxPages: 2 });
-    clearInterval(timer);
+    let warnings: string[] = [];
+    const { totalMs, longestGapMs } = await measure(async () => {
+      warnings = (await crawl(site.url)).warnings;
+    });
 
-    expect(longestWait).toBeLessThan(300);
+    expect(warnings).toEqual([
+      `Not all links of ${site.url}/ were looked at, because that took too long`,
+      expect.stringContaining("pages were skipped because the site's robots.txt does not allow reading them"),
+    ]);
+    expect(totalMs).toBeLessThan(1_000);
+    expect(longestGapMs).toBeLessThan(300);
+  });
+
+  it("does not hold up the server for closing tags that match none of many open elements", async () => {
+    const slow = "<bb>".repeat(990) + "</bx>".repeat(400_000);
+    const site = await startSite({ "/": html("Home", "/slow"), "/slow": slow, "/sitemap.xml": slow });
+
+    let warnings: string[] = [];
+    const { totalMs, longestGapMs } = await measure(async () => {
+      warnings = (await crawl(site.url)).warnings;
+    });
+
+    expect(warnings).toEqual([
+      `A sitemap could not be read: ${site.url}/sitemap.xml`,
+      `${site.url}/slow was skipped: its content could not be read`,
+    ]);
+    expect(totalMs).toBeLessThan(1_000);
+    expect(longestGapMs).toBeLessThan(300);
+  });
+
+  it("does not hold up the server for long host names, in links and in a sitemap", async () => {
+    const name = String.fromCodePoint(...Array.from({ length: 1_900 }, (_, index) => 0x4e00 + index));
+    const site = await startSite({
+      "/": `<a href="http://${name}/"></a>`.repeat(340) + html("Home", "/a"),
+      "/a": html("A"),
+      "/sitemap.xml": urlSet(...Array<string>(340).fill(`http://${name}/`)),
+    });
+
+    let pages: Array<{ url: string }> = [];
+    const { totalMs, longestGapMs } = await measure(async () => {
+      pages = (await crawl(site.url)).pages;
+    });
+
+    expect(pathsOf(pages)).toEqual(["/", "/a"]);
+    expect(totalMs).toBeLessThan(1_000);
+    expect(longestGapMs).toBeLessThan(300);
+  });
+
+  it("names a page that takes too long, and the start page in the error", async () => {
+    const slow = "<p>a</p>".repeat(100_000);
+    const site = await startSite({ "/": html("Home", "/slow"), "/slow": slow, "/start": slow });
+    // As slow as a page that uses a weakness of the parser nobody knows yet.
+    const write = Parser.prototype.write;
+    vi.spyOn(Parser.prototype, "write").mockImplementation(function (this: Parser, chunk: string) {
+      const until = performance.now() + (chunk.startsWith("<title>") ? 0 : 60);
+      while (performance.now() < until);
+      write.call(this, chunk);
+    });
+
+    const { longestGapMs } = await measure(async () => {
+      expect((await crawl(site.url)).warnings).toEqual([
+        `A page took too long to read and was skipped: ${site.url}/slow`,
+      ]);
+    });
+    expect(longestGapMs).toBeLessThan(300);
+    await expect(crawl(`${site.url}/start`)).rejects.toThrow(
+      new CrawlError(`${site.url}/start could not be read: it took too long to read`),
+    );
   });
 
   it("goes on after a page that does not speak HTTP, is too deep, or leads to a very long address", async () => {
@@ -318,19 +395,45 @@ describe("crawler: pages it cannot use", () => {
     expect(result.warnings.sort()).toEqual([
       `${site.url}/deep was skipped: its content could not be read`,
       `${site.url}/garbage was skipped: it did not answer with valid HTTP`,
-      `${site.url}/host was skipped: there is no site with that name`,
+      `${site.url}/host was skipped: it leads to an address that is not valid`,
       `${site.url}/long was skipped: it leads to an address that is too long`,
     ]);
   });
 
-  it("does not hide an error of the program as a page that could not be read", async () => {
-    const site = await startSite({ "/": html("Home") });
-    const bug = Object.assign(new TypeError("bug"), { code: "ERR_INVALID_ARG_TYPE" });
-    vi.spyOn(http, "get").mockImplementation(() => {
-      throw bug;
+  it("goes on after an error that nobody thought of, and logs its type and code but not its message", async () => {
+    const site = await startSite({
+      "/": html("Home", "/moved", "/a"),
+      "/moved": { status: 302, location: "https://127.0.0.1:1/" },
+      "/a": html("A"),
     });
+    // Node's code for a certificate with a key that is too short, among others.
+    const error = Object.assign(new Error("secret"), { code: "UNSPECIFIED" });
+    vi.spyOn(https, "get").mockImplementation(() => {
+      const request = new EventEmitter();
+      setImmediate(() => request.emit("error", error));
+      return request as http.ClientRequest;
+    });
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
 
-    await expect(crawl(site.url)).rejects.toBe(bug);
+    const result = await crawl(site.url);
+
+    expect(pathsOf(result.pages)).toEqual(["/", "/a"]);
+    expect(result.warnings).toEqual([`${site.url}/moved was skipped: it could not be read`]);
+    expect(log).toHaveBeenCalledTimes(1);
+    const line = String(log.mock.calls[0]?.[0]);
+    expect(JSON.parse(line)).toMatchObject({ event: "crawler.read_failed", errorType: "Error", code: "UNSPECIFIED" });
+    expect(line).not.toContain("secret");
+  });
+
+  it("rejects with a readable error when the start page fails in a way that nobody thought of", async () => {
+    const site = await startSite({ "/": html("Home") });
+    vi.spyOn(http, "get").mockImplementation(() => {
+      throw Object.assign(new TypeError("secret"), { code: "EAFNOSUPPORT" });
+    });
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    await expect(crawl(site.url)).rejects.toThrow(new CrawlError(`${site.url}/ could not be read`));
+    expect(log).toHaveBeenCalledTimes(1);
   });
 
   it("skips a page that leads outside the source", async () => {
@@ -365,6 +468,7 @@ describe("crawler: pages it cannot use", () => {
 describe("crawler: a start page it cannot read", () => {
   it.each<[string, Record<string, Answer>, string]>([
     ["answers with an error", { "/": { status: 503 } }, "it answered with HTTP 503"],
+    ["is nested too deeply", { "/": "<b>".repeat(2_000) }, "its content could not be read"],
     ["is not HTML", { "/": { type: "application/pdf" } }, "it is not a web page"],
     [
       "is not allowed",

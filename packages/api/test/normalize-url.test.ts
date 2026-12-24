@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { isAtOrUnder, normalizeUrl } from "../src/clients/crawler/normalize-url.js";
 
 describe("normalizeUrl", () => {
@@ -37,6 +37,33 @@ describe("normalizeUrl with long addresses", () => {
     expect(normalizeUrl("b", start + "a".repeat(2_000))).toBeUndefined();
     // Longer only after it is encoded.
     expect(normalizeUrl(start + "é".repeat(1_000))).toBeUndefined();
+  });
+});
+
+describe("normalizeUrl with long host names", () => {
+  // Different characters, because the conversion to ASCII takes longest for those.
+  const longName = String.fromCodePoint(...Array.from({ length: 254 }, (_, index) => 0x4e00 + index));
+
+  it.each([
+    "http://HOST/",
+    "HTTP:HOST",
+    "http:/\\HOST:8080/a",
+    " \t//HOST/",
+    "h\nttp://HOST/",
+    "/\t/HOST/",
+    "//user@HOST",
+    "http://user@HOST",
+  ])("does not give %j to the URL parser", (pattern) => {
+    const parse = vi.spyOn(URL, "canParse");
+    expect(normalizeUrl(pattern.replace("HOST", longName), "https://site.example/")).toBeUndefined();
+    expect(parse).not.toHaveBeenCalled();
+    parse.mockRestore();
+  });
+
+  it("accepts a host of 253 characters, and a long path", () => {
+    expect(normalizeUrl(`https://${"a.".repeat(126)}a:8080/`)).toBeDefined();
+    expect(normalizeUrl(`/${"a".repeat(1_000)}`, "https://site.example/")).toBeDefined();
+    expect(normalizeUrl(`https://site.example/@${"a".repeat(1_000)}`)).toBeDefined();
   });
 });
 

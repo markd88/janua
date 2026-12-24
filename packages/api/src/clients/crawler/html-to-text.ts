@@ -1,4 +1,13 @@
-import { isElement, parseMarkup, toOneLine, walk, type MarkupElement, type MarkupNode } from "./markup-util.js";
+import {
+  isElement,
+  parseMarkup,
+  toOneLine,
+  visitAll,
+  walk,
+  type MarkupElement,
+  type MarkupNode,
+} from "./markup-util.js";
+import { createWorkBudget, type WorkBudget } from "./work-budget.js";
 
 export interface PageText {
   title: string;
@@ -20,26 +29,29 @@ const CELLS = names("td th");
 
 /**
  * Takes the text out of a page and cuts it into sections at its headings, `h1` to `h4`. The time it takes must grow no
- * faster than the page: no step may look again at what is inside each element.
+ * faster than the page: no step may look again at what is inside each element. Rejects like `parseMarkup`.
  */
-export function htmlToText(html: string): PageText {
-  const document = parseMarkup(html, { isXml: false });
-  return { ...readHead(document), sections: readSections(findContent(document)) };
+export async function htmlToText(html: string, signal: AbortSignal): Promise<PageText> {
+  const document = await parseMarkup(html, { isXml: false, signal });
+  const budget = createWorkBudget(signal);
+  const head = await readHead(document, budget);
+  return { ...head, sections: await readSections(await findContent(document, budget), budget) };
 }
 
-function readHead(document: MarkupNode): Omit<PageText, "sections"> {
+async function readHead(document: MarkupNode, budget: WorkBudget): Promise<Omit<PageText, "sections">> {
   const links: string[] = [];
   let baseHref: string | undefined;
   const title = createFirstText("title");
   const heading = createFirstText("h1");
-  for (const { node, isEnd } of walk(document, (element) => element.name === "svg")) {
+  const steps = walk(document, (element) => element.name === "svg");
+  await visitAll(steps, budget, (node, isEnd) => {
     title.visit(node, isEnd);
     heading.visit(node, isEnd);
-    if (isEnd || !isElement(node)) continue;
+    if (isEnd || !isElement(node)) return;
     const { href } = node.attribs;
     if (node.name === "a" && href !== undefined) links.push(href);
     if (node.name === "base") baseHref ??= href;
-  }
+  });
   return { title: title.result() || heading.result(), links, baseHref };
 }
 
@@ -65,7 +77,7 @@ function createFirstText(name: string) {
 }
 
 /** The `main` element, or else the articles, or else the whole page. */
-function findContent(document: MarkupNode): MarkupNode[] {
+async function findContent(document: MarkupNode, budget: WorkBudget): Promise<MarkupNode[]> {
   for (const name of ["main", "article"]) {
     const found: MarkupNode[] = [];
     const steps = walk(document, (element) => {
@@ -75,17 +87,17 @@ function findContent(document: MarkupNode): MarkupNode[] {
       found.push(element);
       return true;
     });
-    for (const step of steps) void step;
+    await visitAll(steps, budget);
     if (found.length > 0) return found;
   }
   return [document];
 }
 
-function readSections(roots: MarkupNode[]): PageText["sections"] {
+async function readSections(roots: MarkupNode[], budget: WorkBudget): Promise<PageText["sections"]> {
   const sections = [{ heading: "", text: "" }];
   let isInHeading = false;
   for (const root of roots) {
-    for (const { node, isEnd } of walk(root, isDropped)) {
+    await visitAll(walk(root, isDropped), budget, (node, isEnd) => {
       const section = sections.at(-1)!;
       if (node.type === "text") {
         section[isInHeading ? "heading" : "text"] += node.data.replace(/\s+/g, " ");
@@ -97,8 +109,10 @@ function readSections(roots: MarkupNode[]): PageText["sections"] {
           section[isInHeading ? "heading" : "text"] += separatorOf(node, isEnd);
         }
       }
-    }
+    });
+    if (budget.needsPause()) await budget.pause();
   }
+  await budget.pause();
   return sections
     .map(({ heading, text }) => ({ heading: toOneLine(heading), text: tidy(text) }))
     .filter(({ heading, text }) => heading || text);

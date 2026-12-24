@@ -1,3 +1,5 @@
+import { hasOverlongHost } from "../../common/net/host-length.js";
+
 /** Longer addresses are ignored: a page could name thousands, each made long by its base address. */
 const MAX_URL_CHARACTERS = 2_000;
 const TRACKING_PARAMETER = /^(utm_.*|gclid|fbclid)$/i;
@@ -11,10 +13,12 @@ export interface CrawlScope {
 
 /**
  * The address without its fragment and tracking parameters, so that one page has one address. Undefined for anything
- * that is not a plain http or https address, or is longer than 2,000 characters.
+ * that is not a plain http or https address, is longer than 2,000 characters or has
+ * a host longer than 253.
  */
 export function normalizeUrl(url: string, base?: string): URL | undefined {
   if (url.length > MAX_URL_CHARACTERS || (base && base.length > MAX_URL_CHARACTERS)) return undefined;
+  if (hasOverlongHost(url) || (base && hasOverlongHost(base))) return undefined;
   if (!URL.canParse(url, base)) return undefined;
   const parsed = new URL(url, base);
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return undefined;

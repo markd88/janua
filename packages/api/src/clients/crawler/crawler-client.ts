@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
-import { setImmediate as nextTurn, setTimeout as delay } from "node:timers/promises";
+import { setTimeout as delay } from "node:timers/promises";
+import { logFailure } from "../../common/error/log-failure.js";
 import {
   createSafeFetch,
   PrivateAddressError,
@@ -9,10 +10,11 @@ import {
 } from "../../common/net/safe-fetch.js";
 import { withTimeLimit } from "../../common/time/time-limit.js";
 import { htmlToText, type PageText } from "./html-to-text.js";
-import { MarkupError } from "./markup-util.js";
+import { MarkupError, MarkupTimeoutError } from "./markup-util.js";
 import { isAtOrUnder, normalizeUrl, type CrawlScope } from "./normalize-url.js";
 import { parseRobots, type RobotsRules } from "./robots.js";
 import { parseSitemap, type Sitemap } from "./sitemap.js";
+import { createWorkBudget } from "./work-budget.js";
 
 const MAX_DEPTH = 4;
 const MAX_PAGE_BYTES = 2 * 1024 * 1024;
@@ -26,10 +28,10 @@ const MAX_SITEMAP_ENTRIES_PER_PAGE = 10;
 const MAX_LINKS_PER_PAGE = 2_000;
 /** Pages that robots.txt excludes are remembered up to here, to count each once. */
 const MAX_COUNTED_DISALLOWED = 1_000;
-/** How long the crawler compares addresses before other requests to the server get their turn. */
-const MAX_BLOCKING_MS = 20;
+/** For all links of one page, or all entries of one sitemap. */
+const MAX_LINK_WORK_MS = 250;
 
-/** Failures of the network and of the other server. Any other code is an error in this program. */
+/** Codes that say something a merchant can use. */
 const NO_SITE_CODES = new Set(["ENOTFOUND", "EAI_AGAIN", "EAI_FAIL"]);
 const NO_ANSWER_CODES = new Set([
   ...["ECONNREFUSED", "ECONNRESET", "ECONNABORTED", "ETIMEDOUT", "EPIPE", "EPROTO"],
@@ -88,7 +90,8 @@ export function createCrawler(options: CrawlerOptions) {
   return {
     /**
      * Rejects with a `CrawlError` if the start page cannot be read, and with the reason of `signal` once that is
-     * aborted. Any other page that cannot be read becomes a warning. After 5 minutes it returns what it has.
+     * aborted. Nothing else that a website does makes it reject: any other page that cannot be read becomes a warning.
+     * After 5 minutes it returns what it has.
      */
     async crawl(startUrl: string, hooks: CrawlHooks): Promise<CrawlResult> {
       const start = normalizeUrl(startUrl);
@@ -130,12 +133,7 @@ function createRun(start: URL, options: CrawlerOptions, hooks: CrawlHooks) {
   }
 
   async function readSite(signal: AbortSignal): Promise<void> {
-    const response = await readStartPage(signal);
-    const landed = landedAt(response);
-    seen.add(start.href).add(landed.href);
-    queued = 1;
-    reportProgress();
-    const page = addPage(landed, 0, response.body);
+    const { landed, page } = await readStartPage(signal);
     read = 1;
     reportProgress();
 
@@ -145,14 +143,14 @@ function createRun(start: URL, options: CrawlerOptions, hooks: CrawlHooks) {
       return;
     }
     // One level after the other, so that every page is reached on the shortest way.
-    let links = await findNewPages(linksOf(landed, page), signal);
+    let links = await followLinks(landed, page, signal);
     for (let depth = 1; depth <= MAX_DEPTH && links.length > 0; depth += 1) {
       links = await readPages(enqueue(links), depth < MAX_DEPTH, signal);
     }
   }
 
-  async function readStartPage(signal: AbortSignal): Promise<SafeFetchResponse> {
-    const fail = (reason: string) => new CrawlError(`${start.href} could not be read: ${reason}`);
+  async function readStartPage(signal: AbortSignal): Promise<{ landed: URL; page: PageText }> {
+    const fail = (reason?: string) => new CrawlError(`${start.href} could not be read${reason ? `: ${reason}` : ""}`);
     try {
       isAllowed = await readRobots(start, signal);
       if (!isAllowed(start)) throw fail("the site's robots.txt does not allow it");
@@ -167,10 +165,16 @@ function createRun(start: URL, options: CrawlerOptions, hooks: CrawlHooks) {
 
       const problem = problemOf(response);
       if (problem) throw fail(problem);
-      return response;
+
+      seen.add(start.href).add(landed.href);
+      queued = 1;
+      reportProgress();
+      return { landed, page: await addPage(landed, 0, response.body, signal) };
     } catch (error) {
       signal.throwIfAborted();
-      throw error instanceof CrawlError ? error : fail(describeFailure(error));
+      if (error instanceof CrawlError) throw error;
+      if (error instanceof MarkupTimeoutError) throw fail("it took too long to read");
+      throw fail(describeFailure(error));
     }
   }
 
@@ -197,13 +201,17 @@ function createRun(start: URL, options: CrawlerOptions, hooks: CrawlHooks) {
       if (!sitemap) continue;
 
       entriesLeft -= sitemap.pages.length + sitemap.sitemaps.length;
-      const pages = await findNewPages(
-        sitemap.pages.flatMap((page) => normalizeUrl(page) ?? []),
-        signal,
-      );
-      for (const page of pages) listed.set(page.href, page);
+      const pages = await findNewPages(sitemap.pages, undefined, signal);
+      for (const page of pages.found) listed.set(page.href, page);
+      let isComplete = pages.isComplete;
 
+      const budget = createWorkBudget(signal, MAX_LINK_WORK_MS);
       for (const child of sitemap.sitemaps) {
+        if (budget.isSpent()) {
+          isComplete = false;
+          break;
+        }
+        if (budget.needsPause()) await budget.pause();
         const childUrl = normalizeUrl(child);
         if (childUrl?.host !== scope.host || sitemaps.has(childUrl.href)) continue;
         if (sitemaps.size >= MAX_SITEMAPS) {
@@ -213,6 +221,9 @@ function createRun(start: URL, options: CrawlerOptions, hooks: CrawlHooks) {
         sitemaps.set(childUrl.href, childUrl);
       }
 
+      if (!isComplete) {
+        addWarning(`Not all entries of ${url.href} were looked at, because that took too long`);
+      }
       if (sitemap.pages.length + sitemap.sitemaps.length > 0 && entriesLeft === 0 && listed.size <= maxPages) {
         addWarning(`Only the first ${maxEntries} entries of the site's sitemaps were read`);
       }
@@ -222,12 +233,12 @@ function createRun(start: URL, options: CrawlerOptions, hooks: CrawlHooks) {
     async function readSitemap(url: URL, isRoot: boolean, signal: AbortSignal): Promise<Sitemap | undefined> {
       try {
         const response = await fetchPolitely(url.href, signal);
-        const sitemap = isSuccess(response.status) ? parseSitemap(response.body, entriesLeft) : undefined;
+        const sitemap = isSuccess(response.status) ? await parseSitemap(response.body, entriesLeft, signal) : undefined;
         // Most sites without a sitemap answer with an error or a page. One that an index lists should be there.
         if (sitemap || isRoot) return sitemap;
       } catch (error) {
         signal.throwIfAborted();
-        // Throws again what is not a failure of the site.
+        // For the log. The warning is the same for every reason.
         describeFailure(error);
       }
       addWarning(`A sitemap could not be read: ${url.href}`);
@@ -236,25 +247,29 @@ function createRun(start: URL, options: CrawlerOptions, hooks: CrawlHooks) {
   }
 
   /**
-   * Those of `urls` that are pages of this source, may be read and have not been found before. Stops one after the page
-   * limit. Comparing with a long robots.txt takes time, so it lets the server do other work in between.
+   * Those of `addresses` that are pages of this source, may be read and have not been found before. Stops one after the
+   * page limit, and when it has worked on them for too long: a website decides how many there are, and with its
+   * robots.txt how long each takes.
    */
-  async function findNewPages(urls: URL[], signal: AbortSignal): Promise<URL[]> {
+  async function findNewPages(
+    addresses: string[],
+    base: string | undefined,
+    signal: AbortSignal,
+  ): Promise<{ found: URL[]; isComplete: boolean }> {
     const found = new Map<string, URL>();
-    let startedAt = performance.now();
-    for (const url of urls) {
+    const budget = createWorkBudget(signal, MAX_LINK_WORK_MS);
+    for (const address of addresses) {
       if (found.size > maxPages) break;
-      if (seen.has(url.href) || found.has(url.href) || disallowed.has(url.href)) continue;
+      if (budget.isSpent()) return { found: [...found.values()], isComplete: false };
+      if (budget.needsPause()) await budget.pause();
+
+      const url = normalizeUrl(address, base);
+      if (!url || seen.has(url.href) || found.has(url.href) || disallowed.has(url.href)) continue;
       if (!isAtOrUnder(url, scope) || FILE_LINK.test(url.pathname)) continue;
       if (isAllowed(url)) found.set(url.href, url);
       else addDisallowed(url);
-
-      if (performance.now() - startedAt < MAX_BLOCKING_MS) continue;
-      await nextTurn();
-      signal.throwIfAborted();
-      startedAt = performance.now();
     }
-    return [...found.values()];
+    return { found: [...found.values()], isComplete: true };
   }
 
   /** Takes new pages as the next to read, up to the page limit. */
@@ -317,17 +332,21 @@ function createRun(start: URL, options: CrawlerOptions, hooks: CrawlHooks) {
       }
       const problem = problemOf(response);
       if (problem) return skip(url, problem);
-      page = addPage(landed, position, response.body);
+      page = await addPage(landed, position, response.body, signal);
     } catch (error) {
       signal.throwIfAborted();
-      return skip(url, describeFailure(error));
+      if (error instanceof MarkupTimeoutError) {
+        addWarning(`A page took too long to read and was skipped: ${url.href}`);
+        return [];
+      }
+      return skip(url, describeFailure(error) ?? "it could not be read");
     }
-    return isFollowing ? findNewPages(linksOf(landed, page), signal) : [];
+    return isFollowing ? followLinks(landed, page, signal) : [];
   }
 
   /** Keeps the page if it has enough text. */
-  function addPage(url: URL, position: number, html: string): PageText {
-    const page = htmlToText(html);
+  async function addPage(url: URL, position: number, html: string, signal: AbortSignal): Promise<PageText> {
+    const page = await htmlToText(html, signal);
     const { title, sections } = page;
     const characters = sections.reduce((sum, { heading, text }) => sum + heading.length + text.length, 0);
     if (characters < MIN_PAGE_CHARACTERS) {
@@ -340,12 +359,15 @@ function createRun(start: URL, options: CrawlerOptions, hooks: CrawlHooks) {
     return page;
   }
 
-  function linksOf(url: URL, { links, baseHref }: PageText): URL[] {
+  /** The new pages that a page links to. */
+  async function followLinks(url: URL, { links, baseHref }: PageText, signal: AbortSignal): Promise<URL[]> {
     if (links.length > MAX_LINKS_PER_PAGE) {
       addWarning(`Only the first ${MAX_LINKS_PER_PAGE} links of ${url.href} were looked at`);
     }
     const base = normalizeUrl(baseHref ?? "", url.href) ?? url;
-    return links.slice(0, MAX_LINKS_PER_PAGE).flatMap((link) => normalizeUrl(link, base.href) ?? []);
+    const { found, isComplete } = await findNewPages(links.slice(0, MAX_LINKS_PER_PAGE), base.href, signal);
+    if (!isComplete) addWarning(`Not all links of ${url.href} were looked at, because that took too long`);
+    return found;
   }
 
   function addDisallowed(url: URL): void {
@@ -423,10 +445,10 @@ function problemOf({ status, contentType }: SafeFetchResponse): string | undefin
 }
 
 /**
- * Says what went wrong in fixed words, because the text of an error from Node says little to a merchant. Throws the error
- * again if it is not a failure of the site, so that a bug does not look like one.
+ * Says what went wrong in fixed words, because the text of an error from Node says little to a merchant. Undefined for
+ * an error that has no words here, which goes to the log instead: it can be a bug, or a failure nobody thought of.
  */
-function describeFailure(error: unknown): string {
+function describeFailure(error: unknown): string | undefined {
   if (error instanceof PrivateAddressError) return `${error.message} (JANUA_CRAWL_ALLOW_PRIVATE_NETWORK allows that)`;
   if (error instanceof UnsafeAddressError || error instanceof UnreadableResponseError) return error.message;
   if (error instanceof MarkupError) return "its content could not be read";
@@ -441,7 +463,8 @@ function describeFailure(error: unknown): string {
   if (NO_ANSWER_CODES.has(code) || code.startsWith("ERR_SSL_")) return "the site did not answer";
   // From Node's HTTP parser.
   if (code.startsWith("HPE_")) return "it did not answer with valid HTTP";
-  throw error;
+  logFailure("crawler.read_failed", error);
+  return undefined;
 }
 
 function isTimeout(error: unknown): boolean {
