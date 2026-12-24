@@ -25,7 +25,7 @@ const JUST_LOADED_MS = 1_000;
  * `isPending` is true while the first page to be shown is loading, and false after that has failed.
  *
  * When the `queryKey` changes, for example with a filter, the rows of the old one also stay until the new ones have
- * loaded, and `isPlaceholderData` is true. If that fails, `data` is undefined: the old rows would not fit the filter.
+ * loaded, and `isPlaceholderData` is true. `changePage` does nothing then, so disable what calls it. If that fails, `data` is undefined: the old rows would not fit the filter.
  *
  * When a page no longer exists because the list got shorter, the last existing one takes its place.
  *

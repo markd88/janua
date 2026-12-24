@@ -454,8 +454,10 @@ describe("Lead message in a chat", () => {
     expect(sentBody(fetch)).toEqual({
       text:
         "New lead: @everyone &lt;!channel&gt;\n\n" +
-        "&lt;https://evil.example|Click&gt; [Click](https://evil.example)\n\n" +
-        "Open in Janua: https://janua.example/admin/leads",
+        "Open in Janua: https://janua.example/admin/leads\n\n" +
+        "Message:\n&lt;https://evil.example|Click&gt; [Click](https://evil.example)",
+      unfurl_links: false,
+      unfurl_media: false,
     });
   });
 
@@ -469,9 +471,10 @@ describe("Lead message in a chat", () => {
     expect(sentBody(fetch)).toEqual({
       content:
         "New lead: @everyone <!channel\\>\n\n" +
-        "<https://evil.example\\|Click\\> \\[Click\\]\\(https://evil.example\\)\n\n" +
-        "Open in Janua: https://janua.example/admin/leads",
+        "Open in Janua: https://janua.example/admin/leads\n\n" +
+        "Message:\n<https://evil.example|Click> \\[Click\\]\\(https://evil.example)",
       allowed_mentions: { parse: [] },
+      flags: 4,
     });
   });
 });
@@ -507,7 +510,7 @@ describe("Admin lead notifications", () => {
     const fetch = answerWith(200);
     const { app, db } = createAppWithReceiver(kind);
     const text =
-      "New lead: Test lead\n\nThis is a test from Janua.\n\nOpen in Janua: https://janua.example/admin/leads";
+      "New lead: Test lead\n\nOpen in Janua: https://janua.example/admin/leads\n\nMessage:\nThis is a test from Janua.";
 
     await expect(sendTest(app)).resolves.toEqual({ status: 200, body: { status: "sent" } });
 
@@ -649,6 +652,12 @@ describe("Admin lead list", () => {
     ["émile", "Émile"],
     ["иван", "ИВАН"],
     ["ΜΑΡΊΑ", "Μαρία"],
+    // The letter Σ is ς at the end of a word and σ elsewhere.
+    ["ΑΣ", "ΑΣΑΝΑ"],
+    ["ασ", "Γιώργας"],
+    // An accent can be part of its letter, or a character that follows it.
+    ["zo\u00e9", "Zoe\u0301"],
+    ["zoe\u0301", "Zo\u00e9"],
   ])("finds %s as %s, whatever the alphabet, in the list and the export", async (q, name) => {
     for (const field of ["name", "email", "phone", "company"]) {
       const { app } = createAppWithLeads([{ name: "Match", [field]: name }, { name: "Grace" }]);

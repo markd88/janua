@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import SqliteDatabase from "better-sqlite3";
 import { drizzle, type BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
+import { toSearchText } from "../common/text/search-text.js";
 import * as schema from "./schema.js";
 
 export type Database = BetterSQLite3Database<typeof schema> & { $client: SqliteDatabase.Database };
@@ -33,8 +34,8 @@ export function openDatabase(filename: string, options: OpenDatabaseOptions = {}
   client.pragma("journal_mode = WAL");
   client.pragma("foreign_keys = ON");
   // SQLite's own lower() and LIKE ignore case for the letters A to Z only.
-  client.function("unicode_lower", { deterministic: true }, (value) =>
-    typeof value === "string" ? value.toLowerCase() : value,
+  client.function("search_text", { deterministic: true }, (value) =>
+    typeof value === "string" ? toSearchText(value) : value,
   );
   const db = drizzle(client, { schema });
   try {

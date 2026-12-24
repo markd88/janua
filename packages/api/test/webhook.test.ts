@@ -88,6 +88,10 @@ describe("webhookKind", () => {
     ["https://HOOKS.slack.com/services/T0/B0/x", "slack"],
     ["https://discord.com/api/webhooks/1/x", "discord"],
     ["https://discordapp.com/api/webhooks/1/x", "discord"],
+    ["https://ptb.discord.com/api/webhooks/1/x", "discord"],
+    ["https://canary.discord.com/api/webhooks/1/x", "discord"],
+    ["https://canary.discord.com/other", "webhook"],
+    ["https://evil.discord.com/api/webhooks/1/x", "webhook"],
     ["https://discord.com/other", "webhook"],
     ["https://discord.com/api/webhooks", "webhook"],
     ["https://discord.com.evil.example/api/webhooks/1/x", "webhook"],
@@ -101,12 +105,16 @@ describe("webhookKind", () => {
 });
 
 describe("chatBody", () => {
-  it("is what Slack takes", () => {
-    expect(chatBody("slack", "Hello")).toEqual({ text: "Hello" });
+  it("is what Slack takes, without previews of links", () => {
+    expect(chatBody("slack", "Hello")).toEqual({ text: "Hello", unfurl_links: false, unfurl_media: false });
   });
 
-  it("is what Discord takes, with every mention switched off", () => {
-    expect(chatBody("discord", "@everyone")).toEqual({ content: "@everyone", allowed_mentions: { parse: [] } });
+  it("is what Discord takes, with mentions and previews of links switched off", () => {
+    expect(chatBody("discord", "@everyone")).toEqual({
+      content: "@everyone",
+      allowed_mentions: { parse: [] },
+      flags: 4,
+    });
   });
 });
 

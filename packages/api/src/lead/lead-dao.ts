@@ -1,6 +1,7 @@
 import { and, asc, count, desc, eq, gte, or, sql, type SQL } from "drizzle-orm";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import type { Page, PaginationInput } from "../common/http/pagination.js";
+import { toSearchText } from "../common/text/search-text.js";
 import type { Database } from "../db/database.js";
 import { leads } from "../db/schema.js";
 import type { LeadCounts, LeadFilter, LeadRecord, LeadSort, LeadStatus, NotificationStatus } from "./lead-types.js";
@@ -11,13 +12,13 @@ type LeadRow = typeof leads.$inferSelect;
 
 const SORT_COLUMNS = {
   created_at: leads.createdAt,
-  name: lowercase(leads.name),
+  name: searchText(leads.name),
   status: leads.status,
 };
 
-/** For every alphabet: `unicode_lower` is registered in db/database.ts. */
-function lowercase(column: SQLiteColumn): SQL {
-  return sql`unicode_lower(${column})`;
+/** `toSearchText` in SQL. It is registered in db/database.ts. */
+function searchText(column: SQLiteColumn): SQL {
+  return sql`search_text(${column})`;
 }
 
 function matching({ status, q }: LeadFilter): SQL | undefined {
@@ -26,10 +27,10 @@ function matching({ status, q }: LeadFilter): SQL | undefined {
 
 /** `q` as part of the name or a contact detail, whatever the case. Unlike LIKE, instr has no wildcards. */
 function holds(q: string): SQL | undefined {
-  const text = q.toLowerCase();
+  const text = toSearchText(q);
   return or(
     ...[leads.name, leads.email, leads.phone, leads.company].map(
-      (column) => sql`instr(${lowercase(column)}, ${text}) > 0`,
+      (column) => sql`instr(${searchText(column)}, ${text}) > 0`,
     ),
   );
 }

@@ -6,6 +6,7 @@ import { Button } from "../../components/ui/button.js";
 import { useToast } from "../../lib/toast.js";
 import { useLeadCounts } from "../../lib/use-lead-counts.js";
 import { ConversationDialog } from "./conversation-dialog.js";
+import { pageHeadingId } from "./focus-heading.js";
 import { LeadSearch } from "./lead-search.js";
 import { LeadStatusFilter } from "./lead-status-filter.js";
 import { LeadTable } from "./lead-table.js";
@@ -42,7 +43,9 @@ export function LeadInboxPage() {
   return (
     <div className="grid min-w-0 gap-6">
       <div className="flex min-h-9 flex-wrap items-center gap-x-3 gap-y-2">
-        <h2 className="text-lg font-semibold tracking-tight">Lead Center</h2>
+        <h2 id={pageHeadingId} tabIndex={-1} className="text-lg font-semibold tracking-tight outline-none">
+          Lead Center
+        </h2>
         {/* Always there, so that screen readers say how many leads a filter or a search has found. */}
         <span aria-live="polite" className="text-muted-foreground">
           {data ? formatLeadCount(data.pagination.total) : null}

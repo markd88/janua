@@ -858,6 +858,23 @@ describe("finding leads", () => {
     expect(await screen.findByText("Cleo Moss")).toBeVisible();
   });
 
+  it("turns no pages while a filter loads", async () => {
+    const { server } = createFakeServer({ leads: twentyOneLeads });
+    const { user } = renderAdmin();
+    const next = await screen.findByRole("button", { name: "Go to next page" });
+    expect(next).toBeEnabled();
+    const { release } = holdAnswer(server, "get", "/api/admin/leads");
+
+    await user.click(screen.getByRole("button", { name: "New 21" }));
+    try {
+      await waitFor(() => expect(next).toBeDisabled());
+    } finally {
+      release();
+    }
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "Go to next page" })).toBeEnabled());
+  });
+
   it("stays on the first page of a new filter when a page of the old one arrives late", async () => {
     const { server } = createFakeServer({ leads: twentyOneLeads });
     const { user, address } = renderAdmin();
@@ -923,6 +940,7 @@ describe("finding leads", () => {
     expect(screen.getByRole("button", { name: "Contacted 2" })).toBeVisible();
     expect(await screen.findByRole("link", { name: "Lead Inbox, 1 new" })).toBeVisible();
     await waitFor(() => expect(leadNames()).toEqual(["Ben Ortiz"]));
+    expect(screen.getByRole("heading", { name: "Lead Center" })).toHaveFocus();
   });
 
   it("offers the leads that the filter and the search show as a CSV file", async () => {
@@ -954,7 +972,7 @@ describe("a lead whose notification failed", () => {
 
     expect(await screen.findByText("Notification failed")).toBeVisible();
     expect(screen.getByText(reason)).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "Send again" }));
+    await user.click(screen.getByRole("button", { name: "Send again the notification about Ada Park" }));
 
     expect(await screen.findByText("Notification sent")).toBeVisible();
     await waitFor(() => expect(screen.queryByText("Notification failed")).not.toBeInTheDocument());
@@ -974,7 +992,7 @@ describe("a lead whose notification failed", () => {
     });
     const { user } = renderAdmin();
 
-    await user.click(await screen.findByRole("button", { name: "Send again" }));
+    await user.click(await screen.findByRole("button", { name: "Send again the notification about Ada Park" }));
 
     expect(await screen.findByText("Webhook delivery failed: ETIMEDOUT")).toBeVisible();
     expect(screen.queryByText(reason)).not.toBeInTheDocument();
@@ -986,11 +1004,14 @@ describe("a lead whose notification failed", () => {
     createFakeServer({ leads: [failedLead], notificationKind: "none" });
     const { user } = renderAdmin();
 
-    await user.click(await screen.findByRole("button", { name: "Send again" }));
+    await user.click(await screen.findByRole("button", { name: "Send again the notification about Ada Park" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Lead notifications are not set up");
     expect(screen.getByText(reason)).toBeVisible();
-    expect(screen.getByRole("button", { name: "Send again" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Send again the notification about Ada Park" })).not.toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
   });
 
   it("is sent once when Send again is clicked twice", async () => {
@@ -998,11 +1019,45 @@ describe("a lead whose notification failed", () => {
     const { release } = holdAnswer(server, "post", "/api/admin/leads/lead_7/notify");
     const { user } = renderAdmin();
 
-    await user.dblClick(await screen.findByRole("button", { name: "Send again" }));
+    await user.dblClick(await screen.findByRole("button", { name: "Send again the notification about Ada Park" }));
     release();
 
     expect(await screen.findByText("Notification sent")).toBeVisible();
     expect(requests.filter(({ path }) => path.endsWith("/notify"))).toHaveLength(1);
+  });
+
+  it("has a button that names it, when there are several", async () => {
+    const other = makeLead({ id: "lead_8", name: "Ben Ortiz", notificationStatus: "failed" });
+    const { requests } = createFakeServer({ leads: [failedLead, other], notificationKind: "slack" });
+    const { user } = renderAdmin();
+
+    await user.click(await screen.findByRole("button", { name: "Send again the notification about Ben Ortiz" }));
+
+    expect(await screen.findByText("Notification sent")).toBeVisible();
+    expect(requests.filter(({ method }) => method === "POST").map(({ path }) => path)).toEqual([
+      "/api/admin/leads/lead_8/notify",
+    ]);
+  });
+
+  it("moves the focus to the heading once it is sent, and leaves it on the button until then", async () => {
+    const { state } = createFakeServer({
+      leads: [failedLead],
+      notificationKind: "slack",
+      deliveryError: "Webhook delivery failed: ETIMEDOUT",
+    });
+    const { user } = renderAdmin();
+    const button = await screen.findByRole("button", { name: "Send again the notification about Ada Park" });
+
+    await user.click(button);
+    expect(await screen.findByText("The notification failed again")).toBeVisible();
+    expect(button).toHaveFocus();
+    // A browser takes the focus off a disabled button. jsdom does not, so that would go unnoticed.
+    expect(button).toBeEnabled();
+
+    state.deliveryError = undefined;
+    await user.click(button);
+    await waitFor(() => expect(button).not.toBeInTheDocument());
+    expect(screen.getByRole("heading", { name: "Lead Center" })).toHaveFocus();
   });
 
   it.each(["sent", "not_configured"] as const)("says nothing about a notification that is %s", async (status) => {
@@ -1011,7 +1066,7 @@ describe("a lead whose notification failed", () => {
     await screen.findByText("Ada Park");
 
     expect(screen.queryByText("Notification failed")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Send again" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Send again/ })).not.toBeInTheDocument();
   });
 });
 
@@ -1039,6 +1094,31 @@ describe("deleting a lead", () => {
     expect(requests.filter(({ method }) => method === "DELETE").map(({ path }) => path)).toEqual([
       "/api/admin/leads/lead_1",
     ]);
+  });
+
+  it.each([
+    ["others stay", leads],
+    ["it was the only one", leads.slice(0, 1)],
+  ])("moves the focus to the heading once the lead has gone, when %s", async (_case, shown) => {
+    const { server } = createFakeServer({ leads: shown });
+    const { user } = renderAdmin();
+    const deleteButton = await screen.findByRole("button", { name: "Delete lead Ada Park" });
+    await user.click(deleteButton);
+    const dialog = await screen.findByRole("dialog");
+    const { release } = holdAnswer(server, "get", "/api/admin/leads");
+
+    await user.click(within(dialog).getByRole("button", { name: "Delete lead" }));
+    try {
+      await waitFor(() => expect(deleteButton).toHaveFocus());
+      // The list still shows the lead that has been deleted.
+      await user.click(deleteButton);
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    } finally {
+      release();
+    }
+
+    await waitFor(() => expect(deleteButton).not.toBeInTheDocument());
+    expect(screen.getByRole("heading", { name: "Lead Center" })).toHaveFocus();
   });
 
   it("keeps the lead when Cancel is clicked", async () => {
@@ -1147,6 +1227,17 @@ describe("the Notifications dialog", () => {
 
     expect(await dialog.findByText(notSetUp)).toBeVisible();
     expect(dialog.queryByText("New leads are sent to Slack.")).not.toBeInTheDocument();
+  });
+
+  it.each([{}, { kind: "pigeon" }])("shows an error when the answer is %j, which it cannot read", async (answer) => {
+    const { server } = createFakeServer();
+    server.use(http.get("/api/admin/lead-notifications", () => HttpResponse.json(answer)));
+    const { user } = renderAdmin();
+    const dialog = await openDialog(user);
+
+    expect(await dialog.findByRole("alert")).toHaveTextContent("The server sent a response the Admin could not read.");
+    expect(dialog.queryByText("Loading...")).not.toBeInTheDocument();
+    expect(dialog.queryByRole("button", { name: "Send a test" })).not.toBeInTheDocument();
   });
 
   it("shows the server's message when it cannot be loaded or the test is refused", async () => {

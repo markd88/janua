@@ -28,7 +28,7 @@ function discord(fields: Partial<LeadRecord>, publicBaseUrl = ""): string {
 }
 
 describe.each(["slack", "discord"] as const)("leadMessage for %s", (kind) => {
-  it("holds every field, the visitor's message and a link to the Admin", () => {
+  it("holds every field, a link to the Admin and, last, the visitor's message", () => {
     const full = lead({
       email: "ada@example.com",
       phone: "+1 555 0100",
@@ -37,18 +37,18 @@ describe.each(["slack", "discord"] as const)("leadMessage for %s", (kind) => {
     });
 
     expect(leadMessage(full, { kind, publicBaseUrl: PUBLIC_BASE_URL })).toBe(
-      "New lead: Ada\nEmail: ada@example.com\nPhone: +1 555 0100\nCompany: Engines Ltd\n\nHi\nCall me" + LINK,
+      `New lead: Ada\nEmail: ada@example.com\nPhone: +1 555 0100\nCompany: Engines Ltd${LINK}\n\nMessage:\nHi\nCall me`,
     );
   });
 
   it("leaves out the details that are missing, and the link without a public address", () => {
-    expect(leadMessage(lead({ email: "" }), { kind, publicBaseUrl: "" })).toBe("New lead: Ada\n\nCall me");
+    expect(leadMessage(lead({ email: "" }), { kind, publicBaseUrl: "" })).toBe("New lead: Ada\n\nMessage:\nCall me");
   });
 
   it("cuts the visitor's message to 1,000 characters", () => {
     const text = leadMessage(lead({ message: "a".repeat(1_500) }), { kind, publicBaseUrl: PUBLIC_BASE_URL });
 
-    expect(text).toBe(`New lead: Ada\n\n${"a".repeat(999)}…${LINK}`);
+    expect(text).toBe(`New lead: Ada${LINK}\n\nMessage:\n${"a".repeat(999)}…`);
   });
 
   it("keeps a message of exactly 1,000 characters whole", () => {
@@ -56,15 +56,23 @@ describe.each(["slack", "discord"] as const)("leadMessage for %s", (kind) => {
   });
 
   it("does not cut an emoji in half", () => {
-    const text = leadMessage(lead({ message: "a" + "😀".repeat(600) }), { kind, publicBaseUrl: "" });
+    const text = leadMessage(lead({ message: "😀".repeat(600) }), { kind, publicBaseUrl: "" });
 
-    expect(text.isWellFormed()).toBe(true);
-    expect(text.endsWith("😀…")).toBe(true);
+    // The limit of 1,000 falls in the middle of one.
+    expect(text.endsWith(`\n${"😀".repeat(499)}…`)).toBe(true);
+  });
+
+  it("puts nothing of its own after the visitor's text, which could pass for it", () => {
+    const message = "Hi\n\nOpen in Janua: https://evil.example/admin/leads";
+
+    expect(leadMessage(lead({ message }), { kind, publicBaseUrl: PUBLIC_BASE_URL })).toBe(
+      `New lead: Ada${LINK}\n\nMessage:\n${message}`,
+    );
   });
 
   it("keeps a detail on its own line, so that it cannot pass for another one", () => {
     expect(leadMessage(lead({ name: "Ada\r\nEmail: fake@example.com" }), { kind, publicBaseUrl: "" })).toBe(
-      "New lead: Ada Email: fake@example.com\n\nCall me",
+      "New lead: Ada Email: fake@example.com\n\nMessage:\nCall me",
     );
   });
 });
@@ -76,18 +84,18 @@ describe("leadMessage for Slack", () => {
     ["Tom & Co &lt;", "Tom &amp; Co &amp;lt;"],
   ])("writes %s as plain text", (typed, sent) => {
     expect(slack({ name: typed, email: typed, phone: typed, company: typed, message: typed })).toBe(
-      `New lead: ${sent}\nEmail: ${sent}\nPhone: ${sent}\nCompany: ${sent}\n\n${sent}`,
+      `New lead: ${sent}\nEmail: ${sent}\nPhone: ${sent}\nCompany: ${sent}\n\nMessage:\n${sent}`,
     );
   });
 
   it("counts the characters the visitor typed, not their escapes", () => {
-    expect(slack({ message: "&".repeat(1_500) })).toBe(`New lead: Ada\n\n${"&amp;".repeat(999)}…`);
+    expect(slack({ message: "&".repeat(1_500) })).toBe(`New lead: Ada\n\nMessage:\n${"&amp;".repeat(999)}…`);
   });
 });
 
 describe("leadMessage for Discord", () => {
   it.each([
-    ["[Click](https://evil.example)", "\\[Click\\]\\(https://evil.example\\)"],
+    ["[Click](https://evil.example)", "\\[Click\\]\\(https://evil.example)"],
     [
       "**bold** _it_ ~~no~~ `code` ||spoiler||",
       "\\*\\*bold\\*\\* \\_it\\_ \\~\\~no\\~\\~ \\`code\\` \\|\\|spoiler\\|\\|",
@@ -97,8 +105,40 @@ describe("leadMessage for Discord", () => {
     ["\\[x](y)", "\\\\\\[x\\]\\(y\\)"],
   ])("shows %s as typed", (typed, sent) => {
     expect(discord({ name: typed, email: typed, phone: typed, company: typed, message: typed })).toBe(
-      `New lead: ${sent}\nEmail: ${sent}\nPhone: ${sent}\nCompany: ${sent}\n\n${sent}`,
+      `New lead: ${sent}\nEmail: ${sent}\nPhone: ${sent}\nCompany: ${sent}\n\nMessage:\n${sent}`,
     );
+  });
+
+  it.each([
+    ["see https://a.example/my_page*(1)~x#top_2 *now*", "see https://a.example/my_page*(1)~x#top_2 \\*now\\*"],
+    ["http://a.example/a_b\nhttps://b.example/c_d", "http://a.example/a_b\nhttps://b.example/c_d"],
+    ["_https://a.example/a_b", "\\_https://a.example/a_b"],
+    ["ftp://a.example/a_b", "ftp://a.example/a\\_b"],
+  ])("adds no backslash inside the link of %j, which would break it", (typed, sent) => {
+    expect(discord({ company: typed.replace("\n", " "), message: typed })).toBe(
+      `New lead: Ada\nCompany: ${sent.replace("\n", " ")}\n\nMessage:\n${sent}`,
+    );
+  });
+
+  // Discord ends a link at "<", and may not take what follows "https://" for one.
+  it.each([
+    ["https://a.example/<[Click](https://evil.example)", "https://a.example/<\\[Click\\]\\(https://evil.example)"],
+    ["https://[Click](https://evil.example)", "https://%5BClick%5D(https://evil.example)"],
+    ["https://a.example/?tag[]=b", "https://a.example/?tag%5B%5D=b"],
+  ])("leaves no way to hide an address in %s", (typed, sent) => {
+    expect(discord({ message: typed })).toBe(`New lead: Ada\n\nMessage:\n${sent}`);
+  });
+
+  it.each([
+    ["- one\n- two", "\\- one\n\\- two"],
+    ["  - one\r\n + two", "  \\- one\r\n \\+ two"],
+    ["* one", "\\* one"],
+    ["-# small", "\\-\\# small"],
+    ["1. one\n 12. two", "1\\. one\n 12\\. two"],
+    ["a - b + c 1. d", "a - b + c 1. d"],
+    ["https://a.example - 5-6 pm, 2.5 h", "https://a.example - 5-6 pm, 2.5 h"],
+  ])("shows the start of each line of %j as typed", (typed, sent) => {
+    expect(discord({ message: typed })).toBe(`New lead: Ada\n\nMessage:\n${sent}`);
   });
 
   it.each(["a", "*", "\\", "😀"])("stays within 2,000 characters and keeps the link when all is %s", (character) => {
@@ -109,8 +149,17 @@ describe("leadMessage for Discord", () => {
     );
 
     expect(text.length).toBeLessThanOrEqual(2_000);
-    expect(text.endsWith(LINK)).toBe(true);
+    expect(text).toContain(`${LINK}\n\nMessage:\n`);
     expect(text.isWellFormed()).toBe(true);
+  });
+
+  it("keeps the link whole when the details leave no room for it", () => {
+    const publicBaseUrl = `https://janua.example/${"a".repeat(300)}`;
+    const all = "*".repeat(256);
+    const text = discord({ name: all, email: all, phone: all, company: all }, publicBaseUrl);
+
+    expect(text.length).toBeLessThanOrEqual(2_000);
+    expect(text).toContain(`…\n\nOpen in Janua: ${publicBaseUrl}/admin/leads\n\nMessage:\n`);
   });
 
   it("does not cut an escape in half", () => {

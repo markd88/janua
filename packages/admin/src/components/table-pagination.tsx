@@ -6,11 +6,14 @@ export function TablePagination({
   page,
   limit,
   total,
+  isDisabled = false,
   onPageChange,
 }: {
   page: number;
   limit: number;
   total: number;
+  /** While its pages cannot be turned, because other rows are loading. */
+  isDisabled?: boolean;
   onPageChange: (page: number) => void;
 }) {
   const first = total === 0 ? 0 : (page - 1) * limit + 1;
@@ -25,7 +28,7 @@ export function TablePagination({
         variant="outline"
         size="icon"
         aria-label="Go to previous page"
-        disabled={page <= 1}
+        disabled={isDisabled || page <= 1}
         onClick={() => onPageChange(page - 1)}
       >
         <ChevronLeftIcon aria-hidden="true" className="size-4" />
@@ -34,7 +37,7 @@ export function TablePagination({
         variant="outline"
         size="icon"
         aria-label="Go to next page"
-        disabled={page * limit >= total}
+        disabled={isDisabled || page * limit >= total}
         onClick={() => onPageChange(page + 1)}
       >
         <ChevronRightIcon aria-hidden="true" className="size-4" />

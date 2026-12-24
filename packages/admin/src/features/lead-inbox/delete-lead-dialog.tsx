@@ -19,6 +19,8 @@ export function DeleteLeadDialog({ lead }: { lead: Lead }) {
   const { deleteLead, isDeleting, error, clearError } = useDeleteLead(lead.id, { onDeleted: () => setIsOpen(false) });
 
   function changeOpen(open: boolean): void {
+    // The lead stays in the list for a moment after it has been deleted.
+    if (open && isDeleting) return;
     if (open) clearError();
     setIsOpen(open);
   }
@@ -31,7 +33,7 @@ export function DeleteLeadDialog({ lead }: { lead: Lead }) {
           size="icon"
           className="size-7"
           aria-label={`Delete lead ${lead.name}`}
-          disabled={isDeleting}
+          aria-disabled={isDeleting}
         >
           <Trash2Icon aria-hidden="true" className="size-4" />
         </Button>
