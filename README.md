@@ -81,7 +81,7 @@ Use Janua:
 
 1. Sign in with the Admin password.
 2. Open `Business Knowledge` and add business basics plus FAQ. You can also [add your website](#teach-the-assistant-from-your-website).
-3. Open `Website Widget` and copy the embed snippet.
+3. Open `Website Widget`, [make the widget look like your website](#customize-the-widget) and copy the embed snippet.
 4. Paste the snippet into your website.
 5. Ask a test question, submit the lead form, and confirm the lead appears in `Lead Inbox`.
 
@@ -136,6 +136,12 @@ The Admin `Website Widget` page shows the final snippet. It looks like this:
 ```
 
 `data-token` is a public site identifier, not an Admin secret. The widget infers its API base URL from the script `src`; set `data-base-url` only for custom proxy deployments. Add `data-branding="off"` to hide the "Powered by Janua" line under the chat.
+
+### Customize The Widget
+
+In Admin, open `Website Widget`. Set the brand colour, side of the page, theme, greeting, up to four suggested questions, what the lead form asks for, and the footer. The preview next to the form is the real widget and shows each change before you save it.
+
+Saved settings apply the next time a page with the widget loads. The snippet on your website stays the same. `data-branding="off"` and `data-sources="off"` in the snippet win over the settings.
 
 ## Before You Go Live
 

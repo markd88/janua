@@ -1,6 +1,6 @@
 import { http, HttpResponse } from "msw/http";
 import { setupServer, type SetupServer } from "msw/node";
-import type { BusinessInfo, ContentSource, ConversationMessage, Lead, QaPair } from "../src/lib/api.js";
+import type { BusinessInfo, ContentSource, ConversationMessage, Lead, QaPair, WidgetSettings } from "../src/lib/api.js";
 import {
   InvalidInput,
   parseBusinessInfo,
@@ -9,6 +9,7 @@ import {
   parseLogin,
   parseQaPair,
   parseTextSource,
+  parseWidgetSettings,
 } from "./request-input.js";
 
 /** What the fake server stores. Tests may change it at any time. */
@@ -24,6 +25,7 @@ export type FakeState = {
   /** Messages by conversation id, oldest first. */
   messages: Record<string, ConversationMessage[]>;
   embedCode: string;
+  widgetSettings: WidgetSettings;
 };
 
 export type RecordedRequest = {
@@ -64,6 +66,7 @@ export function createFakeServer(seed: Partial<FakeState> = {}): {
     demoLeftOut: false,
     messages: {},
     embedCode: `<script\n  src="https://janua.example/widget.js"\n  data-token="site-token-1"\n  defer\n></script>`,
+    widgetSettings: makeWidgetSettings(),
     ...seed,
   };
   const requests: RecordedRequest[] = [];
@@ -140,6 +143,11 @@ export function createFakeServer(seed: Partial<FakeState> = {}): {
       }),
     ),
     route("GET", "/api/admin/site", () => HttpResponse.json({ site: siteSettings(state) })),
+    route("GET", "/api/admin/widget-settings", () => HttpResponse.json({ settings: state.widgetSettings })),
+    route("PUT", "/api/admin/widget-settings", ({ body }) => {
+      state.widgetSettings = parseWidgetSettings(body);
+      return HttpResponse.json({ settings: state.widgetSettings });
+    }),
     route("GET", "/api/admin/business-info", () => HttpResponse.json({ businessInfo: state.businessInfo })),
     route("PUT", "/api/admin/business-info", ({ body }) => {
       state.businessInfo = parseBusinessInfo(body);
@@ -329,6 +337,25 @@ export function makeBusinessInfo(overrides: Partial<BusinessInfo> = {}): Busines
     storeHours: "Mon-Fri 8am-5pm",
     services: "Checkups, cleaning and emergency dental care.",
     customFields: {},
+    ...overrides,
+  };
+}
+
+/** The API's defaults. */
+export function makeWidgetSettings(overrides: Partial<WidgetSettings> = {}): WidgetSettings {
+  return {
+    color: "#232B3B",
+    position: "bottom-right",
+    darkMode: "auto",
+    greeting: "Hi! How can I help today?",
+    suggestedQuestions: [],
+    leadForm: {
+      email: { enabled: true, required: false },
+      phone: { enabled: true, required: false },
+      company: { enabled: false, required: false },
+    },
+    showBranding: true,
+    showSources: true,
     ...overrides,
   };
 }

@@ -49,7 +49,7 @@ The other rules in this document are for review to catch.
 
 **The types say what the server should send, not what arrived.** If a page would crash or lose data without a field, check it in the query function and throw `unreadableResponseError()`. `use-business-info.ts` does this because the form sends every field back, so a missing one would be erased. `usePagedQuery` checks that an answer has a list and its pagination, but not the fields of the entries.
 
-**After a mutation, invalidate the queries it affects.** The hook that loads a list exports the start of its query key, such as `leadsQueryKey`, and the mutations of that list use it. The business info form is the exception, see [Forms](#forms).
+**After a mutation, invalidate the queries it affects.** The hook that loads a list exports the start of its query key, such as `leadsQueryKey`, and the mutations of that list use it. The business info form is an exception, see [Forms](#forms). So is the widget settings form, which takes over the settings that the server returns.
 
 **Load lists whose pages the user turns with `usePagedQuery`** from `lib/use-paged-query.ts`. It handles what is easy to get wrong:
 
@@ -75,7 +75,7 @@ The client makes an `ApiError` of everything a request can fail with, and its `m
 Forms use React Hook Form with a zod schema.
 
 - **Import `z` from `lib/zod.ts`**, not from `zod`. Zod's default setup tries to generate code, which the server's Content-Security-Policy forbids.
-- **The schema only stops what is pointless to send**, such as an empty question. Lengths and formats are checked by the server, and its message is shown. A second copy of those limits would drift from the first. The exceptions are in `source-schema.ts`: a pasted text over 30,000 characters is not sent only to be refused, and an address without `http` gets a message that says what to type, not the server's `url: Invalid URL`.
+- **The schema only stops what is pointless to send**, such as an empty question. Lengths and formats are checked by the server, and its message is shown. A second copy of those limits would drift from the first. There are two exceptions. In `source-schema.ts`, a pasted text over 30,000 characters is not sent only to be refused, and an address without `http` gets a message that says what to type, not the server's `url: Invalid URL`. `widget-settings-schema.ts` has all the server's rules, because that form is long and each message has to stand under its field. When you change a rule in `packages/api/src/site/site-types.ts`, change it there too.
 - **A failed save keeps the form open with its text.** Close or reset it in `onSuccess`.
 
 **The business info form saves by itself**, with `use-auto-save.ts`. Its rules protect what the merchant types, so keep them when you change it:

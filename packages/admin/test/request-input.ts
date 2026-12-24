@@ -1,4 +1,4 @@
-import type { BusinessInfo, Lead, QaPair } from "../src/lib/api.js";
+import type { BusinessInfo, Lead, QaPair, WidgetSettings } from "../src/lib/api.js";
 
 /**
  * The rules for request bodies, copied by hand from the schemas in the `*-api.ts` files of `packages/api/src`.
@@ -13,6 +13,8 @@ type Fields = Record<string, unknown>;
 const EMAIL = /^(?:[A-Za-z0-9_'+-]+\.)*[A-Za-z0-9_'+-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9-]*\.)+[A-Za-z]{2,}$/;
 
 const LEAD_STATUSES = ["new", "contacted", "not_interested"] as const;
+const WIDGET_POSITIONS = ["bottom-right", "bottom-left"] as const;
+const WIDGET_THEMES = ["auto", "light", "dark"] as const;
 
 export function parseLogin(body: unknown): { password: string } {
   return parse(body, (fields, issues) => ({
@@ -56,13 +58,23 @@ export function parseContentSource(
 }
 
 export function parseLeadStatus(body: unknown): Pick<Lead, "status"> {
+  return parse(body, (fields, issues) => ({ status: option(fields.status, "status", LEAD_STATUSES, issues) }));
+}
+
+export function parseWidgetSettings(body: unknown): WidgetSettings {
   return parse(body, (fields, issues) => {
-    const status = LEAD_STATUSES.find((item) => item === fields.status);
-    if (!status) {
-      const options = LEAD_STATUSES.map((item) => `"${item}"`).join("|");
-      issues.push(`status: Invalid option: expected one of ${options}`);
-    }
-    return { status: status ?? "new" };
+    const color = text(fields.color, "color", { max: Infinity, isTrimmed: false }, issues);
+    if (!/^#[0-9a-fA-F]{6}$/.test(color)) issues.push("color: Must be a colour such as #232B3B");
+    return {
+      color,
+      position: option(fields.position, "position", WIDGET_POSITIONS, issues),
+      darkMode: option(fields.darkMode, "darkMode", WIDGET_THEMES, issues),
+      greeting: text(fields.greeting, "greeting", { min: 1, max: 300 }, issues),
+      suggestedQuestions: suggestedQuestions(fields.suggestedQuestions, issues),
+      leadForm: leadForm(fields.leadForm, issues),
+      showBranding: boolean(fields.showBranding, "showBranding", issues),
+      showSources: boolean(fields.showSources, "showSources", issues),
+    };
   });
 }
 
@@ -89,6 +101,52 @@ function text(
   if (length < min) issues.push(`${path}: Too small: expected string to have >=${min} characters`);
   if (length > max) issues.push(`${path}: Too big: expected string to have <=${max} characters`);
   return result;
+}
+
+function option<T extends string>(value: unknown, path: string, options: readonly [T, ...T[]], issues: string[]): T {
+  const found = options.find((item) => item === value);
+  if (!found) {
+    issues.push(`${path}: Invalid option: expected one of ${options.map((item) => `"${item}"`).join("|")}`);
+  }
+  return found ?? options[0];
+}
+
+function boolean(value: unknown, path: string, issues: string[]): boolean {
+  if (typeof value !== "boolean") {
+    issues.push(`${path}: Invalid input: expected boolean, received ${typeName(value)}`);
+  }
+  return value === true;
+}
+
+function suggestedQuestions(value: unknown, issues: string[]): string[] {
+  if (!Array.isArray(value)) {
+    issues.push(`suggestedQuestions: Invalid input: expected array, received ${typeName(value)}`);
+    return [];
+  }
+  if (value.length > 4) issues.push("suggestedQuestions: Too big: expected array to have <=4 items");
+  const questions = value.map((item, index) => text(item, `suggestedQuestions.${index}`, { min: 1, max: 80 }, issues));
+  if (new Set(questions).size < questions.length) issues.push("suggestedQuestions: Questions must not repeat");
+  return questions;
+}
+
+function leadForm(value: unknown, issues: string[]): WidgetSettings["leadForm"] {
+  const fields = (value ?? {}) as Fields;
+  const rule = (key: "email" | "phone" | "company") => {
+    const { enabled, required } = (fields[key] ?? {}) as Fields;
+    const result = {
+      enabled: boolean(enabled, `leadForm.${key}.enabled`, issues),
+      required: boolean(required, `leadForm.${key}.required`, issues),
+    };
+    if (result.required && !result.enabled) {
+      issues.push(`leadForm.${key}.required: A field that is not enabled cannot be required`);
+    }
+    return result;
+  };
+  const form = { email: rule("email"), phone: rule("phone"), company: rule("company") };
+  if (!form.email.enabled && !form.phone.enabled) {
+    issues.push("leadForm: At least one of email and phone must be enabled");
+  }
+  return form;
 }
 
 function textSourceFields(fields: Fields, issues: string[]): { name: string; text: string } {
