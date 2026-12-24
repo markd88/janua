@@ -5,7 +5,7 @@ const STOP_WORDS = new Set(
     "some that the their them there these they this those was were what when where which who why will with would " +
     "you your " +
     // Greetings and filler.
-    "best bye cost costs day good great hello help hey know let like lot love make need nice night okay perfect please " +
+    "best bye day good great hello help hey know let like lot love make need nice night okay perfect please " +
     "should sure tell thank thanks time want weekend write yes"
   ).split(" "),
 );

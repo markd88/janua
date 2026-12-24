@@ -180,7 +180,7 @@ describe("buildContext", () => {
     const { knowledgeService } = await setUpSpa();
     knowledgeService.createQaPair({ question: "Is a massage relaxing?", answer: "Very.", tags: [] });
 
-    const { context, matched } = await knowledgeService.buildContext("massage");
+    const { context, matched } = await knowledgeService.buildContext("massage and facial costs");
 
     expect(matched).toBe(true);
     expect(context.promptPart).toContain("Q: Is a massage relaxing?\nA: Very.");
@@ -519,11 +519,19 @@ describe("strong and weak matches by words", () => {
     expect(await ask(setUpShop(), question)).toMatchObject({ matched: true, matchedByWords: true, pages: [page] });
   });
 
-  it("needs no word about the cost on the page for a question about the cost of something", async () => {
+  it("matches a page weakly that names the thing but has no word about its cost", async () => {
     const { knowledgeService, sourceService } = setUp();
     await sourceService.add({ type: "text", name: "Notes", text: "A massage is $80." });
 
-    expect((await knowledgeService.buildContext("how much does a massage cost")).matchedByWords).toBe(true);
+    const { matchedByWords, context } = await knowledgeService.buildContext("how much does a massage cost");
+
+    expect(matchedByWords).toBe(false);
+    expect(context.promptPart).toContain("A massage is $80.");
+    expect(context.sources.some((source) => source.type === "text")).toBe(false);
+  });
+
+  it("finds a passage about the cost for a question that only asks for that", async () => {
+    expect(await ask(setUpShop(), "how much does it cost?")).toMatchObject({ matchedByWords: true, pages: ["Prices"] });
   });
 
   it("puts a weakly matched passage in the prompt without listing it", async () => {
