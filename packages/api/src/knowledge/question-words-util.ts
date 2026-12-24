@@ -5,12 +5,16 @@ const STOP_WORDS = new Set(
     "some that the their them there these they this those was were what when where which who why will with would " +
     "you your " +
     // Greetings and filler.
-    "bye day good great hello help hey know like lot make need nice okay please sure tell thank thanks want write yes"
+    "best bye cost costs day good great hello help hey know let like lot love make need nice night okay perfect please " +
+    "should sure tell thank thanks time want weekend write yes"
   ).split(" "),
 );
 
 /** On their own, these times of day say something, as in "evening appointments". */
 const GREETINGS = /\b(good|great|nice)\s+(morning|afternoon|evening)\b/gi;
+
+/** Such as "don't". Of others, such as "let's" and "massage's", the word before the apostrophe is looked at. */
+const NEGATIONS = /\p{L}+n['\u2019]t(?!\p{L})/giu;
 
 /** Endings such as "s" and "ing". */
 const MAX_ENDING_CHARACTERS = 3;
@@ -36,11 +40,16 @@ export function isSameWord(a: string, b: string): boolean {
 }
 
 /**
- * The words of a question that a search by words looks for: three characters or more, common words and greetings aside.
+ * The words of a question that a search by words looks for: three characters or more, common words, greetings and
+ * negations aside.
  */
 export function questionWords(question: string): string[] {
   return [
-    ...new Set(wordsOf(question.replace(GREETINGS, " ")).filter((word) => word.length >= 3 && !STOP_WORDS.has(word))),
+    ...new Set(
+      wordsOf(question.replace(GREETINGS, " ").replace(NEGATIONS, " ")).filter(
+        (word) => word.length >= 3 && !STOP_WORDS.has(word),
+      ),
+    ),
   ];
 }
 

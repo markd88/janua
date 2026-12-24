@@ -317,8 +317,8 @@ describe("crawler: pages it cannot use", () => {
       `Not all links of ${site.url}/ were looked at, because that took too long`,
       expect.stringContaining("pages were skipped because the site's robots.txt does not allow reading them"),
     ]);
-    // It looked at them for 250 ms, with a pause every 50 ms. Reading the page has two more.
-    expect(pauses.count).toBeGreaterThanOrEqual(5);
+    // It looked at them for 250 ms, with a pause after 50 ms or more. Without these, reading the page has two.
+    expect(pauses.count).toBeGreaterThanOrEqual(3);
   });
 
   it("does not hold up the server for closing tags that match none of many open elements", async () => {

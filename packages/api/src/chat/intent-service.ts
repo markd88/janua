@@ -1,5 +1,6 @@
 import { logFailure } from "../common/error/log-failure.js";
 import type { BusinessInfo, QaPair } from "../knowledge/knowledge-types.js";
+import { referenceBlock } from "../knowledge/reference-block-util.js";
 import type { ConversationMessage } from "../conversation/conversation-types.js";
 import type { LlmClient, Message } from "../clients/llm/llm-types.js";
 
@@ -21,6 +22,9 @@ export interface BusinessIntentResult {
   redirectMessage: string | null;
   failed?: boolean;
 }
+
+/** Text of a page can make the model write one, and visitors see the message as it is. */
+const WEB_ADDRESS = /https?:\/\/|www\./i;
 
 export async function classifyBusinessIntent(input: BusinessIntentInput): Promise<BusinessIntentResult> {
   try {
@@ -72,9 +76,11 @@ export function buildBusinessIntentMessages(input: Omit<BusinessIntentInput, "ll
       content: [
         `Business profile:\n${formatBusinessProfile(input.businessInfo)}`,
         `Known Q&A:\n${formatQaSummary(input.qaPairs)}`,
-        `Sources the business added:\n${formatList(input.sourceNames)}`,
-        `Titles of website pages:\n${formatList(input.pageTitles)}`,
-        `Passages found for this message:\n${formatList(input.foundPassages.map(formatPassage))}`,
+        referenceBlock([
+          `Sources the business added:\n${formatList(input.sourceNames)}`,
+          `Titles of website pages:\n${formatList(input.pageTitles)}`,
+          `Passages found for this message:\n${formatList(input.foundPassages.map(formatPassage))}`,
+        ]),
         `Recent conversation:\n${formatRecentHistory(input.history)}`,
         `Visitor message:\n${input.message}`,
       ].join("\n\n"),
@@ -97,12 +103,13 @@ export function parseBusinessIntentResponse(content: string, businessInfo: Busin
       typeof parsed.reason === "string" && parsed.reason.trim()
         ? parsed.reason.trim().slice(0, 500)
         : "Intent classification returned no reason";
-    const redirectMessage =
+    const written =
       typeof parsed.redirectMessage === "string" && parsed.redirectMessage.trim()
         ? parsed.redirectMessage.trim().slice(0, 1_000)
         : related
           ? null
           : fallbackRedirectMessage(businessInfo);
+    const redirectMessage = written && WEB_ADDRESS.test(written) ? fallbackRedirectMessage(businessInfo) : written;
 
     return {
       related,
