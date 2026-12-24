@@ -176,6 +176,18 @@ The limits slow abuse down but do not stop it:
 
 Docker Compose keeps at most 50 MB of container logs per service, in five files of 10 MB; older lines are deleted.
 
+Stop Janua before you open or copy `data/janua.db` with another program. If the file is opened while Janua runs, requests can fail with a disk I/O error until you restart Janua. This happens especially with Docker on macOS or Windows, where `data` is a bind mount. Stop it first:
+
+```bash
+docker compose --profile ollama stop app
+```
+
+Start it again when you are done:
+
+```bash
+docker compose --profile ollama start app
+```
+
 ### Running behind a reverse proxy
 
 A reverse proxy handles HTTPS and passes requests on to Janua over plain HTTP. Three settings are needed:
