@@ -23,6 +23,7 @@ Janua is designed around the full lead-capture loop:
 - **Detect buying intent:** Ask for contact details when visitors want pricing, booking, or follow-up.
 - **Hand off to a simple Admin:** Review lead status, contact fields, and the full conversation transcript.
 - **Embed on any website:** Copy a lightweight widget snippet from the Admin and paste it into your site.
+- **Make it look like your website:** Set the colour, greeting, suggested questions and lead form in the Admin, with a live preview.
 - **Stay self-hosted by default:** Keep customer conversations and lead data under your control.
 
 ## Demo
@@ -139,9 +140,16 @@ The Admin `Website Widget` page shows the final snippet. It looks like this:
 
 ### Customize The Widget
 
-In Admin, open `Website Widget`. Set the brand colour, side of the page, theme, greeting, up to four suggested questions, what the lead form asks for, and the footer. The preview next to the form is the real widget and shows each change before you save it.
+In Admin, open `Website Widget`. You can set:
 
-Saved settings apply the next time a page with the widget loads. The snippet on your website stays the same. `data-branding="off"` and `data-sources="off"` in the snippet win over the settings.
+- **Appearance:** the brand colour, the side of the page, and a light, dark or automatic theme. Text on your colour is white or dark, whichever is easier to read.
+- **First message:** the greeting, and up to four suggested questions that a visitor can click instead of typing.
+- **Lead form:** whether it asks for email, phone and company, and which of them are required. It always asks for a name, and for at least one of email and phone.
+- **Footer:** the "Powered by Janua" line, and the links to the pages an answer was based on.
+
+The title of the chat is the business name from `Business Knowledge`, or "Chat with us" until you have changed the demo one. The preview is the real widget and shows each change before you save it. Its answers are not real: to test those, use the demo chat.
+
+Saved settings apply the next time a page with the widget loads. You do not have to paste the snippet again. `data-branding="off"` and `data-sources="off"` in the snippet still hide the line and the links, whatever the settings say.
 
 ## Before You Go Live
 

@@ -77,7 +77,7 @@ Janua has no compatibility guarantees yet. Check these before upgrading.
 ### Added
 
 - The Admin page `Website Widget` now has a form for the look and the texts of the widget, with a preview that shows changes before they are saved.
-- `GET` and `PUT /api/admin/widget-settings` read and replace the widget settings: colour, position, theme, greeting, suggested questions, lead form fields and footer.
+- `GET` and `PUT /api/admin/widget-settings` read and replace the widget settings: colour, position, theme, greeting, suggested questions, lead form fields and footer. Both also return `siteName`, the title of the widget.
 - The chat widget shows the suggested questions as buttons under the greeting until the visitor sends a first message, and follows `showBranding` and `showSources`. `data-branding="off"` and `data-sources="off"` on the script tag still turn them off.
 - `GET /widget-preview` is a page with the widget in a preview mode, for the Admin. It is the only page that may be shown in a frame, and only by Janua's own origin: it sends `frame-ancestors 'self'` and `X-Frame-Options: SAMEORIGIN`.
 - `GET /api/widget-config` also returns `suggestedQuestions`, `showBranding` and `showSources`.
