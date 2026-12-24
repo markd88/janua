@@ -50,7 +50,6 @@ class JanuaWidget {
   private messages!: HTMLDivElement;
   private input!: HTMLInputElement;
   private sendButton!: HTMLButtonElement;
-  private isSendingLead = false;
   private readonly handleOutsidePointerDown = (event: PointerEvent): void => {
     if (!this.root.contains(event.target as Node)) {
       this.close();
@@ -383,9 +382,13 @@ class JanuaWidget {
 
   private showLeadForm(message: string): void {
     if (!this.isPreview && this.hasSubmittedLead()) return;
-    // The form that is being sent stays: it may have to be corrected.
-    if (this.isSendingLead) return;
-    this.root.querySelector(".janua-widget__lead-form")?.remove();
+    // A form that is already there stays, with what the visitor typed: it goes below the new answer.
+    const drawn = this.root.querySelector(".janua-widget__lead-form");
+    if (drawn) {
+      this.messages.appendChild(drawn);
+      this.scrollToBottom();
+      return;
+    }
     const form = this.createLeadForm(message, leadFormFields(this.config.leadForm));
     this.messages.appendChild(form.element);
     this.scrollToBottom();
@@ -447,7 +450,6 @@ class JanuaWidget {
       return;
     }
 
-    this.isSendingLead = true;
     form.submit.disabled = true;
     try {
       const answer = await this.sendLead(values, form.message);
@@ -461,7 +463,6 @@ class JanuaWidget {
       this.showLeadError(form, answer.message);
       if (answer.type === "refused") await this.updateLeadForm(form, answer.message);
     } finally {
-      this.isSendingLead = false;
       form.submit.disabled = false;
     }
   }

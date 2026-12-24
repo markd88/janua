@@ -377,6 +377,18 @@ describe("lead form", () => {
     await vi.waitFor(() => expect(find("lead-form")).toBeNull());
   });
 
+  it("is not replaced by an empty form when a later answer asks for the form again", async () => {
+    await openLeadForm({ "/api/lead": () => new Response("Bad gateway", { status: 502 }) });
+    submitLead();
+    await vi.waitFor(() => expect(leadError()).toBe(GENERAL_LEAD_ERROR));
+
+    typeMessage("Are you there?");
+    await vi.waitFor(() => expect(find("input")!.disabled).toBe(false));
+
+    expect(leadInput("phone").value).toBe("555");
+    expect(leadError()).toBe(GENERAL_LEAD_ERROR);
+  });
+
   it("is not replaced by a new form while it is being sent", async () => {
     let answer!: (response: Response) => void;
     await openLeadForm({ "/api/lead": () => new Promise<Response>((resolve) => (answer = resolve)) });
