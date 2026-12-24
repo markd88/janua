@@ -1,8 +1,8 @@
 import { Table, TableBody, TableHead, TableHeader, TableRow } from "../../components/ui/table.js";
-import type { ContentSource } from "../../lib/api.js";
+import type { ContentSourceListItem } from "../../lib/api.js";
 import { SourceRow } from "./source-row.js";
 
-export function SourceTable({ sources }: { sources: ContentSource[] }) {
+export function SourceTable({ sources }: { sources: ContentSourceListItem[] }) {
   return (
     <div className="min-w-0">
       {/* Narrower cells than in other tables, so that this one fits beside the sidebar in a window of 1280 px. */}

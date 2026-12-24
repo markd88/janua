@@ -1,6 +1,6 @@
-import type { ContentSource } from "../../lib/api.js";
+import type { ContentSourceListItem } from "../../lib/api.js";
 
-export function isBeingRead({ status }: ContentSource): boolean {
+export function isBeingRead({ status }: ContentSourceListItem): boolean {
   return status === "waiting" || status === "reading";
 }
 
@@ -10,7 +10,7 @@ export function countOf(count: number, noun: string): string {
 }
 
 /** What the status tag of a source says, and its colour. */
-export function statusTag(source: ContentSource): { label: string; className: string } {
+export function statusTag(source: ContentSourceListItem): { label: string; className: string } {
   switch (source.status) {
     case "waiting":
       return { label: "Waiting", className: "border-tag-gray-line bg-tag-gray-fill text-tag-gray-text" };

@@ -1,10 +1,10 @@
 import { Button } from "../../components/ui/button.js";
 import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from "../../components/ui/dialog.js";
-import type { ContentSource } from "../../lib/api.js";
+import type { ContentSourceListItem } from "../../lib/api.js";
 import { countOf } from "./source-status.js";
 
 /** The "2 warnings" button of a source and the list it opens. */
-export function WarningsDialog({ source }: { source: ContentSource }) {
+export function WarningsDialog({ source }: { source: ContentSourceListItem }) {
   return (
     <Dialog>
       <DialogTrigger asChild>

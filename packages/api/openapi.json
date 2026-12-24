@@ -346,6 +346,77 @@
           }
         ]
       },
+      "ContentSourceListItem": {
+        "description": "A source without its text, which can be long.",
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "error": {
+            "description": "Why reading failed, when status is failed.",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "pagesFound": {
+            "type": "integer"
+          },
+          "pagesRead": {
+            "type": "integer"
+          },
+          "passageCount": {
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "waiting",
+              "reading",
+              "ready",
+              "failed"
+            ],
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "website",
+              "text"
+            ],
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "url": {
+            "description": "The address, when type is website.",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "name",
+          "status",
+          "warnings",
+          "pagesFound",
+          "pagesRead",
+          "passageCount",
+          "createdAt",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
       "ConversationMessage": {
         "properties": {
           "content": {
@@ -1436,7 +1507,7 @@
                     },
                     "sources": {
                       "items": {
-                        "$ref": "#/components/schemas/ContentSource"
+                        "$ref": "#/components/schemas/ContentSourceListItem"
                       },
                       "type": "array"
                     }
@@ -1504,7 +1575,7 @@
             "adminBearer": []
           }
         ],
-        "summary": "List the sources, most recently updated first",
+        "summary": "List the sources without their texts, most recently updated first",
         "tags": [
           "Knowledge"
         ]
@@ -1710,6 +1781,115 @@
           }
         ],
         "summary": "Delete a source and its passages",
+        "tags": [
+          "Knowledge"
+        ]
+      },
+      "get": {
+        "operationId": "getContentSource",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "source": {
+                      "$ref": "#/components/schemas/ContentSource"
+                    }
+                  },
+                  "required": [
+                    "source"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The source."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The site token, session, API key or password is missing or wrong."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request comes from another origin."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "There is no such resource."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Too many requests. The X-RateLimit-Reset header says when to try again."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unexpected server error."
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "adminApiKey": []
+          },
+          {
+            "adminBearer": []
+          }
+        ],
+        "summary": "Get a source with its text",
         "tags": [
           "Knowledge"
         ]

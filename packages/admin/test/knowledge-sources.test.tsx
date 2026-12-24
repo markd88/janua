@@ -391,7 +391,7 @@ describe("sources", () => {
 
     await user.click(within(await findRow("Price list")).getByRole("button", { name: "Edit Price list" }));
     const dialog = await screen.findByRole("dialog", { name: "Edit Price list" });
-    const title = within(dialog).getByLabelText("Title");
+    const title = await within(dialog).findByLabelText("Title");
     const text = within(dialog).getByLabelText("Text");
     expect(title).toHaveValue("Price list");
     expect(text).toHaveValue("A cleaning costs 90 dollars.");
@@ -411,17 +411,71 @@ describe("sources", () => {
     });
   });
 
+  it("shows the form of an edit only once the text has loaded", async () => {
+    const { server, requests } = createFakeServer({ sources: [makeSource()] });
+    const { release } = holdAnswer(server, "get", `${SOURCES}/source_1`);
+    const { user } = renderAdmin({ route: "/knowledge" });
+
+    await user.click(within(await findRow("Price list")).getByRole("button", { name: "Edit Price list" }));
+    const dialog = await screen.findByRole("dialog", { name: "Edit Price list" });
+    expect(within(dialog).getByText("Loading text...")).toBeVisible();
+    expect(within(dialog).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+    release();
+
+    expect(await within(dialog).findByLabelText("Text")).toHaveValue("A cleaning costs 90 dollars.");
+    expect(within(dialog).getByLabelText("Title")).toHaveFocus();
+    expect(within(dialog).queryByText("Loading text...")).not.toBeInTheDocument();
+    expect(sent(requests, "GET").map((request) => request.path)).toEqual([SOURCES, `${SOURCES}/source_1`]);
+  });
+
+  it("says in the dialog why a text could not be loaded, and loads it when opened again", async () => {
+    const { failNext } = createFakeServer({ sources: [makeSource()] });
+    failNext("GET", `${SOURCES}/source_1`, 500, "SERVER_ERROR", "Internal server error");
+    const { user } = renderAdmin({ route: "/knowledge" });
+    const edit = within(await findRow("Price list")).getByRole("button", { name: "Edit Price list" });
+
+    await user.click(edit);
+    const dialog = await screen.findByRole("dialog", { name: "Edit Price list" });
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Internal server error");
+    expect(within(dialog).queryByText("Loading text...")).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("textbox")).not.toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole("button", { name: "Close" }));
+    await user.click(edit);
+    expect(await screen.findByLabelText("Text")).toHaveValue("A cleaning costs 90 dollars.");
+  });
+
+  it("does not offer to edit a text that the answer leaves out", async () => {
+    const { server } = createFakeServer({ sources: [makeSource()] });
+    server.use(
+      http.get(`${SOURCES}/source_1`, () => HttpResponse.json({ source: { ...makeSource(), text: undefined } })),
+    );
+    const { user } = renderAdmin({ route: "/knowledge" });
+
+    await user.click(within(await findRow("Price list")).getByRole("button", { name: "Edit Price list" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Edit Price list" });
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "The server sent a response the Admin could not read.",
+    );
+    expect(within(dialog).queryByRole("textbox")).not.toBeInTheDocument();
+  });
+
   it("starts an edit from what is stored, not from what was discarded", async () => {
-    createFakeServer({ sources: [makeSource()] });
+    const { state } = createFakeServer({ sources: [makeSource()] });
     const { user } = renderAdmin({ route: "/knowledge" });
     const edit = within(await findRow("Price list")).getByRole("button", { name: "Edit Price list" });
 
     await user.click(edit);
     await user.type(await screen.findByLabelText("Title"), " draft");
     await user.click(screen.getByRole("button", { name: "Cancel" }));
+    // For example in another browser tab.
+    state.sources = [makeSource({ text: "A cleaning costs 95 dollars." })];
     await user.click(edit);
 
     expect(await screen.findByLabelText("Title")).toHaveValue("Price list");
+    expect(screen.getByLabelText("Text")).toHaveValue("A cleaning costs 95 dollars.");
   });
 
   it("asks before it deletes a source", async () => {

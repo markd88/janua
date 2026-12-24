@@ -8,6 +8,7 @@ import {
   MAX_PASSAGES_PER_SOURCE,
   type ContentSource,
   type ContentSourceInput,
+  type ContentSourceListItem,
   type PassageDraft,
   type TextSourceInput,
 } from "./knowledge-types.js";
@@ -75,7 +76,10 @@ export function createSourceService({
   }
 
   return {
-    list(): { sources: ContentSource[]; searchByMeaning: boolean } {
+    /** Returns the source with its text. Throws NotFoundError if there is none. */
+    get,
+
+    list(): { sources: ContentSourceListItem[]; searchByMeaning: boolean } {
       return { sources: sourceDao.list(), searchByMeaning: retrievalService.searchesByMeaning };
     },
 

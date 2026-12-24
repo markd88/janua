@@ -94,6 +94,30 @@ export type ContentSourceInput = {
     url: string;
 };
 
+/**
+ * A source without its text, which can be long.
+ */
+export type ContentSourceListItem = {
+    createdAt: string;
+    /**
+     * Why reading failed, when status is failed.
+     */
+    error?: string;
+    id: string;
+    name: string;
+    pagesFound: number;
+    pagesRead: number;
+    passageCount: number;
+    status: 'waiting' | 'reading' | 'ready' | 'failed';
+    type: 'website' | 'text';
+    updatedAt: string;
+    /**
+     * The address, when type is website.
+     */
+    url?: string;
+    warnings: Array<string>;
+};
+
 export type ConversationMessage = {
     content: string;
     createdAt: string;
@@ -490,7 +514,7 @@ export type ListContentSourcesResponses = {
          * Whether passages are also found by meaning, not only by words.
          */
         searchByMeaning: boolean;
-        sources: Array<ContentSource>;
+        sources: Array<ContentSourceListItem>;
     };
 };
 
@@ -589,6 +613,55 @@ export type DeleteContentSourceResponses = {
 };
 
 export type DeleteContentSourceResponse = DeleteContentSourceResponses[keyof DeleteContentSourceResponses];
+
+export type GetContentSourceData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/admin/knowledge-sources/{id}';
+};
+
+export type GetContentSourceErrors = {
+    /**
+     * The request is invalid.
+     */
+    400: Error;
+    /**
+     * The site token, session, API key or password is missing or wrong.
+     */
+    401: Error;
+    /**
+     * The request comes from another origin.
+     */
+    403: Error;
+    /**
+     * There is no such resource.
+     */
+    404: Error;
+    /**
+     * Too many requests. The X-RateLimit-Reset header says when to try again.
+     */
+    429: Error;
+    /**
+     * Unexpected server error.
+     */
+    500: Error;
+};
+
+export type GetContentSourceError = GetContentSourceErrors[keyof GetContentSourceErrors];
+
+export type GetContentSourceResponses = {
+    /**
+     * The source.
+     */
+    200: {
+        source: ContentSource;
+    };
+};
+
+export type GetContentSourceResponse = GetContentSourceResponses[keyof GetContentSourceResponses];
 
 export type UpdateContentSourceData = {
     body: TextSourceInput;

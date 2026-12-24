@@ -1,8 +1,8 @@
 import { Card } from "../../components/card.js";
 import { EmptyState } from "../../components/empty-state.js";
+import { AddTextDialog } from "./add-text-dialog.js";
 import { AddWebsiteDialog } from "./add-website-dialog.js";
 import { SourceTable } from "./source-table.js";
-import { TextSourceDialog } from "./text-source-dialog.js";
 import type { SourceList } from "./use-sources.js";
 
 export function SourcesCard({ sourceList, isPending }: { sourceList: SourceList | undefined; isPending: boolean }) {
@@ -12,7 +12,7 @@ export function SourcesCard({ sourceList, isPending }: { sourceList: SourceList 
       action={
         <div className="flex flex-wrap justify-end gap-2">
           <AddWebsiteDialog />
-          <TextSourceDialog />
+          <AddTextDialog />
         </div>
       }
     >

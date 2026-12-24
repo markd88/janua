@@ -19,6 +19,11 @@ function send(app: Hono, method: string, path: string, body?: unknown) {
   return app.request(path, { method, body: body && JSON.stringify(body), headers: adminHeaders() });
 }
 
+/** A source as the list has it. */
+function withoutText(source: Record<string, unknown>) {
+  return { ...source, text: undefined };
+}
+
 async function list(app: Hono) {
   return (await send(app, "GET", PATH)).json();
 }
@@ -48,7 +53,27 @@ describe("Knowledge sources API", () => {
     });
     expect(source).not.toHaveProperty("url");
     expect(source).not.toHaveProperty("error");
-    expect(await list(app)).toEqual({ sources: [source], searchByMeaning: false, demoLeftOut: true });
+    const listed = await list(app);
+    expect(listed).toEqual({ sources: [withoutText(source)], searchByMeaning: false, demoLeftOut: true });
+    expect(listed.sources[0]).not.toHaveProperty("text");
+  });
+
+  it("returns one source with its text", async () => {
+    const { app } = createTestApp();
+    const { source } = await (await send(app, "POST", PATH, PRICES)).json();
+
+    const response = await send(app, "GET", `${PATH}/${source.id}`);
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ source });
+    expect(source.text).toBe(PRICES.text);
+  });
+
+  it("returns a source only to a signed-in merchant", async () => {
+    const { app } = createTestApp();
+    const { source } = await (await send(app, "POST", PATH, PRICES)).json();
+
+    expect((await app.request(`${PATH}/${source.id}`)).status).toBe(401);
   });
 
   it("says that search by meaning is on when the provider has an embedding model", async () => {
@@ -137,9 +162,12 @@ describe("Knowledge sources API", () => {
   it("answers NOT_FOUND for a source that does not exist", async () => {
     const { app } = createTestApp();
 
+    const get = await send(app, "GET", `${PATH}/missing`);
     const update = await send(app, "PUT", `${PATH}/missing`, { name: "N", text: "T" });
     const remove = await send(app, "DELETE", `${PATH}/missing`);
 
+    expect(get.status).toBe(404);
+    await expect(get.json()).resolves.toEqual({ error: { code: "NOT_FOUND", message: "Source not found" } });
     expect(update.status).toBe(404);
     expect(remove.status).toBe(404);
     await expect(remove.json()).resolves.toEqual({ error: { code: "NOT_FOUND", message: "Source not found" } });
@@ -232,7 +260,7 @@ describe("Knowledge sources API", () => {
 
     expect((await send(app, "POST", `${PATH}/missing/recrawl`)).status).toBe(404);
     expect((await send(app, "POST", `${PATH}/${source.id}/recrawl`)).status).toBe(400);
-    expect((await list(app)).sources).toEqual([source]);
+    expect((await list(app)).sources).toEqual([withoutText(source)]);
   });
 
   it("refuses a text that would make more than 2,000 passages", async () => {
@@ -277,7 +305,7 @@ describe("Knowledge sources API", () => {
     const response = await send(app, "PUT", `${PATH}/${source.id}`, { name: "New", text: "A sauna costs $20." });
 
     expect(response.status).toBe(500);
-    expect((await list(app)).sources).toEqual([source]);
+    expect(await (await send(app, "GET", `${PATH}/${source.id}`)).json()).toEqual({ source });
     expect(createPassageDao(db).searchByWords("sauna", 20)).toEqual([]);
     expect(createPassageDao(db).searchByWords("massage", 20)).toHaveLength(1);
   });

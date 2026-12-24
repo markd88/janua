@@ -1,9 +1,9 @@
-import { asc, desc, eq, exists, inArray, sql } from "drizzle-orm";
+import { asc, desc, eq, exists, getTableColumns, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Database } from "../db/database.js";
 import { knowledgePassages, knowledgeSources } from "../db/schema.js";
 import { parseStoredJson } from "../db/stored-json.js";
-import type { ContentSource, SourceSummary } from "./knowledge-types.js";
+import type { ContentSource, ContentSourceListItem, SourceSummary } from "./knowledge-types.js";
 
 const storedWarningsSchema = z.array(z.string());
 
@@ -12,16 +12,21 @@ type SourceState = Pick<ContentSource, "status" | "warnings" | "pagesFound" | "p
 
 type SourceRow = typeof knowledgeSources.$inferSelect;
 
+/** The text is apart from the rest, because the list does not load it. */
+const { text: textColumn, ...listColumns } = getTableColumns(knowledgeSources);
+
 /** The number of passages of the source that a query selects. */
 const passageCount = sql<number>`(SELECT count(*) FROM ${knowledgePassages} WHERE ${knowledgePassages.sourceId} = ${knowledgeSources}.id)`;
 
 export type SourceDao = ReturnType<typeof createSourceDao>;
 
 export function createSourceDao(db: Database) {
-  const select = () => db.select({ row: knowledgeSources, passageCount }).from(knowledgeSources);
-
   function get(id: string): ContentSource | undefined {
-    const found = select().where(eq(knowledgeSources.id, id)).get();
+    const found = db
+      .select({ row: { ...listColumns, text: textColumn }, passageCount })
+      .from(knowledgeSources)
+      .where(eq(knowledgeSources.id, id))
+      .get();
     return found && toContentSource(found.row, found.passageCount);
   }
 
@@ -44,11 +49,13 @@ export function createSourceDao(db: Database) {
     },
 
     /** Most recently updated first. */
-    list(): ContentSource[] {
-      return select()
+    list(): ContentSourceListItem[] {
+      return db
+        .select({ row: listColumns, passageCount })
+        .from(knowledgeSources)
         .orderBy(desc(knowledgeSources.updatedAt))
         .all()
-        .map((found) => toContentSource(found.row, found.passageCount));
+        .map((found) => toListItem(found.row, found.passageCount));
     },
 
     /** The IDs of the sources that are waiting or being read: the one being read first, then in the order added. */
@@ -115,12 +122,15 @@ export function createSourceDao(db: Database) {
   };
 }
 
-function toContentSource(row: SourceRow, passages: number): ContentSource {
-  const { url, text, error, warnings, ...source } = row;
+function toContentSource({ text, ...row }: SourceRow, passages: number): ContentSource {
+  return { ...toListItem(row, passages), text: text ?? undefined };
+}
+
+function toListItem(row: Omit<SourceRow, "text">, passages: number): ContentSourceListItem {
+  const { url, error, warnings, ...source } = row;
   return {
     ...source,
     url: url ?? undefined,
-    text: text ?? undefined,
     error: error ?? undefined,
     warnings: parseStoredJson(storedWarningsSchema, warnings, "source warnings"),
     passageCount: passages,

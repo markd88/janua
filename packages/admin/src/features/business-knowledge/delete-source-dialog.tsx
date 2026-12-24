@@ -9,11 +9,11 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "../../components/ui/dialog.js";
-import type { ContentSource } from "../../lib/api.js";
+import type { ContentSourceListItem } from "../../lib/api.js";
 import { useDeleteSource } from "./use-delete-source.js";
 
 /** The "Delete" button of a source, which asks before it does anything. */
-export function DeleteSourceDialog({ source }: { source: ContentSource }) {
+export function DeleteSourceDialog({ source }: { source: ContentSourceListItem }) {
   const [isOpen, setIsOpen] = useState(false);
   const { deleteSource, isDeleting, error, clearError } = useDeleteSource(source.id, {
     onDeleted: () => setIsOpen(false),

@@ -4,7 +4,12 @@ import { ADMIN_SECURITY, errorResponses, idParamsSchema, jsonBody, jsonResponse 
 import { createApiRouter } from "../common/http/api-router.js";
 import { pageSchema, paginate, paginationQuerySchema } from "../common/http/pagination.js";
 import type { KnowledgeService } from "./knowledge-service.js";
-import { businessInfoSchema, contentSourceSchema, qaPairSchema } from "./knowledge-types.js";
+import {
+  businessInfoSchema,
+  contentSourceListItemSchema,
+  contentSourceSchema,
+  qaPairSchema,
+} from "./knowledge-types.js";
 import type { SourceService } from "./source-service.js";
 
 const MAX_CUSTOM_FIELDS = 20;
@@ -52,7 +57,7 @@ const contentSourceInputSchema = z
 
 const contentSourceResponseSchema = z.object({ source: contentSourceSchema });
 const contentSourceListSchema = z.object({
-  sources: z.array(contentSourceSchema),
+  sources: z.array(contentSourceListItemSchema),
   searchByMeaning: z.boolean().meta({ description: "Whether passages are also found by meaning, not only by words." }),
   demoLeftOut: z.boolean().meta({
     description:
@@ -137,9 +142,20 @@ const listContentSourcesRoute = createRoute({
   path: "/api/admin/knowledge-sources",
   operationId: "listContentSources",
   tags: ["Knowledge"],
-  summary: "List the sources, most recently updated first",
+  summary: "List the sources without their texts, most recently updated first",
   security: ADMIN_SECURITY,
   responses: { 200: jsonResponse("Every source.", contentSourceListSchema), ...errorResponses(401, 403) },
+});
+
+const getContentSourceRoute = createRoute({
+  method: "get",
+  path: "/api/admin/knowledge-sources/{id}",
+  operationId: "getContentSource",
+  tags: ["Knowledge"],
+  summary: "Get a source with its text",
+  security: ADMIN_SECURITY,
+  request: { params: idParamsSchema },
+  responses: { 200: jsonResponse("The source.", contentSourceResponseSchema), ...errorResponses(400, 401, 403, 404) },
 });
 
 const createContentSourceRoute = createRoute({
@@ -230,6 +246,8 @@ export function createKnowledgeApi({
   api.openapi(listContentSourcesRoute, (c) =>
     c.json({ ...sourceService.list(), demoLeftOut: knowledgeService.demoLeftOut() }, 200),
   );
+
+  api.openapi(getContentSourceRoute, (c) => c.json({ source: sourceService.get(c.req.valid("param").id) }, 200));
 
   api.openapi(createContentSourceRoute, async (c) =>
     c.json({ source: await sourceService.add(c.req.valid("json")) }, 201),

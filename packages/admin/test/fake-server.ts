@@ -189,11 +189,18 @@ export function createFakeServer(seed: Partial<FakeState> = {}): {
     }),
     route("GET", "/api/admin/knowledge-sources", () =>
       HttpResponse.json({
-        sources: [...state.sources].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+        // The list leaves out the texts.
+        sources: [...state.sources]
+          .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+          .map((source) => ({ ...source, text: undefined })),
         searchByMeaning: state.searchByMeaning,
         demoLeftOut: state.demoLeftOut,
       }),
     ),
+    route("GET", "/api/admin/knowledge-sources/:id", ({ id }) => {
+      const source = state.sources.find((item) => item.id === id);
+      return source ? HttpResponse.json({ source }) : errorResponse(404, "NOT_FOUND", "Source not found");
+    }),
     route("POST", "/api/admin/knowledge-sources", ({ body }) => {
       const input = parseContentSource(body);
       if (input.type === "website") {

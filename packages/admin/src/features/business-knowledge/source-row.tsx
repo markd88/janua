@@ -1,15 +1,15 @@
 import { Button } from "../../components/ui/button.js";
 import { TableCell, TableRow, TableRowHead } from "../../components/ui/table.js";
-import type { ContentSource } from "../../lib/api.js";
+import type { ContentSourceListItem } from "../../lib/api.js";
 import { cn } from "../../lib/cn.js";
 import { formatDate, formatShortDate } from "../../lib/format-date.js";
 import { DeleteSourceDialog } from "./delete-source-dialog.js";
+import { EditTextDialog } from "./edit-text-dialog.js";
 import { isBeingRead, statusTag } from "./source-status.js";
-import { TextSourceDialog } from "./text-source-dialog.js";
 import { useRecrawlSource } from "./use-recrawl-source.js";
 import { WarningsDialog } from "./warnings-dialog.js";
 
-export function SourceRow({ source }: { source: ContentSource }) {
+export function SourceRow({ source }: { source: ContentSourceListItem }) {
   const { recrawlSource, isStarting } = useRecrawlSource(source.id);
   const tag = statusTag(source);
   // A website that has not been read has no passages, and no time of an update that would mean anything.
@@ -43,7 +43,7 @@ export function SourceRow({ source }: { source: ContentSource }) {
       </TableCell>
       <TableCell>
         <div className="flex justify-end gap-1">
-          {source.type === "text" ? <TextSourceDialog source={source} /> : null}
+          {source.type === "text" ? <EditTextDialog source={source} /> : null}
           {source.type === "website" && !isBeingRead(source) ? (
             <Button
               variant="ghost"

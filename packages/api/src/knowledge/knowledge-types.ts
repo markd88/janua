@@ -49,6 +49,13 @@ export const contentSourceSchema = z
 
 export type ContentSource = z.infer<typeof contentSourceSchema>;
 
+export const contentSourceListItemSchema = contentSourceSchema.omit({ text: true }).meta({
+  id: "ContentSourceListItem",
+  description: "A source without its text, which can be long.",
+});
+
+export type ContentSourceListItem = z.infer<typeof contentSourceListItemSchema>;
+
 export const MAX_PASSAGES_PER_SOURCE = 2_000;
 export const MAX_PASSAGES_IN_TOTAL = 10_000;
 

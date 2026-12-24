@@ -2,7 +2,7 @@
 
 import { client } from './client.gen.js';
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client/index.js';
-import type { AdminLoginData, AdminLoginErrors, AdminLoginResponses, AdminLogoutData, AdminLogoutErrors, AdminLogoutResponses, CreateContentSourceData, CreateContentSourceErrors, CreateContentSourceResponses, CreateQaPairData, CreateQaPairErrors, CreateQaPairResponses, DeleteContentSourceData, DeleteContentSourceErrors, DeleteContentSourceResponses, DeleteQaPairData, DeleteQaPairErrors, DeleteQaPairResponses, GetAdminSessionData, GetAdminSessionErrors, GetAdminSessionResponses, GetAdminSettingsData, GetAdminSettingsErrors, GetAdminSettingsResponses, GetBusinessInfoData, GetBusinessInfoErrors, GetBusinessInfoResponses, GetSiteSettingsData, GetSiteSettingsErrors, GetSiteSettingsResponses, ListContentSourcesData, ListContentSourcesErrors, ListContentSourcesResponses, ListConversationMessagesData, ListConversationMessagesErrors, ListConversationMessagesResponses, ListLeadsData, ListLeadsErrors, ListLeadsResponses, ListQaPairsData, ListQaPairsErrors, ListQaPairsResponses, RecrawlContentSourceData, RecrawlContentSourceErrors, RecrawlContentSourceResponses, UpdateBusinessInfoData, UpdateBusinessInfoErrors, UpdateBusinessInfoResponses, UpdateContentSourceData, UpdateContentSourceErrors, UpdateContentSourceResponses, UpdateLeadStatusData, UpdateLeadStatusErrors, UpdateLeadStatusResponses, UpdateQaPairData, UpdateQaPairErrors, UpdateQaPairResponses } from './types.gen.js';
+import type { AdminLoginData, AdminLoginErrors, AdminLoginResponses, AdminLogoutData, AdminLogoutErrors, AdminLogoutResponses, CreateContentSourceData, CreateContentSourceErrors, CreateContentSourceResponses, CreateQaPairData, CreateQaPairErrors, CreateQaPairResponses, DeleteContentSourceData, DeleteContentSourceErrors, DeleteContentSourceResponses, DeleteQaPairData, DeleteQaPairErrors, DeleteQaPairResponses, GetAdminSessionData, GetAdminSessionErrors, GetAdminSessionResponses, GetAdminSettingsData, GetAdminSettingsErrors, GetAdminSettingsResponses, GetBusinessInfoData, GetBusinessInfoErrors, GetBusinessInfoResponses, GetContentSourceData, GetContentSourceErrors, GetContentSourceResponses, GetSiteSettingsData, GetSiteSettingsErrors, GetSiteSettingsResponses, ListContentSourcesData, ListContentSourcesErrors, ListContentSourcesResponses, ListConversationMessagesData, ListConversationMessagesErrors, ListConversationMessagesResponses, ListLeadsData, ListLeadsErrors, ListLeadsResponses, ListQaPairsData, ListQaPairsErrors, ListQaPairsResponses, RecrawlContentSourceData, RecrawlContentSourceErrors, RecrawlContentSourceResponses, UpdateBusinessInfoData, UpdateBusinessInfoErrors, UpdateBusinessInfoResponses, UpdateContentSourceData, UpdateContentSourceErrors, UpdateContentSourceResponses, UpdateLeadStatusData, UpdateLeadStatusErrors, UpdateLeadStatusResponses, UpdateQaPairData, UpdateQaPairErrors, UpdateQaPairResponses } from './types.gen.js';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -119,7 +119,7 @@ export const createQaPair = <ThrowOnError extends boolean = true>(options: Optio
 });
 
 /**
- * List the sources, most recently updated first
+ * List the sources without their texts, most recently updated first
  */
 export const listContentSources = <ThrowOnError extends boolean = true>(options?: Options<ListContentSourcesData, ThrowOnError>): RequestResult<ListContentSourcesResponses, ListContentSourcesErrors, ThrowOnError, 'data'> => (options?.client ?? client).get<ListContentSourcesResponses, ListContentSourcesErrors, ThrowOnError, 'data'>({
     responseStyle: 'data',
@@ -164,6 +164,24 @@ export const createContentSource = <ThrowOnError extends boolean = true>(options
  * Delete a source and its passages
  */
 export const deleteContentSource = <ThrowOnError extends boolean = true>(options: Options<DeleteContentSourceData, ThrowOnError>): RequestResult<DeleteContentSourceResponses, DeleteContentSourceErrors, ThrowOnError, 'data'> => (options.client ?? client).delete<DeleteContentSourceResponses, DeleteContentSourceErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    security: [
+        {
+            in: 'cookie',
+            name: 'janua_admin_session',
+            type: 'apiKey'
+        },
+        { name: 'X-API-Key', type: 'apiKey' },
+        { scheme: 'bearer', type: 'http' }
+    ],
+    url: '/api/admin/knowledge-sources/{id}',
+    ...options
+});
+
+/**
+ * Get a source with its text
+ */
+export const getContentSource = <ThrowOnError extends boolean = true>(options: Options<GetContentSourceData, ThrowOnError>): RequestResult<GetContentSourceResponses, GetContentSourceErrors, ThrowOnError, 'data'> => (options.client ?? client).get<GetContentSourceResponses, GetContentSourceErrors, ThrowOnError, 'data'>({
     responseStyle: 'data',
     security: [
         {
