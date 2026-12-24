@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { updateBusinessInfo, type BusinessInfo } from "../../lib/api.js";
 import { isSignedOut } from "../../lib/session.js";
 import { useToast } from "../../lib/toast.js";
+import { sourcesQueryKey } from "./use-sources.js";
 
 /** Marks the saves that are running. */
 export const saveBusinessInfoKey = ["save-business-info"] as const;
@@ -18,7 +19,11 @@ export function useSaveBusinessInfo(): (businessInfo: BusinessInfo) => Promise<v
     mutationFn: (body: BusinessInfo) =>
       // Lets the request finish when the browser closes the page.
       updateBusinessInfo({ body, keepalive: JSON.stringify(body).length <= MAX_KEEPALIVE_LENGTH }),
-    onSuccess: () => showToast("Business info saved"),
+    onSuccess: () => {
+      showToast("Business info saved");
+      // Whether the demo is left out of answers depends on the business info. Not waited for: it is not part of saving.
+      void queryClient.invalidateQueries({ queryKey: sourcesQueryKey });
+    },
   });
 
   return async (businessInfo) => {

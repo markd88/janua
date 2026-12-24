@@ -14,7 +14,7 @@ import {
 import type { Lead, Pagination } from "../../lib/api.js";
 import { useTableSort } from "../../lib/use-table-sort.js";
 import { ContactText } from "./contact-text.js";
-import { formatDate } from "./format-date.js";
+import { formatDate } from "../../lib/format-date.js";
 import { LeadStatusSelect } from "./lead-status-select.js";
 import { sortLeads, type LeadSort } from "./sort-leads.js";
 

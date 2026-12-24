@@ -73,6 +73,7 @@ Janua has no compatibility guarantees yet. Check these before upgrading.
 
 ### Added
 
+- A **Sources** section on the Business Knowledge page of the Admin, to add websites and texts, follow the reading of a website, read it again, and edit or delete sources. It also says when search is by words only, and asks for your business details while answers leave out the demo ones.
 - The settings `JANUA_CRAWL_MAX_PAGES` (1 to 500, 50 by default) and `JANUA_CRAWL_ALLOW_PRIVATE_NETWORK` (off by default), for reading websites as sources.
 - Text sources: the Admin API can add, change and delete pieces of text that the assistant answers from, at `/api/admin/knowledge-sources`. A text holds up to 30,000 characters, and all sources together up to 10,000 passages.
 - Website sources: `POST /api/admin/knowledge-sources` with `{ "type": "website", "url" }` adds a website, which the server reads in the background, one website at a time. The list of sources shows the progress. `POST /api/admin/knowledge-sources/:id/recrawl` reads it again, and answers use the old content until that has succeeded. A website that was not finished when the server stopped is read again at the next start.

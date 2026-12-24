@@ -74,7 +74,7 @@ The client makes an `ApiError` of everything a request can fail with, and its `m
 Forms use React Hook Form with a zod schema.
 
 - **Import `z` from `lib/zod.ts`**, not from `zod`. Zod's default setup tries to generate code, which the server's Content-Security-Policy forbids.
-- **The schema only stops what is pointless to send**, such as an empty question. Lengths and formats are checked by the server, and its message is shown. A second copy of those limits would drift from the first.
+- **The schema only stops what is pointless to send**, such as an empty question. Lengths and formats are checked by the server, and its message is shown. A second copy of those limits would drift from the first. The exceptions are in `source-schema.ts`: a pasted text over 30,000 characters is not sent only to be refused, and an address without `http` gets a message that says what to type, not the server's `url: Invalid URL`.
 - **A failed save keeps the form open with its text.** Close or reset it in `onSuccess`.
 
 **The business info form saves by itself**, with `use-auto-save.ts`. Its rules protect what the merchant types, so keep them when you change it:

@@ -41,6 +41,20 @@ export function parseQaPair(body: unknown): Pick<QaPair, "question" | "answer" |
   });
 }
 
+export function parseTextSource(body: unknown): { name: string; text: string } {
+  return parse(body, textSourceFields);
+}
+
+export function parseContentSource(
+  body: unknown,
+): { type: "text"; name: string; text: string } | { type: "website"; url: string } {
+  return parse(body, (fields, issues) => {
+    if (fields.type === "text") return { type: "text", ...textSourceFields(fields, issues) };
+    if (fields.type !== "website") issues.push("type: Invalid input");
+    return { type: "website", url: webAddress(fields.url, issues) };
+  });
+}
+
 export function parseLeadStatus(body: unknown): Pick<Lead, "status"> {
   return parse(body, (fields, issues) => {
     const status = LEAD_STATUSES.find((item) => item === fields.status);
@@ -75,6 +89,22 @@ function text(
   if (length < min) issues.push(`${path}: Too small: expected string to have >=${min} characters`);
   if (length > max) issues.push(`${path}: Too big: expected string to have <=${max} characters`);
   return result;
+}
+
+function textSourceFields(fields: Fields, issues: string[]): { name: string; text: string } {
+  return {
+    name: text(fields.name, "name", { min: 1, max: 160 }, issues),
+    text: text(fields.text, "text", { min: 1, max: 30_000 }, issues),
+  };
+}
+
+/** An http or https address. The API does not trim it. */
+function webAddress(value: unknown, issues: string[]): string {
+  if (typeof value !== "string" || !URL.canParse(value) || !/^https?:$/.test(new URL(value).protocol)) {
+    issues.push("url: Invalid URL");
+    return "";
+  }
+  return text(value, "url", { max: 2_000, isTrimmed: false }, issues);
 }
 
 /** Only a missing field gets the default. The API refuses null. */

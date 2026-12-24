@@ -52,6 +52,9 @@
   --color-tag-gray-fill: #edf0f6;
   --color-tag-gray-text: #5c6577;
   --color-tag-gray-line: rgb(52 62 92 / 16%);
+  --color-tag-red-fill: #fdecec;
+  --color-tag-red-text: #a32222;
+  --color-tag-red-line: rgb(163 34 34 / 22%);
 
   /* The edge of a white panel on the page, and the same with depth for a card that stands alone. */
   --shadow-panel: 0 0 0 1px rgb(52 62 92 / 6%);

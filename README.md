@@ -79,7 +79,7 @@ The default Admin password is `admin-key`. Change it before anyone else can reac
 Use Janua:
 
 1. Sign in with the Admin password.
-2. Open `Business Knowledge` and add business basics plus FAQ.
+2. Open `Business Knowledge` and add business basics plus FAQ. Under `Sources`, add your website or paste text, and the assistant answers from it too.
 3. Open `Website Widget` and copy the embed snippet.
 4. Paste the snippet into your website.
 5. Ask a test question, submit the lead form, and confirm the lead appears in `Lead Inbox`.
@@ -184,7 +184,7 @@ Without a provider setting, Janua uses `fake`, which returns a canned reply and 
 
 Janua finds FAQs and passages of your sources by the words of a question and, with Ollama or OpenAI, also by its meaning, so that "how much" finds a page about pricing. This takes a second, small model: `nomic-embed-text` for Ollama, which Janua downloads by itself (about 270 MB), and `text-embedding-3-small` for OpenAI. Set `JANUA_EMBEDDING_MODEL` to use another model of the same provider. `JANUA_SEARCH_MIN_SIMILARITY`, from 0 to 1, sets how similar in meaning a question and a text must be. Unset, it depends on the model: 0.35 for `text-embedding-3-small`, 0.55 for `nomic-embed-text` and 0.5 for others. Lower finds more, higher finds less that does not belong. To see how well a value suits your model, run `pnpm --filter @janua/api measure:similarity` in a [development setup](#development), with the variables of your provider set. After a change of model or provider, Janua processes the FAQs and passages again at startup, and finds them by words only until that is done. If the model does not work, answers go on with the search by words, and Janua keeps trying to process what is missing.
 
-When Janua reads a website for a source, `JANUA_CRAWL_MAX_PAGES` sets how many pages it reads at most: 50 by default, and up to 500. It refuses websites on private addresses, such as `localhost` or `192.168.1.10`, so that nobody can use it to look into the network that the server is in. If your own website is on such an address, set `JANUA_CRAWL_ALLOW_PRIVATE_NETWORK=true`. For now, websites can only be added through the Admin API (`POST /api/admin/knowledge-sources`), not on a page of the Admin.
+When Janua reads a website for a source, `JANUA_CRAWL_MAX_PAGES` sets how many pages it reads at most: 50 by default, and up to 500. It refuses websites on private addresses, such as `localhost` or `192.168.1.10`, so that nobody can use it to look into the network that the server is in. If your own website is on such an address, set `JANUA_CRAWL_ALLOW_PRIVATE_NETWORK=true`.
 
 Docker Compose reads environment variables from your shell and from `.env`. [`.env.example`](./.env.example) lists the common ones, including `JANUA_ADMIN_API_KEY` for the optional Admin API key and `JANUA_LEAD_WEBHOOK_URL` for lead notifications. Keep `OPENAI_API_KEY` there: it is not read from `config/agent-config.json`.
 

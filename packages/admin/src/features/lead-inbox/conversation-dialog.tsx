@@ -1,7 +1,7 @@
 import { Button } from "../../components/ui/button.js";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "../../components/ui/dialog.js";
 import { cn } from "../../lib/cn.js";
-import { formatDate } from "./format-date.js";
+import { formatDate } from "../../lib/format-date.js";
 import { useConversationMessages } from "./use-conversation-messages.js";
 
 /** Shows a conversation, and asks for its new messages, for as long as it is rendered. */

@@ -1,7 +1,15 @@
 import { http, HttpResponse } from "msw/http";
 import { setupServer, type SetupServer } from "msw/node";
-import type { BusinessInfo, ConversationMessage, Lead, QaPair } from "../src/lib/api.js";
-import { InvalidInput, parseBusinessInfo, parseLeadStatus, parseLogin, parseQaPair } from "./request-input.js";
+import type { BusinessInfo, ContentSource, ConversationMessage, Lead, QaPair } from "../src/lib/api.js";
+import {
+  InvalidInput,
+  parseBusinessInfo,
+  parseContentSource,
+  parseLeadStatus,
+  parseLogin,
+  parseQaPair,
+  parseTextSource,
+} from "./request-input.js";
 
 /** What the fake server stores. Tests may change it at any time. */
 export type FakeState = {
@@ -10,6 +18,9 @@ export type FakeState = {
   leads: Lead[];
   knowledge: QaPair[];
   businessInfo: BusinessInfo;
+  sources: ContentSource[];
+  searchByMeaning: boolean;
+  demoLeftOut: boolean;
   /** Messages by conversation id, oldest first. */
   messages: Record<string, ConversationMessage[]>;
   embedCode: string;
@@ -48,6 +59,9 @@ export function createFakeServer(seed: Partial<FakeState> = {}): {
     leads: [],
     knowledge: [],
     businessInfo: makeBusinessInfo(),
+    sources: [],
+    searchByMeaning: true,
+    demoLeftOut: false,
     messages: {},
     embedCode: `<script\n  src="https://janua.example/widget.js"\n  data-token="site-token-1"\n  defer\n></script>`,
     ...seed,
@@ -55,6 +69,7 @@ export function createFakeServer(seed: Partial<FakeState> = {}): {
   const requests: RecordedRequest[] = [];
   const failures: Failure[] = [];
   let nextFaqNumber = 1;
+  let nextSourceNumber = 1;
 
   function route(
     method: Method,
@@ -172,7 +187,51 @@ export function createFakeServer(seed: Partial<FakeState> = {}): {
       state.knowledge = state.knowledge.filter((item) => item.id !== id);
       return new HttpResponse(null, { status: 204 });
     }),
+    route("GET", "/api/admin/knowledge-sources", () =>
+      HttpResponse.json({
+        sources: [...state.sources].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+        searchByMeaning: state.searchByMeaning,
+        demoLeftOut: state.demoLeftOut,
+      }),
+    ),
+    route("POST", "/api/admin/knowledge-sources", ({ body }) => {
+      const input = parseContentSource(body);
+      const now = new Date().toISOString();
+      const source = makeSource({
+        ...(input.type === "website"
+          ? { type: "website", name: new URL(input.url).host, url: input.url, status: "waiting", passageCount: 0 }
+          : { type: "text", name: input.name, text: input.text }),
+        id: `source_created_${nextSourceNumber++}`,
+        createdAt: now,
+        updatedAt: now,
+      });
+      state.sources = [...state.sources, source];
+      return HttpResponse.json({ source }, { status: 201 });
+    }),
+    route("PUT", "/api/admin/knowledge-sources/:id", ({ id, body }) => {
+      const input = parseTextSource(body);
+      const found = state.sources.find((item) => item.id === id);
+      if (!found) return errorResponse(404, "NOT_FOUND", "Source not found");
+      if (found.type !== "text") return errorResponse(400, "REQUEST_INVALID", "Only a text source can be edited");
+      return HttpResponse.json({ source: changeSource(id, { ...input, updatedAt: new Date().toISOString() }) });
+    }),
+    route("POST", "/api/admin/knowledge-sources/:id/recrawl", ({ id }) => {
+      const found = state.sources.find((item) => item.id === id);
+      if (!found) return errorResponse(404, "NOT_FOUND", "Source not found");
+      if (found.type !== "website") return errorResponse(400, "REQUEST_INVALID", "Only a website can be read again");
+      return HttpResponse.json({ source: changeSource(id, { status: "waiting", error: undefined }) });
+    }),
+    route("DELETE", "/api/admin/knowledge-sources/:id", ({ id }) => {
+      if (!state.sources.some((item) => item.id === id)) return errorResponse(404, "NOT_FOUND", "Source not found");
+      state.sources = state.sources.filter((item) => item.id !== id);
+      return new HttpResponse(null, { status: 204 });
+    }),
   );
+
+  function changeSource(id: string, changes: Partial<ContentSource>): ContentSource | undefined {
+    state.sources = state.sources.map((item) => (item.id === id ? { ...item, ...changes } : item));
+    return state.sources.find((item) => item.id === id);
+  }
 
   return {
     server,
@@ -208,6 +267,24 @@ export function makeQaPair(overrides: Partial<QaPair> = {}): QaPair {
     question: "Do you take walk-ins?",
     answer: "Yes, on weekdays before noon.",
     tags: [],
+    createdAt: "2026-01-01T09:00:00.000Z",
+    updatedAt: "2026-01-01T09:00:00.000Z",
+    ...overrides,
+  };
+}
+
+/** A text source that is ready. Give a website its `type`, `url` and page counts. */
+export function makeSource(overrides: Partial<ContentSource> = {}): ContentSource {
+  return {
+    id: "source_1",
+    type: "text",
+    name: "Price list",
+    text: "A cleaning costs 90 dollars.",
+    status: "ready",
+    warnings: [],
+    pagesFound: 0,
+    pagesRead: 0,
+    passageCount: 1,
     createdAt: "2026-01-01T09:00:00.000Z",
     updatedAt: "2026-01-01T09:00:00.000Z",
     ...overrides,
