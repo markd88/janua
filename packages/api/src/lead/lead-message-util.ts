@@ -46,9 +46,10 @@ export function leadMessage(lead: LeadRecord, options: { kind: ChatKind; publicB
 }
 
 /**
- * The entities stop mentions, quotes and links with another text. Slack has no escape for its other marks. Three
- * backticks open a code block, which can span lines and so enclose Janua's own: a zero-width space between neighbours
- * prevents that. `*`, `_`, `~` and a single backtick stay, because they only change the look of the visitor's own line.
+ * The entities stop mentions and links with another text. Slack has no escape for its other marks. Three backticks
+ * open a code block, which can span lines and so enclose Janua's own: a zero-width space between neighbours prevents
+ * that. `*`, `_`, `~` and a single backtick stay, because they only change the look of the visitor's own line. A line
+ * of the message that starts with `>` may still show as a quote: the message is last, so it reaches nothing of Janua's.
  */
 function escapeForSlack(text: string): string {
   return text
