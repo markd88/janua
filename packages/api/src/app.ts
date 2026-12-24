@@ -32,7 +32,7 @@ import { createKnowledgeService } from "./knowledge/knowledge-service.js";
 import { createPassageDao } from "./knowledge/passage-dao.js";
 import { createRetrievalService } from "./knowledge/retrieval-service.js";
 import { createSourceDao } from "./knowledge/source-dao.js";
-import type { Crawler } from "./knowledge/source-job.js";
+import type { Crawler } from "./knowledge/source-job-service.js";
 import { createSourceService } from "./knowledge/source-service.js";
 import { createLeadApi } from "./lead/lead-api.js";
 import { createLeadDao } from "./lead/lead-dao.js";

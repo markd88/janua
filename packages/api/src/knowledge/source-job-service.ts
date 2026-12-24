@@ -10,6 +10,12 @@ import type { SourceDao } from "./source-dao.js";
 const PROGRESS_INTERVAL_MS = 1_000;
 const RECRAWL_FAILED_WARNING = "The last re-crawl failed: ";
 
+/** The numbers of a source that say how far its reading has come. */
+interface Progress {
+  pagesFound: number;
+  pagesRead: number;
+}
+
 export type Crawler = ReturnType<typeof createCrawler>;
 
 /** The pages were read but cannot be used. The message is written for the merchant. */
@@ -18,7 +24,7 @@ class UnusablePagesError extends Error {
 }
 
 /** Reads websites one at a time, in the order they were added, and turns their pages into passages. */
-export function createSourceJob({
+export function createSourceJobService({
   sourceDao,
   passageDao,
   retrievalService,
@@ -61,27 +67,36 @@ export function createSourceJob({
   async function read(id: string): Promise<boolean> {
     const abort = new AbortController();
     current = { id, abort };
+    const progress: Progress = { pagesFound: 0, pagesRead: 0 };
     try {
-      await replacePassages(id, abort.signal);
+      await replacePassages(id, abort.signal, progress);
       return true;
     } catch (error) {
-      if (!abort.signal.aborted) recordFailure(id, error);
+      if (!abort.signal.aborted) recordFailure(id, error, progress);
       return false;
     } finally {
       current = undefined;
     }
   }
 
-  async function replacePassages(id: string, signal: AbortSignal): Promise<void> {
+  /** Keeps `progress` up to date, also when it fails. */
+  async function replacePassages(id: string, signal: AbortSignal, progress: Progress): Promise<void> {
     const url = sourceDao.get(id)?.url;
     if (!url) throw new Error("The source to read has no address");
     sourceDao.setState(id, { status: "reading" });
 
+    const writeProgress = createProgressWriter(id, signal, progress);
+    let isCrawling = true;
     const { pages, pagesFound, ...result } = await crawler.crawl(url, {
       signal,
-      onProgress: createProgressWriter(id, signal),
+      // A page can still arrive after a crawl has ended at its time limit.
+      onProgress: (found, read) => {
+        if (isCrawling) writeProgress(found, read);
+      },
     });
+    isCrawling = false;
     signal.throwIfAborted();
+    Object.assign(progress, { pagesFound, pagesRead: pages.length });
     const { passages, isCutOff } = await passagesOf(pages, signal);
     if (passages.length === 0) {
       throw new UnusablePagesError(
@@ -102,31 +117,32 @@ export function createSourceJob({
         );
       }
       passageDao.replaceForSource(id, passages);
-      sourceDao.update(id, { status: "ready", warnings, pagesFound, pagesRead: pages.length });
+      sourceDao.update(id, { status: "ready", warnings, ...progress });
     });
   }
 
-  /** Writes at most once a second, however many pages are read. */
-  function createProgressWriter(id: string, signal: AbortSignal) {
+  /** Writes to the database at most once a second, however many pages are read. */
+  function createProgressWriter(id: string, signal: AbortSignal, progress: Progress) {
     let writtenAt = -Infinity;
     return (pagesFound: number, pagesRead: number): void => {
       const now = performance.now();
-      // A page can still arrive after a crawl has ended at its time limit.
-      const isOver = signal.aborted || current?.abort.signal !== signal;
-      if (isOver || now - writtenAt < PROGRESS_INTERVAL_MS) return;
+      // The same goes for one that has failed or was aborted.
+      if (signal.aborted || current?.abort.signal !== signal) return;
+      Object.assign(progress, { pagesFound, pagesRead });
+      if (now - writtenAt < PROGRESS_INTERVAL_MS) return;
       writtenAt = now;
-      sourceDao.setState(id, { pagesFound, pagesRead });
+      sourceDao.setState(id, progress);
     };
   }
 
   /** A source that has passages from an earlier reading stays in use. */
-  function recordFailure(id: string, error: unknown): void {
+  function recordFailure(id: string, error: unknown, progress: Progress): void {
     logFailure("knowledge.crawl_failed", error, { sourceId: id });
     const source = sourceDao.get(id);
     if (!source) return;
     const reason = describeFailure(error);
     if (source.passageCount === 0) {
-      sourceDao.setState(id, { status: "failed", error: reason });
+      sourceDao.setState(id, { status: "failed", error: reason, ...progress });
       return;
     }
     const warnings = source.warnings.filter((warning) => !warning.startsWith(RECRAWL_FAILED_WARNING));

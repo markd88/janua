@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CrawlError } from "../src/clients/crawler/crawler-client.js";
+import { htmlToText } from "../src/clients/crawler/html-to-text.js";
 import { closeDatabase, openDatabase } from "../src/db/database.js";
 import { createPassageDao } from "../src/knowledge/passage-dao.js";
 import { createSourceDao } from "../src/knowledge/source-dao.js";
@@ -125,6 +126,33 @@ describe("reading a website", () => {
     expect(await settled(id)).toMatchObject({ status: "failed", error: "The site did not answer", warnings: [] });
   });
 
+  it("keeps the final numbers of pages when it fails, also those that were not written while it was read", async () => {
+    vi.useFakeTimers({ toFake: ["performance"] });
+    const { sourceService, crawl, settled } = setUp();
+    const { id } = sourceService.addWebsite(URL);
+    const { progress, fail } = await crawl(0);
+
+    progress(10, 1);
+    progress(12, 7);
+    fail(new CrawlError("The site did not answer"));
+
+    expect(await settled(id)).toMatchObject({ status: "failed", pagesFound: 12, pagesRead: 7 });
+  });
+
+  it("keeps the numbers of the finished crawl when a page still arrives after it", async () => {
+    const { sourceService, crawl, settled } = setUp();
+    const { id } = sourceService.addWebsite(URL);
+    const { progress, finish } = await crawl(0);
+
+    finish([MASSAGE, SAUNA], { pagesFound: 5 });
+    // After the crawl has been taken over, and before its passages are stored.
+    await Promise.resolve();
+    await Promise.resolve();
+    progress(9, 9);
+
+    expect(await settled(id)).toMatchObject({ status: "ready", pagesFound: 5, pagesRead: 2 });
+  });
+
   it("does not show the text of an unexpected error, and logs that there was one", async () => {
     const { sourceService, crawl, settled } = setUp();
     const { id } = sourceService.addWebsite(URL);
@@ -146,6 +174,8 @@ describe("reading a website", () => {
 
     expect(await settled(id)).toMatchObject({
       status: "failed",
+      pagesFound: 1,
+      pagesRead: 0,
       error:
         "No readable text was found on this website. Pages that only show their content after running JavaScript cannot be read.",
     });
@@ -222,6 +252,32 @@ describe("reading a website", () => {
     const { status, error, passageCount } = await settled(other.id);
     expect({ status, passageCount }).toEqual({ status: "failed", passageCount: 0 });
     expect(error).toContain("10,000 passages");
+  });
+
+  it("stores little for a page whose title and heading are enormous", async () => {
+    const { addRead, passageDao } = setUp();
+    const text = Array.from(
+      { length: 11_000 },
+      (_, index) => `Sentence number ${index} is about sails and ropes, and one of very many.`,
+    );
+    const html = `<title>${"t".repeat(500_000)}</title><h2>${"h ".repeat(150_000)}</h2><p>${text.join(" ")}</p>`;
+    const page = await htmlToText(html, new AbortController().signal);
+
+    const { id, passageCount } = await addRead([{ ...SAUNA, title: page.title, sections: page.sections }]);
+
+    expect(passageCount).toBeGreaterThan(500);
+    const stored = passageDao.listToEmbed(id, "any");
+    const characters = stored.map(
+      ({ pageTitle, heading, content }) => pageTitle.length + heading.length + content.length,
+    );
+    expect(characters.reduce((sum, count) => sum + count, 0)).toBeLessThan(2_000_000);
+  });
+
+  it("names a website by its host, cut to 200 characters", () => {
+    const { sourceService } = setUp();
+    const host = `${Array.from({ length: 4 }, () => "a".repeat(60)).join(".")}.com`;
+
+    expect(sourceService.addWebsite(`https://${host}/`).name).toBe(`${host.slice(0, 199)}…`);
   });
 
   it("is ready with a warning when embedding fails", async () => {
@@ -428,6 +484,15 @@ describe("stopping and starting the server", () => {
     await after.settled(second.id);
     expect(after.crawler.crawls.map(({ url }) => url)).toEqual(["https://a.example/", "https://b.example/"]);
     expect(after.source(first.id)).toMatchObject({ status: "ready", passageCount: 1 });
+  });
+
+  it("logs a database error when it looks for unfinished websites, and does not throw", () => {
+    const { db, sourceService } = setUp();
+    closeDatabase(db);
+
+    expect(() => sourceService.resumeUnfinished()).not.toThrow();
+
+    expect(log.mock.calls.join()).toContain("knowledge.resume_failed");
   });
 
   it("does not touch the database after it was stopped", async () => {

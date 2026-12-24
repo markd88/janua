@@ -1,5 +1,7 @@
 import { normalizeUrl } from "../clients/crawler/normalize-url.js";
 import { BadRequestError, NotFoundError } from "../common/error/app-error.js";
+import { logFailure } from "../common/error/log-failure.js";
+import { cutTitle } from "../common/text/cut-title.js";
 import { chunkText, sectionsFromPlainText } from "./chunk-text.js";
 import {
   MAX_PASSAGES_IN_TOTAL,
@@ -12,7 +14,7 @@ import {
 import type { PassageDao } from "./passage-dao.js";
 import type { RetrievalService } from "./retrieval-service.js";
 import type { SourceDao } from "./source-dao.js";
-import { createSourceJob, type Crawler } from "./source-job.js";
+import { createSourceJobService, type Crawler } from "./source-job-service.js";
 
 export type SourceService = ReturnType<typeof createSourceService>;
 
@@ -27,7 +29,7 @@ export function createSourceService({
   retrievalService: RetrievalService;
   crawler: Crawler;
 }) {
-  const job = createSourceJob({ sourceDao, passageDao, retrievalService, crawler });
+  const job = createSourceJobService({ sourceDao, passageDao, retrievalService, crawler });
 
   /** Cuts a text into passages. Throws BadRequestError if there are none, or more than there is room for. */
   function passagesOfText({ name, text }: TextSourceInput, replacedCount: number): PassageDraft[] {
@@ -67,7 +69,7 @@ export function createSourceService({
     }
     const isAdded = sourceDao.list().some((source) => source.url && isSameWebsite(new URL(source.url), url));
     if (isAdded) throw new BadRequestError("This website is already a source");
-    const source = sourceDao.create({ type: "website", name: url.host, url: url.href, status: "waiting" });
+    const source = sourceDao.create({ type: "website", name: cutTitle(url.host), url: url.href, status: "waiting" });
     job.enqueue(source.id);
     return source;
   }
@@ -111,9 +113,16 @@ export function createSourceService({
       return { ...get(id), status: "waiting" };
     },
 
-    /** Call at startup: reads the websites that the last run of the server did not finish, from the beginning. */
+    /**
+     * Call at startup: reads the websites that the last run of the server did not finish, from the beginning. Never
+     * throws: the server can do without them until its next start.
+     */
     resumeUnfinished(): void {
-      for (const id of sourceDao.listUnfinishedIds()) job.enqueue(id);
+      try {
+        for (const id of sourceDao.listUnfinishedIds()) job.enqueue(id);
+      } catch (error) {
+        logFailure("knowledge.resume_failed", error);
+      }
     },
 
     /** Ends the reading of websites. */
