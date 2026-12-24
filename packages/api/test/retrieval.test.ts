@@ -813,8 +813,8 @@ describe("search by meaning", () => {
 
   it.each([
     ["text-embedding-3-small", 0.35],
-    ["nomic-embed-text", 0.55],
-    ["nomic-embed-text:v1.5", 0.55],
+    ["nomic-embed-text", 0.5],
+    ["nomic-embed-text:v1.5", 0.5],
     ["all-minilm", 0.5],
   ])("asks of %s a similarity of %d", (model, threshold) => {
     expect(minSimilarityFor(model)).toBe(threshold);
@@ -1079,7 +1079,7 @@ describe("embedding the sources", () => {
     await before.retrievalService.reembedOutdated();
     const llm = new FakeEmbedder();
     llm.embeddingModel = "fake-embedding-2";
-    const spa = setUp(llm, before.db);
+    const spa = setUp(llm, before.db, 0.35);
 
     expect((await spa.retrievalService.search("how much")).matched).toBe(false);
     expect((await spa.retrievalService.search("massage")).matched).toBe(true);
@@ -1094,6 +1094,23 @@ describe("embedding the sources", () => {
     const embeddedBefore = llm.embedded.length;
     await spa.retrievalService.reembedOutdated();
     expect(llm.embedded.slice(embeddedBefore).join()).not.toMatch(/massage|Pets/);
+  });
+
+  it("gives a text that is only somewhat similar to the model, without counting it as found", async () => {
+    const similarities = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9];
+    const results = [];
+    for (const minSimilarity of similarities) {
+      const spa = setUp(new FakeEmbedder(), undefined, minSimilarity);
+      await spa.sourceService.add(PRICING);
+      const { items, matched } = await spa.retrievalService.search("how much");
+      results.push(`${items.length > 0 ? "given" : "left out"}, ${matched ? "found" : "not found"}`);
+    }
+
+    // The text is clearly found while the minimum is 0.1 below how similar it is, then only given, then left out.
+    const firstGivenOnly = results.indexOf("given, not found");
+    expect(results.slice(0, firstGivenOnly).every((result) => result === "given, found")).toBe(true);
+    expect(firstGivenOnly).toBeGreaterThan(0);
+    expect(results[firstGivenOnly + 1]).toBe("left out, not found");
   });
 
   it("warns the sources without vectors when the model fails at startup", async () => {

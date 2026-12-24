@@ -8,7 +8,7 @@ import type { PassageDao } from "./passage-dao.js";
 import { isSameWord, isStrongMatch, questionWords, wordsOf } from "./question-words-util.js";
 import { fuseRanks } from "./rank-fusion.js";
 import type { SourceDao } from "./source-dao.js";
-import { minSimilarityFor } from "./similarity-threshold-util.js";
+import { CLEAR_MATCH_MARGIN, minSimilarityFor } from "./similarity-threshold-util.js";
 import { createVectorIndex } from "./vector-index.js";
 
 const WORD_SEARCH_LIMIT = 20;
@@ -87,8 +87,11 @@ export function createRetrievalService({
     indexedModel = model;
   }
 
-  /** The keys of the nearest FAQs and passages, nearest first. None if the question cannot be embedded in time. */
-  async function searchByMeaning(question: string): Promise<string[]> {
+  /**
+   * The keys of the nearest FAQs and passages, nearest first, and whether each is clearly about the question. None if
+   * the question cannot be embedded in time.
+   */
+  async function searchByMeaning(question: string): Promise<Array<{ key: string; isClear: boolean }>> {
     if (!embed || !currentModel) return [];
     if (!knowledgeDao.hasVectors(currentModel) && !passageDao.hasVectors(currentModel)) return [];
     try {
@@ -97,7 +100,9 @@ export function createRetrievalService({
       );
       loadIndex(model);
       const threshold = minSimilarity ?? minSimilarityFor(model);
-      return index.search(vectors[0], MEANING_SEARCH_LIMIT, threshold).map(({ key }) => key);
+      return index
+        .search(vectors[0], MEANING_SEARCH_LIMIT, threshold)
+        .map(({ key, similarity }) => ({ key, isClear: similarity >= threshold + CLEAR_MATCH_MARGIN }));
     } catch (error) {
       logFailure("knowledge.search_failed", error, { step: "meaning" });
       return [];
@@ -217,7 +222,8 @@ export function createRetrievalService({
      * `matched` says whether there are any of the first.
      */
     async search(question: string): Promise<{ items: SearchResult[]; matched: boolean }> {
-      const nearestKeys = await searchByMeaning(question);
+      const nearest = await searchByMeaning(question);
+      const nearestKeys = nearest.map(({ key }) => key);
 
       // Nothing is awaited from here on, so all of it is read from the same state of the database.
       const pairs = knowledgeDao.list();
@@ -239,7 +245,7 @@ export function createRetrievalService({
         ...faqsFound.filter(({ places }) => isStrongMatch(places)).map(({ pair }) => faqKey(pair.id)),
         ...[...passageWords].filter(([, places]) => isStrongMatch(places)).map(([id]) => passageKey(id)),
       ]);
-      const matchesByMeaning = new Set(nearestKeys);
+      const matchesByMeaning = new Set(nearest.filter(({ isClear }) => isClear).map(({ key }) => key));
       const results = fuseRanks<RetrievedItem>([
         faqsFound.map(({ pair }) => rankFaq(pair)),
         passagesFound.map(rankPassage),

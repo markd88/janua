@@ -532,6 +532,7 @@ pause "Continue?"
 
 stage "Download the Ollama model"
 say "This can take a while the first time."
+note "Janua also downloads a second, small model by itself when it starts (nomic-embed-text, about 270 MB)."
 say "This runs: docker compose --profile ollama exec -T ollama ollama pull $OLLAMA_MODEL"
 if [[ "$COMPOSE_AVAILABLE" == "true" ]]; then
   if confirm_yes "Pull or verify $OLLAMA_MODEL now?"; then
