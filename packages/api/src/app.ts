@@ -60,7 +60,8 @@ export function createServices({
   config,
   db,
   llm,
-  notify = deliverLeadWebhook,
+  notify = (url, lead) =>
+    deliverLeadWebhook(url, lead, { allowPrivateNetwork: config.leadCapture.webhookAllowPrivateNetwork }),
   crawler = createCrawler({ ...config.crawl, userAgent: crawlerUserAgent() }),
 }: AppDependencies) {
   const trace = new AgentTraceLogger({

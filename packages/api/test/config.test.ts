@@ -72,7 +72,7 @@ describe("loadConfig", () => {
         openaiModel: "gpt-4o-mini",
       },
       crawl: { maxPages: 50, allowPrivateNetwork: false },
-      leadCapture: { webhookUrl: "" },
+      leadCapture: { webhookUrl: "", webhookAllowPrivateNetwork: false },
       prompts: DEFAULT_PROMPT_TEMPLATES,
       trace: { enabled: false, raw: false },
       conversationCleanup: { enabled: true, intervalMs: 3_600_000 },
@@ -156,6 +156,7 @@ describe("loadConfig", () => {
         "JANUA_SEARCH_MIN_SIMILARITY",
         "JANUA_CRAWL_MAX_PAGES",
         "JANUA_CRAWL_ALLOW_PRIVATE_NETWORK",
+        "JANUA_LEAD_WEBHOOK_ALLOW_PRIVATE_NETWORK",
       ]),
     );
 
@@ -202,6 +203,23 @@ describe("loadConfig", () => {
         expect.stringMatching(/^JANUA_LEAD_WEBHOOK_URL: /),
         expect.stringContaining("agent-config.json: leadCapture.webhookUrl: "),
       ]);
+    },
+  );
+
+  test.each(["http://localhost:5678/lead", "http://127.0.0.1:5678/lead", "http://100.64.0.1/lead"])(
+    "the webhook URL %s needs the setting for private addresses, which the error names",
+    (url) => {
+      const setting = "JANUA_LEAD_WEBHOOK_ALLOW_PRIVATE_NETWORK";
+      const path = writeAgentConfig({ leadCapture: { webhookUrl: url } });
+
+      for (const env of [{ JANUA_LEAD_WEBHOOK_URL: url }, { JANUA_AGENT_CONFIG_PATH: path }]) {
+        expect(issuesOf(env)).toEqual([expect.stringContaining(setting)]);
+        expect(issuesOf({ ...env, [setting]: "false" })).toEqual([expect.stringContaining(setting)]);
+        expect(loadConfig({ ...env, [setting]: "true" }, { cwd: dir }).leadCapture).toMatchObject({
+          webhookUrl: url,
+          webhookAllowPrivateNetwork: true,
+        });
+      }
     },
   );
 
@@ -350,7 +368,11 @@ describe("loadConfig", () => {
       ollamaBaseUrl: "http://ollama.internal:11434",
       ollamaModel: "qwen2.5:7b",
     });
-    expect(config.leadCapture).toEqual({ triggerWords: ["book demo"], webhookUrl: "https://hooks.example/file" });
+    expect(config.leadCapture).toEqual({
+      triggerWords: ["book demo"],
+      webhookUrl: "https://hooks.example/file",
+      webhookAllowPrivateNetwork: false,
+    });
     expect(config.prompts["prompt.system"]).toBe("Internal prompt for {{business_name}}.");
     expect(config.prompts["prompt.handoff"]).toBe(DEFAULT_PROMPT_TEMPLATES["prompt.handoff"]);
   });

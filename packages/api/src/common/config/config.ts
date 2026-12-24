@@ -66,14 +66,18 @@ const publicUrl = z
   })
   .optional();
 
+type WebhookUrlCheck = (value: string | undefined, context: z.RefinementCtx) => void;
+
 /** Applies the rules of the webhook client at startup, so that a bad URL does not fail on every lead instead. */
-function checkWebhookUrl(value: string | undefined, context: z.RefinementCtx): void {
-  if (value === undefined) return;
-  try {
-    assertSafeWebhookUrl(value);
-  } catch (error) {
-    context.addIssue({ code: "custom", message: error instanceof Error ? error.message : "Invalid URL" });
-  }
+function createWebhookUrlCheck(options: { allowPrivateNetwork: boolean }): WebhookUrlCheck {
+  return (value, context) => {
+    if (value === undefined) return;
+    try {
+      assertSafeWebhookUrl(value, options);
+    } catch (error) {
+      context.addIssue({ code: "custom", message: error instanceof Error ? error.message : "Invalid URL" });
+    }
+  };
 }
 
 const providerName = z.enum(LLM_PROVIDERS, { error: `must be one of ${LLM_PROVIDERS.join(", ")}` }).optional();
@@ -114,7 +118,8 @@ const envSchema = z.object({
   JANUA_SEARCH_MIN_SIMILARITY: fraction,
   JANUA_CRAWL_MAX_PAGES: integer(1, 500),
   JANUA_CRAWL_ALLOW_PRIVATE_NETWORK: flag,
-  JANUA_LEAD_WEBHOOK_URL: text.superRefine(checkWebhookUrl),
+  JANUA_LEAD_WEBHOOK_URL: text,
+  JANUA_LEAD_WEBHOOK_ALLOW_PRIVATE_NETWORK: flag,
   JANUA_INTENT_TRIGGER_WORDS: text,
   JANUA_AGENT_TRACE: flag,
   JANUA_AGENT_TRACE_RAW: flag,
@@ -131,30 +136,31 @@ const fileText = z
   .optional();
 
 // Strict, so that a misspelled key is reported instead of ignored.
-const agentFileSchema = z.strictObject({
-  admin: z.strictObject({ password: fileText }).optional(),
-  llm: z
-    .strictObject({
-      provider: providerName,
-      ollamaBaseUrl: fileText,
-      ollamaModel: fileText,
-      openaiBaseUrl: fileText,
-      openaiModel: fileText,
-    })
-    .optional(),
-  leadCapture: z
-    .strictObject({
-      triggerWords: z
-        .array(z.string())
-        .transform((words) => words.map((word) => word.trim()).filter(Boolean))
-        .optional(),
-      webhookUrl: fileText.superRefine(checkWebhookUrl),
-    })
-    .optional(),
-  prompts: z.partialRecord(z.enum(PROMPT_TEMPLATE_KEYS), fileText).optional(),
-});
+const createAgentFileSchema = (checkWebhookUrl: WebhookUrlCheck) =>
+  z.strictObject({
+    admin: z.strictObject({ password: fileText }).optional(),
+    llm: z
+      .strictObject({
+        provider: providerName,
+        ollamaBaseUrl: fileText,
+        ollamaModel: fileText,
+        openaiBaseUrl: fileText,
+        openaiModel: fileText,
+      })
+      .optional(),
+    leadCapture: z
+      .strictObject({
+        triggerWords: z
+          .array(z.string())
+          .transform((words) => words.map((word) => word.trim()).filter(Boolean))
+          .optional(),
+        webhookUrl: fileText.superRefine(checkWebhookUrl),
+      })
+      .optional(),
+    prompts: z.partialRecord(z.enum(PROMPT_TEMPLATE_KEYS), fileText).optional(),
+  });
 
-type AgentFile = z.infer<typeof agentFileSchema>;
+type AgentFile = z.infer<ReturnType<typeof createAgentFileSchema>>;
 
 /** Builds the whole configuration from `env` and the files it points to. Never reads `process.env`. */
 export function loadConfig(env: NodeJS.ProcessEnv, options: { cwd?: string } = {}): AppConfig {
@@ -168,7 +174,9 @@ export function loadConfig(env: NodeJS.ProcessEnv, options: { cwd?: string } = {
     if (trimmed) set[name] = trimmed;
   }
 
-  const parsedEnv = envSchema.safeParse(set);
+  const webhookAllowPrivateNetwork = flag.safeParse(set.JANUA_LEAD_WEBHOOK_ALLOW_PRIVATE_NETWORK).data ?? false;
+  const checkWebhookUrl = createWebhookUrlCheck({ allowPrivateNetwork: webhookAllowPrivateNetwork });
+  const parsedEnv = envSchema.extend({ JANUA_LEAD_WEBHOOK_URL: text.superRefine(checkWebhookUrl) }).safeParse(set);
   if (!parsedEnv.success) issues.push(...describeIssues(parsedEnv.error));
 
   const databasePath = set.JANUA_DB_PATH ?? resolve(cwd, "data/janua.db");
@@ -176,7 +184,9 @@ export function loadConfig(env: NodeJS.ProcessEnv, options: { cwd?: string } = {
   const configDir = set.JANUA_CONFIG_DIR ?? resolve(cwd, "config");
   const agentConfigPath = set.JANUA_AGENT_CONFIG_PATH ?? join(configDir, "agent-config.json");
   const sourcePath = existsSync(resolve(cwd, agentConfigPath)) ? agentConfigPath : undefined;
-  const file = sourcePath ? readAgentFile(resolve(cwd, sourcePath), issues) : {};
+  const file = sourcePath
+    ? readAgentFile(resolve(cwd, sourcePath), createAgentFileSchema(checkWebhookUrl), issues)
+    : {};
   const keyFile = set.JANUA_ADMIN_KEY_FILE ?? join(dataDir, "admin-key");
   const apiKey = set.JANUA_ADMIN_API_KEY ?? readKeyFile(resolve(cwd, keyFile), issues);
 
@@ -236,6 +246,7 @@ export function loadConfig(env: NodeJS.ProcessEnv, options: { cwd?: string } = {
       triggerWords:
         file.leadCapture?.triggerWords ?? splitList(vars.JANUA_INTENT_TRIGGER_WORDS) ?? DEFAULT_TRIGGER_WORDS,
       webhookUrl: file.leadCapture?.webhookUrl ?? vars.JANUA_LEAD_WEBHOOK_URL ?? "",
+      webhookAllowPrivateNetwork,
     },
     prompts: mergePrompts(file.prompts),
     trace: {
@@ -260,7 +271,7 @@ function describeIssues(error: z.ZodError, prefix = ""): string[] {
   });
 }
 
-function readAgentFile(path: string, issues: string[]): AgentFile {
+function readAgentFile(path: string, schema: ReturnType<typeof createAgentFileSchema>, issues: string[]): AgentFile {
   let json: unknown;
   try {
     json = JSON.parse(readFileSync(path, "utf8"));
@@ -269,7 +280,7 @@ function readAgentFile(path: string, issues: string[]): AgentFile {
     return {};
   }
 
-  const parsed = agentFileSchema.safeParse(json);
+  const parsed = schema.safeParse(json);
   if (parsed.success) return parsed.data;
   issues.push(...describeIssues(parsed.error, `${path}: `));
   return {};

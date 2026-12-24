@@ -43,7 +43,7 @@ export interface AppConfig {
     minSimilarity?: number;
   };
   crawl: { maxPages: number; allowPrivateNetwork: boolean };
-  leadCapture: { triggerWords: string[]; webhookUrl: string };
+  leadCapture: { triggerWords: string[]; webhookUrl: string; webhookAllowPrivateNetwork: boolean };
   prompts: PromptTemplates;
   trace: { enabled: boolean; raw: boolean; path?: string };
   conversationCleanup: { enabled: boolean; intervalMs: number };

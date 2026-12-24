@@ -170,6 +170,7 @@ The limits slow abuse down but do not stop it:
 
 - **One address can keep going all day** at the rates above: by default 60 chat messages and 60 lead forms every minute. One chat message can cause up to three model requests.
 - **Every accepted lead form calls your webhook**, if you have set one, so fake leads reach whatever is behind it.
+- **The webhook does not go to local and private addresses** written in its URL or in a redirect, unless you set `JANUA_LEAD_WEBHOOK_ALLOW_PRIVATE_NETWORK=true`. Only turn this on when the webhook target is a service you run.
 - **The database grows with anonymous requests.** They create conversations, messages and leads. By default, conversations are deleted 30 days after their last activity. Leads are never deleted. Watch the free disk space.
 - **Someone with many addresses** is limited only by what your server can handle. Use a strong Admin password, and set a spending limit with your model provider.
 
@@ -230,6 +231,8 @@ Janua finds FAQs and passages of your sources by the words of a question and, wi
 The settings for reading websites are described in [Teach the assistant from your website](#teach-the-assistant-from-your-website).
 
 Docker Compose reads environment variables from your shell and from `.env`. [`.env.example`](./.env.example) lists the common ones, including `JANUA_ADMIN_API_KEY` for the optional Admin API key and `JANUA_LEAD_WEBHOOK_URL` for lead notifications. Keep `OPENAI_API_KEY` there: it is not read from `config/agent-config.json`.
+
+If your CRM or automation tool runs on the same machine or private network, the webhook URL may have an address such as `http://192.168.1.10:5678/lead`. Janua refuses such a URL at startup until you also set `JANUA_LEAD_WEBHOOK_ALLOW_PRIVATE_NETWORK=true` (off by default). In Docker, `localhost` is Janua's own container: use `host.docker.internal` for the host with Docker Desktop, or the name of a service on the same Docker network. Those names work without the setting.
 
 Copy the example config only when you need server-side customization for prompts, trigger words, provider settings, Admin password, or lead webhooks:
 

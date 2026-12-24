@@ -1,10 +1,12 @@
+import http from "node:http";
 import type { Hono } from "hono";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { WebhookResponseError } from "../src/clients/webhook/webhook-client.js";
 import { createConversationDao } from "../src/conversation/conversation-dao.js";
 import { openDatabase, type Database } from "../src/db/database.js";
 import { createLeadDao } from "../src/lead/lead-dao.js";
 import type { LeadNotifier, LeadRecord } from "../src/lead/lead-types.js";
+import { listen } from "./public-network.js";
 import { adminHeaders, createTestApp } from "./test-app.js";
 
 afterEach(() => {
@@ -168,6 +170,26 @@ describe("Lead API", () => {
 
     expect(response.status).toBe(201);
     expect(delivered[0]?.url).toBe("https://hooks.example/startup-configured");
+  });
+
+  it("sends the lead to a service on this machine when the setting allows that", async () => {
+    const received: string[] = [];
+    const server = http.createServer(async (request, response) => {
+      for await (const chunk of request) received.push(String(chunk));
+      response.end();
+    });
+    onTestFinished(() => void server.close());
+    const { app } = createTestApp({
+      env: {
+        JANUA_LEAD_WEBHOOK_URL: `http://127.0.0.1:${await listen(server)}/lead`,
+        JANUA_LEAD_WEBHOOK_ALLOW_PRIVATE_NETWORK: "true",
+      },
+    });
+
+    const result = await submitLead(app, { conversationId: "conv_webhook_local", name: "Ada", message: "Call me" });
+
+    expect(result).toMatchObject({ notificationStatus: "sent" });
+    expect(JSON.parse(received.join(""))).toMatchObject({ event: "lead.captured", lead: { name: "Ada" } });
   });
 
   it("records and logs failed lead webhook delivery errors", async () => {

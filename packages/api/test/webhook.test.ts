@@ -1,5 +1,42 @@
-import { describe, expect, it } from "vitest";
-import { assertSafeWebhookUrl } from "../src/clients/webhook/webhook-client.js";
+import dns from "node:dns";
+import http from "node:http";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { assertSafeWebhookUrl, deliverWebhook } from "../src/clients/webhook/webhook-client.js";
+import { listen } from "./public-network.js";
+
+const SETTING = "JANUA_LEAD_WEBHOOK_ALLOW_PRIVATE_NETWORK";
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+type Received = { method?: string; url?: string; contentType?: string; body: string };
+
+/** A receiver on this machine that answers with `redirects[path]`, or else with 200, and records what it gets. */
+async function startReceiver(redirects: Record<string, { status: number; location: string }> = {}) {
+  const received: Received[] = [];
+  const server = http.createServer(async (request, response) => {
+    let body = "";
+    for await (const chunk of request) body += String(chunk);
+    received.push({ method: request.method, url: request.url, contentType: request.headers["content-type"], body });
+    const redirect = redirects[request.url ?? ""];
+    response.writeHead(redirect?.status ?? 200, redirect && { Location: redirect.location }).end();
+  });
+  onTestFinished(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  return { port: await listen(server), received };
+}
+
+/** Makes every host name lead to this machine, as a name such as host.docker.internal does. */
+function resolveNamesHere(): void {
+  vi.spyOn(dns, "lookup").mockImplementation(((_hostname: string, options: { all?: boolean }, callback: unknown) => {
+    const answer = callback as (error: null, address: unknown, family?: number) => void;
+    if (options.all) answer(null, [{ address: "127.0.0.1", family: 4 }]);
+    else answer(null, "127.0.0.1", 4);
+  }) as never);
+}
 
 describe("LeadWebhook", () => {
   it("rejects local and private network targets by default", () => {
@@ -18,13 +55,82 @@ describe("LeadWebhook", () => {
     }
   });
 
-  it("looks only at the address as written, and allows a private one when told to", () => {
+  it("names the setting that allows a refused address", () => {
+    for (const host of ["localhost", "127.0.0.1", "100.64.0.1"]) {
+      expect(() => assertSafeWebhookUrl(`http://${host}/hooks`), host).toThrow(SETTING);
+    }
+  });
+
+  it("allows local and private addresses when told to, and nothing else", () => {
+    const allowed = { allowPrivateNetwork: true };
+    for (const host of ["localhost", "127.0.0.1", "10.0.0.1", "100.64.0.1", "[::1]"]) {
+      expect(() => assertSafeWebhookUrl(`http://${host}/hooks`, allowed), host).not.toThrow();
+    }
+    expect(() => assertSafeWebhookUrl("ftp://127.0.0.1/hooks", allowed)).toThrow("must use http or https");
+    expect(() => assertSafeWebhookUrl("http://ada:secret@127.0.0.1/hooks", allowed)).toThrow("username or password");
+  });
+
+  it("looks only at the address as written", () => {
     expect(() => assertSafeWebhookUrl("http://host.docker.internal/hooks")).not.toThrow();
-    expect(() => assertSafeWebhookUrl("http://10.0.0.1/hooks", { allowPrivateNetwork: true })).not.toThrow();
     expect(() => assertSafeWebhookUrl("http://8.8.8.8/hooks")).not.toThrow();
   });
 
   it("allows public HTTP(S) webhook targets", () => {
     expect(() => assertSafeWebhookUrl("https://hooks.example/leads")).not.toThrow();
+  });
+});
+
+describe("deliverWebhook", () => {
+  const JSON_POST = { method: "POST", contentType: "application/json", body: '{"name":"Ada"}' };
+
+  it("sends to a local address only when told to", async () => {
+    const { port, received } = await startReceiver();
+    const url = `http://127.0.0.1:${port}/lead`;
+
+    await expect(deliverWebhook(url, { name: "Ada" })).rejects.toThrow(SETTING);
+    expect(received).toEqual([]);
+
+    await deliverWebhook(url, { name: "Ada" }, { allowPrivateNetwork: true });
+    expect(received).toEqual([{ ...JSON_POST, url: "/lead" }]);
+  });
+
+  it("follows a redirect to a private address only when told to", async () => {
+    resolveNamesHere();
+    const target = await startReceiver();
+    const location = `http://127.0.0.1:${target.port}/inside`;
+    const { port } = await startReceiver({ "/lead": { status: 307, location } });
+    const url = `http://hooks.example:${port}/lead`;
+
+    await expect(deliverWebhook(url, { name: "Ada" })).rejects.toThrow(SETTING);
+    expect(target.received).toEqual([]);
+
+    await deliverWebhook(url, { name: "Ada" }, { allowPrivateNetwork: true });
+    expect(target.received).toEqual([{ ...JSON_POST, url: "/inside" }]);
+  });
+
+  it.each([
+    [301, { method: "GET", contentType: undefined, body: "" }],
+    [302, { method: "GET", contentType: undefined, body: "" }],
+    [303, { method: "GET", contentType: undefined, body: "" }],
+    [307, JSON_POST],
+    [308, JSON_POST],
+  ])("follows a public redirect with status %i as fetch does", async (status, expected) => {
+    resolveNamesHere();
+    const { port, received } = await startReceiver({ "/lead": { status, location: "/moved" } });
+
+    await deliverWebhook(`http://hooks.example:${port}/lead`, { name: "Ada" });
+
+    expect(received).toEqual([
+      { ...JSON_POST, url: "/lead" },
+      { ...expected, url: "/moved" },
+    ]);
+  });
+
+  it("gives up on redirects that never end", async () => {
+    resolveNamesHere();
+    const { port, received } = await startReceiver({ "/lead": { status: 307, location: "/lead" } });
+
+    await expect(deliverWebhook(`http://hooks.example:${port}/lead`, {})).rejects.toThrow("redirects more than");
+    expect(received).toHaveLength(21);
   });
 });

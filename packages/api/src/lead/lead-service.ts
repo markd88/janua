@@ -101,9 +101,13 @@ export function createLeadService({
 }
 
 /** The default `notify`: posts the lead to the webhook. */
-export async function deliverLeadWebhook(url: string, lead: LeadRecord): Promise<void> {
+export async function deliverLeadWebhook(
+  url: string,
+  lead: LeadRecord,
+  options: { allowPrivateNetwork: boolean },
+): Promise<void> {
   const event: LeadCapturedEvent = { event: "lead.captured", occurredAt: new Date().toISOString(), lead };
-  await deliverWebhook(url, event);
+  await deliverWebhook(url, event, options);
 }
 
 function assertRequiredFields(input: LeadFormInput, form: LeadFormConfig): void {
