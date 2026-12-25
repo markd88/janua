@@ -2,7 +2,7 @@
 
 import { client } from './client.gen.js';
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client/index.js';
-import type { AdminLoginData, AdminLoginErrors, AdminLoginResponses, AdminLogoutData, AdminLogoutErrors, AdminLogoutResponses, CountLeadsData, CountLeadsErrors, CountLeadsResponses, CreateContentSourceData, CreateContentSourceErrors, CreateContentSourceResponses, CreateQaPairData, CreateQaPairErrors, CreateQaPairResponses, DeleteContentSourceData, DeleteContentSourceErrors, DeleteContentSourceResponses, DeleteLeadData, DeleteLeadErrors, DeleteLeadResponses, DeleteQaPairData, DeleteQaPairErrors, DeleteQaPairResponses, ExportLeadsData, ExportLeadsErrors, ExportLeadsResponses, GetAdminSessionData, GetAdminSessionErrors, GetAdminSessionResponses, GetAdminSettingsData, GetAdminSettingsErrors, GetAdminSettingsResponses, GetBusinessInfoData, GetBusinessInfoErrors, GetBusinessInfoResponses, GetContentSourceData, GetContentSourceErrors, GetContentSourceResponses, GetJobQueueData, GetJobQueueErrors, GetJobQueueResponses, GetLeadNotificationsData, GetLeadNotificationsErrors, GetLeadNotificationsResponses, GetSiteSettingsData, GetSiteSettingsErrors, GetSiteSettingsResponses, GetWidgetSettingsData, GetWidgetSettingsErrors, GetWidgetSettingsResponses, ListContentSourcesData, ListContentSourcesErrors, ListContentSourcesResponses, ListConversationMessagesData, ListConversationMessagesErrors, ListConversationMessagesResponses, ListLeadsData, ListLeadsErrors, ListLeadsResponses, ListQaPairsData, ListQaPairsErrors, ListQaPairsResponses, NotifyLeadData, NotifyLeadErrors, NotifyLeadResponses, RecrawlContentSourceData, RecrawlContentSourceErrors, RecrawlContentSourceResponses, SaveLeadNotificationsData, SaveLeadNotificationsErrors, SaveLeadNotificationsResponses, SaveWidgetSettingsData, SaveWidgetSettingsErrors, SaveWidgetSettingsResponses, TestLeadNotificationData, TestLeadNotificationErrors, TestLeadNotificationResponses, UpdateBusinessInfoData, UpdateBusinessInfoErrors, UpdateBusinessInfoResponses, UpdateContentSourceData, UpdateContentSourceErrors, UpdateContentSourceResponses, UpdateLeadStatusData, UpdateLeadStatusErrors, UpdateLeadStatusResponses, UpdateQaPairData, UpdateQaPairErrors, UpdateQaPairResponses } from './types.gen.js';
+import type { AdminLoginData, AdminLoginErrors, AdminLoginResponses, AdminLogoutData, AdminLogoutErrors, AdminLogoutResponses, CountLeadsData, CountLeadsErrors, CountLeadsResponses, CreateContentSourceData, CreateContentSourceErrors, CreateContentSourceResponses, CreateQaPairData, CreateQaPairErrors, CreateQaPairResponses, DeleteContentSourceData, DeleteContentSourceErrors, DeleteContentSourceResponses, DeleteLeadData, DeleteLeadErrors, DeleteLeadResponses, DeleteQaPairData, DeleteQaPairErrors, DeleteQaPairResponses, ExportLeadsData, ExportLeadsErrors, ExportLeadsResponses, GetAdminSessionData, GetAdminSessionErrors, GetAdminSessionResponses, GetAdminSettingsData, GetAdminSettingsErrors, GetAdminSettingsResponses, GetAssistantSettingsData, GetAssistantSettingsErrors, GetAssistantSettingsResponses, GetBusinessInfoData, GetBusinessInfoErrors, GetBusinessInfoResponses, GetContentSourceData, GetContentSourceErrors, GetContentSourceResponses, GetJobQueueData, GetJobQueueErrors, GetJobQueueResponses, GetLeadNotificationsData, GetLeadNotificationsErrors, GetLeadNotificationsResponses, GetSiteSettingsData, GetSiteSettingsErrors, GetSiteSettingsResponses, GetWidgetSettingsData, GetWidgetSettingsErrors, GetWidgetSettingsResponses, ListContentSourcesData, ListContentSourcesErrors, ListContentSourcesResponses, ListConversationMessagesData, ListConversationMessagesErrors, ListConversationMessagesResponses, ListLeadsData, ListLeadsErrors, ListLeadsResponses, ListQaPairsData, ListQaPairsErrors, ListQaPairsResponses, NotifyLeadData, NotifyLeadErrors, NotifyLeadResponses, RecrawlContentSourceData, RecrawlContentSourceErrors, RecrawlContentSourceResponses, SaveAssistantSettingsData, SaveAssistantSettingsErrors, SaveAssistantSettingsResponses, SaveLeadNotificationsData, SaveLeadNotificationsErrors, SaveLeadNotificationsResponses, SaveWidgetSettingsData, SaveWidgetSettingsErrors, SaveWidgetSettingsResponses, TestLeadNotificationData, TestLeadNotificationErrors, TestLeadNotificationResponses, UpdateBusinessInfoData, UpdateBusinessInfoErrors, UpdateBusinessInfoResponses, UpdateContentSourceData, UpdateContentSourceErrors, UpdateContentSourceResponses, UpdateLeadStatusData, UpdateLeadStatusErrors, UpdateLeadStatusResponses, UpdateQaPairData, UpdateQaPairErrors, UpdateQaPairResponses } from './types.gen.js';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -17,6 +17,48 @@ export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends 
      */
     meta?: keyof ClientMeta extends never ? Record<string, unknown> : ClientMeta;
 };
+
+/**
+ * Get the prompts and trigger words
+ */
+export const getAssistantSettings = <ThrowOnError extends boolean = true>(options?: Options<GetAssistantSettingsData, ThrowOnError>): RequestResult<GetAssistantSettingsResponses, GetAssistantSettingsErrors, ThrowOnError, 'data'> => (options?.client ?? client).get<GetAssistantSettingsResponses, GetAssistantSettingsErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    security: [
+        {
+            in: 'cookie',
+            name: 'janua_admin_session',
+            type: 'apiKey'
+        },
+        { name: 'X-API-Key', type: 'apiKey' },
+        { scheme: 'bearer', type: 'http' }
+    ],
+    url: '/api/admin/assistant-settings',
+    ...options
+});
+
+/**
+ * Replace the prompts and trigger words
+ *
+ * Takes effect from the next message on.
+ */
+export const saveAssistantSettings = <ThrowOnError extends boolean = true>(options: Options<SaveAssistantSettingsData, ThrowOnError>): RequestResult<SaveAssistantSettingsResponses, SaveAssistantSettingsErrors, ThrowOnError, 'data'> => (options.client ?? client).put<SaveAssistantSettingsResponses, SaveAssistantSettingsErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    security: [
+        {
+            in: 'cookie',
+            name: 'janua_admin_session',
+            type: 'apiKey'
+        },
+        { name: 'X-API-Key', type: 'apiKey' },
+        { scheme: 'bearer', type: 'http' }
+    ],
+    url: '/api/admin/assistant-settings',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
 
 /**
  * Get the business info

@@ -1,0 +1,81 @@
+import { z } from "zod";
+import {
+  DEFAULT_PROMPTS,
+  findPlaceholders,
+  PROMPT_PLACEHOLDERS,
+  REQUIRED_PLACEHOLDERS,
+  type PromptName,
+} from "./prompt-templates.js";
+
+function promptSchema(name: PromptName, description: string) {
+  const required = REQUIRED_PLACEHOLDERS[name];
+  return z
+    .string()
+    .trim()
+    .min(1)
+    .max(4_000)
+    .superRefine((prompt, context) => {
+      const used = findPlaceholders(prompt);
+      if (required && !used.includes(required)) {
+        context.addIssue({ code: "custom", message: `Keep {{${required}}} in this prompt` });
+      }
+      for (const placeholder of used) {
+        if (PROMPT_PLACEHOLDERS.some((known) => known === placeholder)) continue;
+        context.addIssue({ code: "custom", message: `Unknown placeholder {{${placeholder}}}` });
+      }
+    })
+    .meta({ description });
+}
+
+/** What the merchant chooses about how the assistant behaves. */
+export const assistantSettingsSchema = z
+  .strictObject({
+    prompts: z
+      .strictObject({
+        system: promptSchema("system", "Who the assistant is, its tone and the length of its answers."),
+        knowledgeInjection: promptSchema(
+          "knowledgeInjection",
+          "Brings in what Janua knows. Must contain `{{knowledge_context}}`.",
+        ),
+        antiHallucination: promptSchema("antiHallucination", "What the assistant must not invent."),
+        leadCapture: promptSchema("leadCapture", "When to ask for contact details."),
+        handoff: promptSchema("handoff", "What to say when a person has to help."),
+      })
+      .meta({
+        description:
+          "Joined in this order into one system prompt. Each may use " +
+          `${PROMPT_PLACEHOLDERS.map((name) => `\`{{${name}}}\``).join(", ")}; any other placeholder is refused.`,
+      }),
+    triggerWords: z
+      .array(z.string().trim().min(1).max(80))
+      .max(50)
+      .refine(
+        (words) => new Set(words.map((word) => word.toLowerCase())).size === words.length,
+        "Words must not repeat",
+      )
+      .meta({
+        description:
+          "A message that contains one of them, ignoring case, brings up the lead form. If there is none, only the " +
+          "model decides.",
+      }),
+  })
+  .meta({ id: "AssistantSettings" });
+
+export type AssistantSettings = z.infer<typeof assistantSettingsSchema>;
+
+export const DEFAULT_ASSISTANT_SETTINGS: AssistantSettings = {
+  prompts: DEFAULT_PROMPTS,
+  triggerWords: ["talk to someone", "get a quote", "interested", "contact me", "book", "appointment", "pricing"],
+};
+
+export const assistantSettingsAnswerSchema = z
+  .object({
+    settings: assistantSettingsSchema,
+    defaults: assistantSettingsSchema,
+  })
+  .meta({
+    id: "AssistantSettingsAnswer",
+    description: "`defaults` is what each setting is until the merchant changes it.",
+  });
+
+export type AssistantSettingsAnswer = z.infer<typeof assistantSettingsAnswerSchema>;

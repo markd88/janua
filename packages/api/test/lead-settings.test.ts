@@ -208,7 +208,7 @@ describe("an address in its old place", () => {
     const db = openDatabase(":memory:");
 
     for (let start = 0; start < 2; start++) {
-      const { app } = createTestApp({ db, config: { oldSettings: { webhookUrl } } });
+      const { app } = createTestApp({ db, config: { oldSettings: { webhookUrl, triggerWords: [], prompts: [] } } });
       expect(await read(app)).toMatchObject(expected);
     }
 

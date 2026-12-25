@@ -4,10 +4,6 @@ import type { ConversationMessage } from "../conversation/conversation-types.js"
 import type { LlmClient, Message } from "../clients/llm/llm-types.js";
 import type { LeadCaptureDecision } from "./chat-types.js";
 
-export interface LeadCaptureFlowOptions {
-  triggerWords: string[];
-}
-
 export interface LeadCaptureDecisionInput {
   message: string;
   history: ConversationMessage[];
@@ -15,39 +11,22 @@ export interface LeadCaptureDecisionInput {
   llm: LlmClient;
 }
 
-export class LeadCaptureFlow {
-  constructor(private readonly options: LeadCaptureFlowOptions) {}
-
-  shouldCapture(message: string): boolean {
-    const normalized = message.toLowerCase();
-    return this.options.triggerWords.some((word) => normalized.includes(word.toLowerCase()));
+/** A trigger word decides at once. Without one, the model is asked. */
+export async function decideLeadCapture({
+  triggerWords,
+  ...input
+}: LeadCaptureDecisionInput & { triggerWords: string[] }): Promise<LeadCaptureDecision> {
+  const message = input.message.toLowerCase();
+  if (triggerWords.some((word) => message.includes(word.toLowerCase()))) {
+    return { shouldCapture: true, reason: "trigger_word" };
   }
 
-  async decideCapture(input: LeadCaptureDecisionInput): Promise<LeadCaptureDecision> {
-    if (this.shouldCapture(input.message)) {
-      return { shouldCapture: true, reason: "trigger_word" };
-    }
-
-    const aiDecision = await judgeLeadIntent(input);
-    if (aiDecision.shouldCapture) {
-      return { shouldCapture: true, reason: "ai_judgement", detail: aiDecision.reason };
-    }
-
-    return { shouldCapture: false, reason: "none", detail: aiDecision.reason };
+  const aiDecision = await judgeLeadIntent(input);
+  if (aiDecision.shouldCapture) {
+    return { shouldCapture: true, reason: "ai_judgement", detail: aiDecision.reason };
   }
-}
 
-export function parseTriggerWords(raw: string | undefined): string[] {
-  if (!raw) return [];
-  try {
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter((word): word is string => typeof word === "string") : [];
-  } catch {
-    return raw
-      .split(",")
-      .map((word) => word.trim())
-      .filter(Boolean);
-  }
+  return { shouldCapture: false, reason: "none", detail: aiDecision.reason };
 }
 
 async function judgeLeadIntent(input: LeadCaptureDecisionInput): Promise<{ shouldCapture: boolean; reason: string }> {

@@ -33,6 +33,46 @@ export type AdminSettings = {
     site: SiteSettings;
 };
 
+export type AssistantSettings = {
+    /**
+     * Joined in this order into one system prompt. Each may use `{{business_name}}`, `{{business_info_json}}`, `{{knowledge_context}}`, `{{user_message}}`; any other placeholder is refused.
+     */
+    prompts: {
+        /**
+         * What the assistant must not invent.
+         */
+        antiHallucination: string;
+        /**
+         * What to say when a person has to help.
+         */
+        handoff: string;
+        /**
+         * Brings in what Janua knows. Must contain `{{knowledge_context}}`.
+         */
+        knowledgeInjection: string;
+        /**
+         * When to ask for contact details.
+         */
+        leadCapture: string;
+        /**
+         * Who the assistant is, its tone and the length of its answers.
+         */
+        system: string;
+    };
+    /**
+     * A message that contains one of them, ignoring case, brings up the lead form. If there is none, only the model decides.
+     */
+    triggerWords: Array<string>;
+};
+
+/**
+ * `defaults` is what each setting is until the merchant changes it.
+ */
+export type AssistantSettingsAnswer = {
+    defaults: AssistantSettings;
+    settings: AssistantSettings;
+};
+
 export type BusinessInfo = {
     address: string;
     businessName: string;
@@ -318,6 +358,88 @@ export type WidgetSettings = {
     showSources: boolean;
     suggestedQuestions: Array<string>;
 };
+
+export type GetAssistantSettingsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/admin/assistant-settings';
+};
+
+export type GetAssistantSettingsErrors = {
+    /**
+     * The site token, session, API key or password is missing or wrong.
+     */
+    401: Error;
+    /**
+     * The request comes from another origin.
+     */
+    403: Error;
+    /**
+     * Too many requests. The X-RateLimit-Reset header says when to try again.
+     */
+    429: Error;
+    /**
+     * Unexpected server error.
+     */
+    500: Error;
+};
+
+export type GetAssistantSettingsError = GetAssistantSettingsErrors[keyof GetAssistantSettingsErrors];
+
+export type GetAssistantSettingsResponses = {
+    /**
+     * The settings in use, and the defaults.
+     */
+    200: AssistantSettingsAnswer;
+};
+
+export type GetAssistantSettingsResponse = GetAssistantSettingsResponses[keyof GetAssistantSettingsResponses];
+
+export type SaveAssistantSettingsData = {
+    body: AssistantSettings;
+    path?: never;
+    query?: never;
+    url: '/api/admin/assistant-settings';
+};
+
+export type SaveAssistantSettingsErrors = {
+    /**
+     * The request is invalid.
+     */
+    400: Error;
+    /**
+     * The site token, session, API key or password is missing or wrong.
+     */
+    401: Error;
+    /**
+     * The request comes from another origin.
+     */
+    403: Error;
+    /**
+     * The request body is larger than 100 KB.
+     */
+    413: Error;
+    /**
+     * Too many requests. The X-RateLimit-Reset header says when to try again.
+     */
+    429: Error;
+    /**
+     * Unexpected server error.
+     */
+    500: Error;
+};
+
+export type SaveAssistantSettingsError = SaveAssistantSettingsErrors[keyof SaveAssistantSettingsErrors];
+
+export type SaveAssistantSettingsResponses = {
+    /**
+     * The saved settings, and the defaults.
+     */
+    200: AssistantSettingsAnswer;
+};
+
+export type SaveAssistantSettingsResponse = SaveAssistantSettingsResponses[keyof SaveAssistantSettingsResponses];
 
 export type GetBusinessInfoData = {
     body?: never;

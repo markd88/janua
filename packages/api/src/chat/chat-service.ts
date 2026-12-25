@@ -16,10 +16,11 @@ import {
   type GroundingAssessment,
   type QuestionSignals,
 } from "./answer-assessment-util.js";
+import type { AssistantSettingsService } from "./assistant-settings-service.js";
 import { traceIntent, tracePrompt } from "./chat-trace-util.js";
 import type { ChatEvent, ChatRequest } from "./chat-types.js";
 import { classifyBusinessIntent, type BusinessIntentResult } from "./intent-service.js";
-import { LeadCaptureFlow } from "./lead-intent-service.js";
+import { decideLeadCapture } from "./lead-intent-service.js";
 import { buildPromptMessages, type BuiltPromptMessages } from "./prompt-config.js";
 
 const DEDUPE_WINDOW_MS = 30_000;
@@ -32,6 +33,7 @@ export interface ChatServiceDependencies {
   knowledgeService: KnowledgeService;
   conversationService: ConversationService;
   dailyCountService: DailyCountService;
+  assistantSettingsService: AssistantSettingsService;
   config: AppConfig;
   trace: AgentTraceLogger;
 }
@@ -49,6 +51,7 @@ interface AnswerContext {
   prompt: BuiltPromptMessages;
   questionSignals: QuestionSignals;
   grounding: GroundingAssessment;
+  triggerWords: string[];
 }
 
 export function createChatService({
@@ -57,11 +60,10 @@ export function createChatService({
   knowledgeService,
   conversationService,
   dailyCountService,
+  assistantSettingsService,
   config,
   trace: traceLogger,
 }: ChatServiceDependencies) {
-  const leadFlow = new LeadCaptureFlow({ triggerWords: config.leadCapture.triggerWords });
-
   function openConversation({ input, trace }: Turn): void {
     try {
       siteService.assertSiteToken(input.siteToken);
@@ -148,7 +150,7 @@ export function createChatService({
 
   async function* streamAnswer(turn: Turn, context: AnswerContext): AsyncGenerator<ChatEvent> {
     const { input, trace } = turn;
-    const { history, businessInfo, prompt, questionSignals, grounding } = context;
+    const { history, businessInfo, prompt, questionSignals, grounding, triggerWords } = context;
     let content = "";
     let chunkCount = 0;
     let totalTokens: number | undefined;
@@ -183,7 +185,7 @@ export function createChatService({
       });
       yield { type: "sources", sources: prompt.sources };
 
-      const decision = await leadFlow.decideCapture({ message: input.message, history, businessInfo, llm });
+      const decision = await decideLeadCapture({ message: input.message, history, businessInfo, llm, triggerWords });
       trace.event("lead.decision", { shouldCapture: decision.shouldCapture, reason: decision.reason });
       if (decision.shouldCapture) {
         dailyCountService.count("lead_form_shown");
@@ -254,7 +256,8 @@ export function createChatService({
         { history: history.map(({ role, content }) => ({ role, content })) },
       );
 
-      // Read once, before the first model call, so the whole turn sees the same knowledge.
+      // Read once, before the first model call, so the whole turn sees the same settings and knowledge.
+      const { prompts, triggerWords } = assistantSettingsService.get();
       const { context: knowledge, matchedByWords, ...known } = await knowledgeService.buildContext(message);
       const { businessInfo, qaPairs } = known;
 
@@ -268,15 +271,15 @@ export function createChatService({
         knowledge,
         userMessage: message,
         history,
-        getSetting: (key) => config.prompts[key as keyof typeof config.prompts],
+        prompts,
       });
       const grounding = assessGrounding({
         questionSignals,
         sourcesCount: prompt.sources.length,
         knowledgeChars: prompt.knowledgePrompt.length,
       });
-      tracePrompt(trace, { businessInfo, qaTotal: qaPairs.length, prompt, grounding, config });
-      return streamAnswer(turn, { history, businessInfo, prompt, questionSignals, grounding });
+      tracePrompt(trace, { businessInfo, qaTotal: qaPairs.length, prompt, grounding, prompts });
+      return streamAnswer(turn, { history, businessInfo, prompt, questionSignals, grounding, triggerWords });
     },
   };
 }

@@ -3,7 +3,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { hashPassword } from "../src/admin-auth/password-util.js";
-import { DEFAULT_PROMPT_TEMPLATES } from "../src/common/config/prompt-templates.js";
 import { ConfigError, loadConfig } from "../src/common/config/config.js";
 
 // The format of a scrypt hash: 64 bytes as base64url.
@@ -73,13 +72,11 @@ describe("loadConfig", () => {
       },
       crawl: { maxPages: 50, allowPrivateNetwork: false },
       leadCapture: { webhookAllowPrivateNetwork: false },
-      prompts: DEFAULT_PROMPT_TEMPLATES,
       trace: { enabled: false, raw: false },
       conversationCleanup: { enabled: true, intervalMs: 3_600_000 },
       staticDirs: {},
     });
-    expect(config.leadCapture.triggerWords).toContain("pricing");
-    expect(config.oldSettings.webhookUrl).toEqual([]);
+    expect(config.oldSettings).toEqual({ webhookUrl: [], triggerWords: [], prompts: [] });
     expect(config.sourcePath).toBeUndefined();
     // Each provider has its own default.
     expect(config.llm.embeddingModel).toBeUndefined();
@@ -124,8 +121,11 @@ describe("loadConfig", () => {
       chatRateLimit: { max: 5 },
       adminLoginRateLimit: { max: 3, trustProxy: true },
       admin: { apiKey: "api-secret" },
-      leadCapture: { triggerWords: ["demo", "quote"], webhookAllowPrivateNetwork: true },
-      oldSettings: { webhookUrl: [{ value: "https://hooks.example/env", place: "JANUA_LEAD_WEBHOOK_URL" }] },
+      leadCapture: { webhookAllowPrivateNetwork: true },
+      oldSettings: {
+        webhookUrl: [{ value: "https://hooks.example/env", place: "JANUA_LEAD_WEBHOOK_URL" }],
+        triggerWords: [{ value: ["demo", "quote"], place: "JANUA_INTENT_TRIGGER_WORDS" }],
+      },
       llm: { embeddingModel: "all-minilm" },
       search: { minSimilarity: 0.6 },
       crawl: { maxPages: 500, allowPrivateNetwork: true },
@@ -313,7 +313,11 @@ describe("loadConfig", () => {
     );
 
     const config = loadConfig(
-      { JANUA_LLM_PROVIDER: "fake", JANUA_LEAD_WEBHOOK_URL: "https://hooks.example/env" },
+      {
+        JANUA_LLM_PROVIDER: "fake",
+        JANUA_LEAD_WEBHOOK_URL: "https://hooks.example/env",
+        JANUA_INTENT_TRIGGER_WORDS: "demo",
+      },
       { cwd: dir },
     );
 
@@ -323,21 +327,27 @@ describe("loadConfig", () => {
       ollamaBaseUrl: "http://ollama.internal:11434",
       ollamaModel: "qwen2.5:7b",
     });
-    expect(config.leadCapture).toEqual({
-      triggerWords: ["book demo"],
-      webhookAllowPrivateNetwork: false,
-    });
+    expect(config.leadCapture).toEqual({ webhookAllowPrivateNetwork: false });
     // The first one wins.
     expect(config.oldSettings.webhookUrl).toEqual([
       { value: "https://hooks.example/file", place: "agent-config.json: leadCapture.webhookUrl" },
       { value: "https://hooks.example/env", place: "JANUA_LEAD_WEBHOOK_URL" },
     ]);
-    expect(config.prompts["prompt.system"]).toBe("Internal prompt for {{business_name}}.");
-    expect(config.prompts["prompt.handoff"]).toBe(DEFAULT_PROMPT_TEMPLATES["prompt.handoff"]);
+    expect(config.oldSettings.triggerWords).toEqual([
+      { value: ["book demo"], place: "agent-config.json: leadCapture.triggerWords" },
+      { value: ["demo"], place: "JANUA_INTENT_TRIGGER_WORDS" },
+    ]);
+    expect(config.oldSettings.prompts).toEqual([
+      { value: { "prompt.system": "Internal prompt for {{business_name}}." }, place: "agent-config.json: prompts" },
+    ]);
   });
 
   test("empty strings in agent-config.json count as unset", () => {
-    const path = writeAgentConfig({ admin: { password: "" }, leadCapture: { webhookUrl: "" } });
+    const path = writeAgentConfig({
+      admin: { password: "" },
+      leadCapture: { webhookUrl: "" },
+      prompts: { "prompt.system": " " },
+    });
 
     const config = loadConfig(
       { JANUA_AGENT_CONFIG_PATH: path, JANUA_LEAD_WEBHOOK_URL: "https://hooks.example/env" },
@@ -346,6 +356,15 @@ describe("loadConfig", () => {
 
     expect(config.admin.password).toBe("");
     expect(config.oldSettings.webhookUrl.map(({ value }) => value)).toEqual(["https://hooks.example/env"]);
+    expect(config.oldSettings.prompts).toEqual([]);
+  });
+
+  test("an empty list of trigger words in agent-config.json counts as set", () => {
+    const path = writeAgentConfig({ leadCapture: { triggerWords: [] } });
+
+    expect(loadConfig({ JANUA_AGENT_CONFIG_PATH: path }, { cwd: dir }).oldSettings.triggerWords).toEqual([
+      { value: [], place: "agent-config.json: leadCapture.triggerWords" },
+    ]);
   });
 
   test("the old variable names are ignored", () => {

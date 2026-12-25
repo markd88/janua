@@ -1,16 +1,24 @@
 import { describe, expect, it } from "vitest";
-import { LeadCaptureFlow, parseTriggerWords } from "../src/chat/lead-intent-service.js";
+import { decideLeadCapture } from "../src/chat/lead-intent-service.js";
+import { FakeLlmClient } from "../src/clients/llm/fake-client.js";
+import { DEMO_BUSINESS_INFO } from "../src/knowledge/knowledge-types.js";
 import { createLeadDao } from "../src/lead/lead-dao.js";
 import { createTestApp } from "./test-app.js";
 
-describe("LeadCaptureFlow", () => {
-  it("detects trigger words and deduplicates same email within 24h", () => {
+describe("decideLeadCapture", () => {
+  it("detects trigger words and deduplicates same email within 24h", async () => {
     const { db, services } = createTestApp();
     const { leadService } = services;
-    const flow = new LeadCaptureFlow({ triggerWords: parseTriggerWords('["get a quote"]') });
     const visitor = { conversationId: "conv_1", visitorId: "visitor_1", siteToken: "dev-site-token" };
 
-    expect(flow.shouldCapture("I want to get a quote")).toBe(true);
+    const decision = await decideLeadCapture({
+      message: "I want to get a quote",
+      history: [],
+      businessInfo: DEMO_BUSINESS_INFO,
+      llm: new FakeLlmClient(),
+      triggerWords: ["Get a quote"],
+    });
+    expect(decision).toEqual({ shouldCapture: true, reason: "trigger_word" });
 
     const first = leadService.submit({
       ...visitor,

@@ -1,4 +1,3 @@
-import type { PromptTemplates } from "./prompt-templates.js";
 import type { RateLimitOptions } from "../http/rate-limit.js";
 
 /** The Admin password until another one is set. There is no default Admin API key. */
@@ -50,13 +49,18 @@ export interface AppConfig {
     minSimilarity?: number;
   };
   crawl: { maxPages: number; allowPrivateNetwork: boolean };
-  leadCapture: { triggerWords: string[]; webhookAllowPrivateNetwork: boolean };
-  prompts: PromptTemplates;
+  leadCapture: { webhookAllowPrivateNetwork: boolean };
   /**
    * Only read to copy them into the database once. Each lists every old place that has a value, the one that wins
-   * first: the file before the environment. An empty value is none.
+   * first: the file before the environment. An empty text is none. An empty list of trigger words is a value: it says that
+   * only the model decides.
    */
-  oldSettings: { webhookUrl: OldSetting<string>[] };
+  oldSettings: {
+    webhookUrl: OldSetting<string>[];
+    triggerWords: OldSetting<string[]>[];
+    /** With the keys of the file, such as `prompt.system`. */
+    prompts: OldSetting<Record<string, string>>[];
+  };
   trace: { enabled: boolean; raw: boolean; path?: string };
   conversationCleanup: { enabled: boolean; intervalMs: number };
   staticDirs: { admin?: string; widget?: string };

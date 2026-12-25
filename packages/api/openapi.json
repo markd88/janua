@@ -95,6 +95,86 @@
         ],
         "type": "object"
       },
+      "AssistantSettings": {
+        "additionalProperties": false,
+        "properties": {
+          "prompts": {
+            "additionalProperties": false,
+            "description": "Joined in this order into one system prompt. Each may use `{{business_name}}`, `{{business_info_json}}`, `{{knowledge_context}}`, `{{user_message}}`; any other placeholder is refused.",
+            "properties": {
+              "antiHallucination": {
+                "description": "What the assistant must not invent.",
+                "maxLength": 4000,
+                "minLength": 1,
+                "type": "string"
+              },
+              "handoff": {
+                "description": "What to say when a person has to help.",
+                "maxLength": 4000,
+                "minLength": 1,
+                "type": "string"
+              },
+              "knowledgeInjection": {
+                "description": "Brings in what Janua knows. Must contain `{{knowledge_context}}`.",
+                "maxLength": 4000,
+                "minLength": 1,
+                "type": "string"
+              },
+              "leadCapture": {
+                "description": "When to ask for contact details.",
+                "maxLength": 4000,
+                "minLength": 1,
+                "type": "string"
+              },
+              "system": {
+                "description": "Who the assistant is, its tone and the length of its answers.",
+                "maxLength": 4000,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "system",
+              "knowledgeInjection",
+              "antiHallucination",
+              "leadCapture",
+              "handoff"
+            ],
+            "type": "object"
+          },
+          "triggerWords": {
+            "description": "A message that contains one of them, ignoring case, brings up the lead form. If there is none, only the model decides.",
+            "items": {
+              "maxLength": 80,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 50,
+            "type": "array"
+          }
+        },
+        "required": [
+          "prompts",
+          "triggerWords"
+        ],
+        "type": "object"
+      },
+      "AssistantSettingsAnswer": {
+        "description": "`defaults` is what each setting is until the merchant changes it.",
+        "properties": {
+          "defaults": {
+            "$ref": "#/components/schemas/AssistantSettings"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/AssistantSettings"
+          }
+        },
+        "required": [
+          "settings",
+          "defaults"
+        ],
+        "type": "object"
+      },
       "BusinessInfo": {
         "properties": {
           "address": {
@@ -1185,6 +1265,179 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/admin/assistant-settings": {
+      "get": {
+        "operationId": "getAssistantSettings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantSettingsAnswer"
+                }
+              }
+            },
+            "description": "The settings in use, and the defaults."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The site token, session, API key or password is missing or wrong."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request comes from another origin."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Too many requests. The X-RateLimit-Reset header says when to try again."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unexpected server error."
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "adminApiKey": []
+          },
+          {
+            "adminBearer": []
+          }
+        ],
+        "summary": "Get the prompts and trigger words",
+        "tags": [
+          "Chat"
+        ]
+      },
+      "put": {
+        "description": "Takes effect from the next message on.",
+        "operationId": "saveAssistantSettings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssistantSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantSettingsAnswer"
+                }
+              }
+            },
+            "description": "The saved settings, and the defaults."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The site token, session, API key or password is missing or wrong."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request comes from another origin."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request body is larger than 100 KB."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Too many requests. The X-RateLimit-Reset header says when to try again."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unexpected server error."
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "adminApiKey": []
+          },
+          {
+            "adminBearer": []
+          }
+        ],
+        "summary": "Replace the prompts and trigger words",
+        "tags": [
+          "Chat"
+        ]
+      }
+    },
     "/api/admin/business-info": {
       "get": {
         "operationId": "getBusinessInfo",

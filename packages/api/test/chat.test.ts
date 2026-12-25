@@ -5,7 +5,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createChatRateLimitKeyResolver } from "../src/chat/chat-api.js";
 import { fallbackRedirectMessage } from "../src/chat/intent-service.js";
 import { LlmRequestError, type ChatChunk, type LlmClient, type Message } from "../src/clients/llm/llm-types.js";
-import { DEFAULT_PROMPT_TEMPLATES } from "../src/common/config/prompt-templates.js";
 import { AgentTraceTurn } from "../src/common/trace/agent-trace.js";
 import { DEMO_BUSINESS_INFO } from "../src/knowledge/knowledge-types.js";
 import { createPassageDao } from "../src/knowledge/passage-dao.js";
@@ -266,7 +265,7 @@ describe("Chat API", () => {
       "We offer relaxing facials and massages.",
       JSON.stringify({ shouldCapture: true, reason: "The visitor is asking about booking." }),
     ]);
-    const { app } = createTestApp({ llm, env: { JANUA_INTENT_TRIGGER_WORDS: "never-match-this-message" } });
+    const { app } = createTestApp({ llm, assistantSettings: { triggerWords: ["never-match-this-message"] } });
 
     const chat = await app.request("/api/chat", {
       method: "POST",
@@ -316,11 +315,11 @@ describe("Chat API", () => {
     expect(llm.calls).toBe(2);
   });
 
-  it("uses startup-configured prompt templates for chat", async () => {
+  it("uses the saved prompts for chat", async () => {
     const llm = new CapturingLLMProvider();
     const { app } = createTestApp({
       llm,
-      config: { prompts: { ...DEFAULT_PROMPT_TEMPLATES, "prompt.system": "Custom concierge for {{business_name}}." } },
+      assistantSettings: { prompts: { system: "Custom concierge for {{business_name}}." } },
     });
 
     const chat = await app.request("/api/chat", {

@@ -325,13 +325,13 @@ Docker Compose reads environment variables from your shell and from `.env`. [`.e
 
 If your CRM or automation tool runs on the same machine or private network, the webhook URL may have an address such as `http://192.168.1.10:5678/lead`. Janua refuses such a URL at startup until you also set `JANUA_LEAD_WEBHOOK_ALLOW_PRIVATE_NETWORK=true` (off by default). In Docker, `localhost` is Janua's own container: use `host.docker.internal` for the host with Docker Desktop, or the name of a service on the same Docker network. Those names work without the setting.
 
-Copy the example config only when you need server-side customization for prompts, trigger words, provider settings, Admin password, or lead webhooks:
+Copy the example config only when you need server-side customization for provider settings or the Admin password. The prompts, the trigger words and the address for leads are set in the Admin:
 
 ```bash
 cp config/agent-config.example.json config/agent-config.json
 ```
 
-The example sets every field, including `"provider": "fake"`. Values in the file take precedence over the matching environment variables, so delete the fields you do not want to change. The Admin password is the exception: `JANUA_ADMIN_PASSWORD` and `JANUA_ADMIN_PASSWORD_HASH` win over `admin.password`.
+The example sets every field that is in use, including `"provider": "fake"`. Values in the file take precedence over the matching environment variables, so delete the fields you do not want to change. The Admin password is the exception: `JANUA_ADMIN_PASSWORD` and `JANUA_ADMIN_PASSWORD_HASH` win over `admin.password`.
 
 Janua reads its configuration at startup, so restart it after a change. If a variable or a field in the file is invalid, it prints every problem and exits.
 

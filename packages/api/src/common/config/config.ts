@@ -1,21 +1,19 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { z } from "zod";
-import { DEFAULT_PROMPT_TEMPLATES, PROMPT_TEMPLATE_KEYS, type PromptTemplates } from "./prompt-templates.js";
 import { parseAllowedOrigins } from "../http/cors.js";
 import { LLM_PROVIDERS, type AppConfig, type OldSetting } from "./config-types.js";
 
 export { type AppConfig, type LlmProviderName } from "./config-types.js";
 
-const DEFAULT_TRIGGER_WORDS = [
-  "talk to someone",
-  "get a quote",
-  "interested",
-  "contact me",
-  "book",
-  "appointment",
-  "pricing",
-];
+// The prompts that the file could set before they moved to the Admin.
+const OLD_PROMPT_KEYS = [
+  "prompt.system",
+  "prompt.knowledge_injection",
+  "prompt.anti_hallucination",
+  "prompt.lead_capture",
+  "prompt.handoff",
+] as const;
 
 export class ConfigError extends Error {
   constructor(readonly issues: string[]) {
@@ -132,17 +130,17 @@ const agentFileSchema = z.strictObject({
       openaiModel: fileText,
     })
     .optional(),
+  // The old settings in here and `prompts` are only accepted so that they can be copied into the database.
   leadCapture: z
     .strictObject({
       triggerWords: z
         .array(z.string())
         .transform((words) => words.map((word) => word.trim()).filter(Boolean))
         .optional(),
-      // Only accepted so that it can be copied into the database.
       webhookUrl: fileText,
     })
     .optional(),
-  prompts: z.partialRecord(z.enum(PROMPT_TEMPLATE_KEYS), fileText).optional(),
+  prompts: z.partialRecord(z.enum(OLD_PROMPT_KEYS), fileText).optional(),
 });
 
 type AgentFile = z.infer<typeof agentFileSchema>;
@@ -223,17 +221,17 @@ export function loadConfig(env: NodeJS.ProcessEnv, options: { cwd?: string } = {
       maxPages: vars.JANUA_CRAWL_MAX_PAGES ?? 50,
       allowPrivateNetwork: vars.JANUA_CRAWL_ALLOW_PRIVATE_NETWORK ?? false,
     },
-    leadCapture: {
-      triggerWords:
-        file.leadCapture?.triggerWords ?? splitList(vars.JANUA_INTENT_TRIGGER_WORDS) ?? DEFAULT_TRIGGER_WORDS,
-      webhookAllowPrivateNetwork: vars.JANUA_LEAD_WEBHOOK_ALLOW_PRIVATE_NETWORK ?? false,
-    },
-    prompts: mergePrompts(file.prompts),
+    leadCapture: { webhookAllowPrivateNetwork: vars.JANUA_LEAD_WEBHOOK_ALLOW_PRIVATE_NETWORK ?? false },
     oldSettings: {
       webhookUrl: [
         ...oldSetting("agent-config.json: leadCapture.webhookUrl", file.leadCapture?.webhookUrl),
         ...oldSetting("JANUA_LEAD_WEBHOOK_URL", vars.JANUA_LEAD_WEBHOOK_URL),
       ],
+      triggerWords: [
+        ...oldSetting("agent-config.json: leadCapture.triggerWords", file.leadCapture?.triggerWords),
+        ...oldSetting("JANUA_INTENT_TRIGGER_WORDS", splitList(vars.JANUA_INTENT_TRIGGER_WORDS)),
+      ],
+      prompts: oldSetting("agent-config.json: prompts", withoutEmpty(file.prompts)),
     },
     trace: {
       enabled: vars.JANUA_AGENT_TRACE ?? false,
@@ -302,10 +300,8 @@ function splitList(value: string | undefined): string[] | undefined {
     .filter(Boolean);
 }
 
-function mergePrompts(overrides: AgentFile["prompts"]): PromptTemplates {
-  const prompts = { ...DEFAULT_PROMPT_TEMPLATES };
-  for (const key of PROMPT_TEMPLATE_KEYS) {
-    prompts[key] = overrides?.[key] ?? prompts[key];
-  }
-  return prompts;
+/** The prompts that have a text, or undefined if none has. */
+function withoutEmpty(prompts: AgentFile["prompts"]): Record<string, string> | undefined {
+  const entries = Object.entries(prompts ?? {}).filter((entry): entry is [string, string] => entry[1] !== undefined);
+  return entries.length > 0 ? Object.fromEntries(entries) : undefined;
 }

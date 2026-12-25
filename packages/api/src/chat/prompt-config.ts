@@ -1,19 +1,14 @@
 import type { BusinessInfo, KnowledgeContext, KnowledgeSource } from "../knowledge/knowledge-types.js";
 import type { ConversationMessage } from "../conversation/conversation-types.js";
 import type { Message } from "../clients/llm/llm-types.js";
-import {
-  DEFAULT_PROMPT_TEMPLATES,
-  PROMPT_TEMPLATE_KEYS,
-  type PromptTemplateKey,
-  type PromptTemplates,
-} from "../common/config/prompt-templates.js";
+import { PROMPT_NAMES, renderPrompt, type Prompts } from "./prompt-templates.js";
 
 export interface BuildPromptMessagesInput {
   businessInfo: BusinessInfo;
   knowledge: KnowledgeContext;
   userMessage: string;
   history: ConversationMessage[];
-  getSetting?: (key: string) => string | undefined;
+  prompts: Prompts;
 }
 
 export interface BuiltPromptMessages {
@@ -32,9 +27,7 @@ export function buildPromptMessages(input: BuildPromptMessagesInput): BuiltPromp
     user_message: input.userMessage,
   };
 
-  const rendered = PROMPT_TEMPLATE_KEYS.map((key) =>
-    renderPromptTemplate(resolveTemplate(key, input.getSetting), variables),
-  );
+  const rendered = PROMPT_NAMES.map((name) => renderPrompt(input.prompts[name], variables));
   const systemPrompt = rendered.filter(Boolean).join("\n\n");
 
   return {
@@ -46,19 +39,4 @@ export function buildPromptMessages(input: BuildPromptMessagesInput): BuiltPromp
     knowledgePrompt: knowledge.promptPart,
     sources: knowledge.sources,
   };
-}
-
-export function getPromptTemplateSettings(getSetting: (key: string) => string | undefined): PromptTemplates {
-  return Object.fromEntries(
-    PROMPT_TEMPLATE_KEYS.map((key) => [key, getSetting(key) ?? DEFAULT_PROMPT_TEMPLATES[key]]),
-  ) as PromptTemplates;
-}
-
-export function renderPromptTemplate(template: string, variables: Record<string, string>): string {
-  return template.replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (_, key: string) => variables[key] ?? "");
-}
-
-function resolveTemplate(key: PromptTemplateKey, getSetting: BuildPromptMessagesInput["getSetting"]): string {
-  const override = getSetting?.(key)?.trim();
-  return override || DEFAULT_PROMPT_TEMPLATES[key];
 }

@@ -1,10 +1,9 @@
-import type { AppConfig } from "../common/config/config-types.js";
-import { DEFAULT_PROMPT_TEMPLATES, PROMPT_TEMPLATE_KEYS } from "../common/config/prompt-templates.js";
 import type { AgentTraceTurn } from "../common/trace/agent-trace.js";
 import type { BusinessInfo, KnowledgeSource } from "../knowledge/knowledge-types.js";
 import type { GroundingAssessment } from "./answer-assessment-util.js";
 import type { BusinessIntentResult } from "./intent-service.js";
 import type { BuiltPromptMessages } from "./prompt-config.js";
+import { DEFAULT_PROMPTS, PROMPT_NAMES, type Prompts } from "./prompt-templates.js";
 
 export function traceIntent(
   trace: AgentTraceTurn,
@@ -31,10 +30,10 @@ export function tracePrompt(
     qaTotal: number;
     prompt: BuiltPromptMessages;
     grounding: GroundingAssessment;
-    config: AppConfig;
+    prompts: Prompts;
   },
 ): void {
-  const { prompt, grounding, config } = input;
+  const { prompt, grounding, prompts } = input;
   const sourceSummary = summarizeSources(prompt.sources);
   trace.event(
     "knowledge.selected",
@@ -55,8 +54,8 @@ export function tracePrompt(
       messageCount: prompt.messages.length,
       systemPromptChars: prompt.systemPrompt.length,
       knowledgeChars: prompt.knowledgePrompt.length,
-      antiHallucinationEnabled: Boolean(config.prompts["prompt.anti_hallucination"].trim()),
-      promptTemplateModes: promptTemplateModes(config),
+      antiHallucinationEnabled: Boolean(prompts.antiHallucination.trim()),
+      promptTemplateModes: promptTemplateModes(prompts),
     },
     { messages: prompt.messages },
   );
@@ -83,11 +82,8 @@ function summarizeSources(sources: KnowledgeSource[]) {
   };
 }
 
-function promptTemplateModes(config: AppConfig): Record<string, "default" | "custom"> {
+function promptTemplateModes(prompts: Prompts): Record<string, "default" | "custom"> {
   return Object.fromEntries(
-    PROMPT_TEMPLATE_KEYS.map((key) => [
-      key,
-      config.prompts[key] === DEFAULT_PROMPT_TEMPLATES[key] ? "default" : "custom",
-    ]),
+    PROMPT_NAMES.map((name) => [name, prompts[name] === DEFAULT_PROMPTS[name] ? "default" : "custom"]),
   );
 }

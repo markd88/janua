@@ -8,6 +8,9 @@ import {
 } from "./admin-auth/admin-auth-api.js";
 import { createAdminAuthDao } from "./admin-auth/admin-auth-dao.js";
 import { createAdminAuthService } from "./admin-auth/admin-auth-service.js";
+import { createAssistantSettingsApi } from "./chat/assistant-settings-api.js";
+import { createAssistantSettingsDao } from "./chat/assistant-settings-dao.js";
+import { createAssistantSettingsService } from "./chat/assistant-settings-service.js";
 import { createChatApi, createChatRateLimitKeyResolver } from "./chat/chat-api.js";
 import { createChatService } from "./chat/chat-service.js";
 import { crawlerUserAgent } from "./clients/crawler/crawler-client.js";
@@ -140,12 +143,16 @@ export function createServices({
     leadDeliveryService,
     dailyCountService,
   });
+  const assistantSettingsService = createAssistantSettingsService({
+    assistantSettingsDao: createAssistantSettingsDao(db),
+  });
   const chatService = createChatService({
     llm,
     siteService,
     knowledgeService,
     conversationService,
     dailyCountService,
+    assistantSettingsService,
     config,
     trace,
   });
@@ -159,6 +166,7 @@ export function createServices({
     conversationService,
     leadSettingsService,
     leadService,
+    assistantSettingsService,
     chatService,
   };
 }
@@ -168,13 +176,16 @@ export function createApp(dependencies: AppDependencies, services = createServic
   const { config, requestLogging } = dependencies;
   const { rateLimit, chatRateLimit, adminRateLimit, adminLoginRateLimit } = config;
   const { jobService, adminAuthService, knowledgeService, sourceService, siteService } = services;
-  const { conversationService, leadSettingsService, leadService, chatService } = services;
+  const { conversationService, leadSettingsService, leadService } = services;
+  const { assistantSettingsService, chatService } = services;
   adminAuthService.ensureAccount();
   knowledgeService.ensureDemoContent();
   leadSettingsService.adoptOldWebhookUrl(config.oldSettings.webhookUrl);
+  assistantSettingsService.adoptOldSettings(config.oldSettings);
   // Read once now, so that a stored value that cannot be used is logged at startup.
   siteService.getWidgetSettings();
   leadSettingsService.getWebhookUrl();
+  assistantSettingsService.get();
 
   const app = createApiRouter();
   registerErrorHandler(app);
@@ -211,6 +222,7 @@ export function createApp(dependencies: AppDependencies, services = createServic
   app.route("/", createKnowledgeApi({ knowledgeService, sourceService }));
   app.route("/", createConversationApi({ conversationService }));
   app.route("/", createLeadApi({ leadService }));
+  app.route("/", createAssistantSettingsApi({ assistantSettingsService }));
   app.route("/", createChatApi({ chatService }));
   app.route("/", createJobApi({ jobService }));
   return app;

@@ -32,7 +32,7 @@ How code in `packages/api/src` is organised, and where new code goes. For what t
 | `-types`   | Zod schemas, the types inferred from them, constants                               | `lead/lead-types.ts`          |
 | `-util`    | Small helpers with no rules of their own                                           | `admin-auth/password-util.ts` |
 
-Create only the files a domain needs. `chat/` stores nothing itself, so it has no DAO. Leads are returned as they are, so `lead/` has no DTO.
+Create only the files a domain needs. Leads are returned as they are, so `lead/` has no DTO.
 
 ### What lint enforces
 
@@ -57,7 +57,7 @@ Lint does not catch these:
 - **Services use a DAO, not `db/`.** SQL in a service cannot be reused or replaced.
 - **DAOs do not import services**, and hold no rules about who may do what. `conversation/conversation-dao.ts` stores a visitor ID; `conversation/conversation-service.ts` rejects the wrong visitor. One business rule does sit in a DAO: `upsert` in `lead/lead-dao.ts` decides which earlier lead a submission updates. Put new rules in a service.
 - **`db/` does not import a domain.**
-- **Each table belongs to one domain.** `settings` is the exception: it is a key-value table, used by `site/settings-dao.ts` and, for one key each, by `knowledge/business-info-dao.ts` (`business_info`), `knowledge/knowledge-dao.ts` (`demo_content_seeded`) and `lead/lead-settings-dao.ts` (`lead.notifications`).
+- **Each table belongs to one domain.** `settings` is the exception: it is a key-value table, used by `site/settings-dao.ts` and, for one key each, by `knowledge/business-info-dao.ts` (`business_info`), `knowledge/knowledge-dao.ts` (`demo_content_seeded`), `lead/lead-settings-dao.ts` (`lead.notifications`) and `chat/assistant-settings-dao.ts` (`assistant.settings`).
 
 ## Dependencies are arguments
 

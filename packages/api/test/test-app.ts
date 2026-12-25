@@ -6,6 +6,7 @@ import { onTestFinished } from "vitest";
 import { createApp, createServices, type AppDependencies, type AppServices } from "../src/app.js";
 import { FakeLlmClient } from "../src/clients/llm/fake-client.js";
 import type { LlmClient } from "../src/clients/llm/llm-types.js";
+import type { Prompts } from "../src/chat/prompt-templates.js";
 import { loadConfig, type AppConfig } from "../src/common/config/config.js";
 import { openDatabase, type Database } from "../src/db/database.js";
 import { createJobDao } from "../src/job/job-dao.js";
@@ -28,6 +29,8 @@ export interface TestAppOverrides {
   config?: Partial<AppConfig>;
   /** The stored address for leads. An empty string stands for one that was removed. Unset, nothing is stored. */
   webhookUrl?: string;
+  /** What is stored of the assistant's settings. The rest has its default. Unset, nothing is stored. */
+  assistantSettings?: { prompts?: Partial<Prompts>; triggerWords?: string[] };
   llm?: LlmClient;
   db?: Database;
   notify?: AppDependencies["notify"];
@@ -55,8 +58,9 @@ export function createTestApp(overrides: TestAppOverrides = {}): {
   const db = overrides.db ?? openDatabase(":memory:");
   const settings = createSettingsDao(db);
   if (!settings.get("site_token")) settings.set("site_token", "dev-site-token");
-  const { webhookUrl } = overrides;
+  const { webhookUrl, assistantSettings } = overrides;
   if (webhookUrl !== undefined) settings.set("lead.notifications", JSON.stringify({ webhookUrl }));
+  if (assistantSettings) settings.set("assistant.settings", JSON.stringify(assistantSettings));
 
   const dependencies: AppDependencies = {
     config,
