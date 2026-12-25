@@ -6,6 +6,18 @@ import { cn } from "../../lib/cn.js";
 const linkStyle =
   "rounded-sm underline decoration-input underline-offset-3 outline-none hover:decoration-current focus-visible:ring-3 focus-visible:ring-ring/50";
 
+/**
+ * The `ref` of what holds the link of a title. If the link has the focus when the step is done and the link goes, the
+ * title around it gets the focus. Otherwise a keyboard user would start again at the top of the page.
+ */
+function focusTitleOnRemoval(element: HTMLElement | null): () => void {
+  const title = element?.parentElement;
+  // React calls this just before it removes the element.
+  return () => {
+    if (element?.contains(document.activeElement)) title?.focus();
+  };
+}
+
 /** One of the first steps. While it is open, its title leads to where it is done, and `children` say how. */
 export function FirstStep({
   title,
@@ -41,13 +53,20 @@ export function FirstStep({
       </span>
       <div className="grid min-w-0 flex-1 content-start gap-0.5">
         <div className="flex flex-wrap items-baseline gap-x-2">
-          <span id={titleId} className={cn("font-medium", isDone && "text-muted-foreground")}>
+          <span
+            id={titleId}
+            tabIndex={-1}
+            className={cn(
+              "rounded-sm font-medium outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
+              isDone && "text-muted-foreground",
+            )}
+          >
             <StepTitle title={title} page={isDone ? undefined : page} href={isDone ? undefined : href} />
           </span>
           <span className={cn("text-xs", isDone ? "text-tag-green-text" : "text-muted-foreground")}>
             {isDone ? "Done" : "To do"}
           </span>
-          {isOptional && !isDone ? <span className="text-xs text-muted-foreground">Optional</span> : null}
+          {isOptional ? <span className="text-xs text-muted-foreground">Optional</span> : null}
         </div>
         {isDone ? null : <p className="text-[0.8125rem]/5 wrap-anywhere text-muted-foreground">{children}</p>}
         {isDone && result ? <p className="text-[0.8125rem]/5 wrap-anywhere text-muted-foreground">{result}</p> : null}
@@ -57,19 +76,18 @@ export function FirstStep({
 }
 
 function StepTitle({ title, page, href }: { title: string; page?: string; href?: string }) {
-  if (page) {
-    return (
-      <Link className={linkStyle} to={page}>
-        {title}
-      </Link>
-    );
-  }
-  if (href) {
-    return (
-      <a className={linkStyle} href={href} target="_blank" rel="noreferrer">
-        {title}
-      </a>
-    );
-  }
-  return title;
+  if (!page && !href) return title;
+  return (
+    <span ref={focusTitleOnRemoval}>
+      {page ? (
+        <Link className={linkStyle} to={page}>
+          {title}
+        </Link>
+      ) : (
+        <a className={linkStyle} href={href} target="_blank" rel="noreferrer">
+          {title}
+        </a>
+      )}
+    </span>
+  );
 }

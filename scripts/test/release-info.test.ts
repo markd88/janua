@@ -3,7 +3,7 @@ import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, onTestFinished } from "vitest";
-import { releaseAction, releaseInfo } from "../release-info.js";
+import { releaseAction, releaseInfo, type PackagesAnswer, type RegistryAnswer } from "../release-info.js";
 
 const CHANGELOG = `# Changelog
 
@@ -126,8 +126,24 @@ describe("releaseAction", () => {
   const name = "ghcr.io/markd88/janua:0.2.0";
   const sha = "a".repeat(40);
   const other = "b".repeat(40);
+  const notFound: RegistryAnswer = { kind: "not-found" };
+  const unclear = { kind: "unclear", reason: "403 Forbidden" } as const;
+  const noPackage: PackagesAnswer = { kind: "no-package" };
+  const listed = (...tags: string[]): PackagesAnswer => ({ kind: "listed", tags: new Set(tags) });
+  const decide = (images: Record<string, RegistryAnswer>, packages: PackagesAnswer, isReleased = false) =>
+    releaseAction({ tag: "v0.2.0", sha, isReleased, name, images: new Map(Object.entries(images)), packages });
+  /** With images that the registry shows, by their commit, and lists as GitHub does. */
   const action = (published: Record<string, string>, isReleased = false) =>
-    releaseAction({ tag: "v0.2.0", sha, isReleased, name, published: new Map(Object.entries(published)) });
+    decide(
+      {
+        [name]: notFound,
+        ...Object.fromEntries(
+          Object.entries(published).map(([image, revision]) => [image, { kind: "found", revision } as const]),
+        ),
+      },
+      listed(...Object.keys(published).map((image) => image.split(":")[1]!)),
+      isReleased,
+    );
 
   it("proceeds when nothing is published, or only images of this commit for one architecture", () => {
     expect(action({})).toBe("proceed");
@@ -143,14 +159,74 @@ describe("releaseAction", () => {
     expect(() => action({ [name]: sha }, true)).toThrow(/already has a release/);
   });
 
-  it.each([name, `${name}-arm64`])("refuses to replace %s of another commit, and says what to do", (existing) => {
-    expect(() => action({ [existing]: other })).toThrow(
-      new RegExp(`${existing} .*${other}.*${sha}.*never replaced.*new patch version`),
+  it("refuses to replace the image that people use with one of another commit, and says what to do", () => {
+    expect(() => action({ [name]: other, [`${name}-arm64`]: other })).toThrow(
+      new RegExp(`${name} .*${other}.*${sha}.*never replaced.*new patch version`),
     );
   });
 
   it("refuses to replace an image that does not say its commit", () => {
     expect(() => action({ [name]: "" })).toThrow(/unknown commit.*never replaced/);
+  });
+
+  it.each([other, ""])(
+    "says of an image left over for one architecture that nothing was released: '%s'",
+    (revision) => {
+      const leftover = () => action({ [`${name}-arm64`]: revision });
+
+      expect(leftover).toThrow(
+        new RegExp(
+          `${name}-arm64 .*${sha}.*0\\.2\\.0 was not released.*[Rr]emove .*0\\.2\\.0-arm64.*new patch version`,
+        ),
+      );
+      expect(leftover).not.toThrow(/never replaced/);
+    },
+  );
+
+  const registryAnswers = {
+    "this commit": { kind: "found", revision: sha },
+    "another commit": { kind: "found", revision: other },
+    "not found": notFound,
+    "nothing clear": unclear,
+  } satisfies Record<string, RegistryAnswer>;
+  const packagesAnswers = {
+    "this version": listed("0.2.0"),
+    "other versions": listed("0.1.10"),
+    "no package": noPackage,
+    "nothing clear": unclear,
+  } satisfies Record<string, PackagesAnswer>;
+
+  it.each<[keyof typeof registryAnswers, keyof typeof packagesAnswers, "proceed" | "heal" | RegExp]>([
+    ["this commit", "this version", "heal"],
+    ["this commit", "other versions", "heal"],
+    ["this commit", "no package", "heal"],
+    ["this commit", "nothing clear", "heal"],
+    ["another commit", "this version", /never replaced/],
+    ["another commit", "other versions", /never replaced/],
+    ["another commit", "no package", /never replaced/],
+    ["another commit", "nothing clear", /never replaced/],
+    ["not found", "this version", /GitHub lists it/],
+    ["not found", "other versions", "proceed"],
+    ["not found", "no package", "proceed"],
+    ["not found", "nothing clear", "proceed"],
+    ["nothing clear", "this version", /Could not find out.*403 Forbidden/],
+    ["nothing clear", "other versions", /Could not find out.*403 Forbidden/],
+    ["nothing clear", "no package", "proceed"],
+    ["nothing clear", "nothing clear", /Could not find out.*403 Forbidden.*403 Forbidden/],
+  ])("the registry says '%s' and GitHub says '%s': %s", (registry, packages, expected) => {
+    const decision = () => decide({ [name]: registryAnswers[registry] }, packagesAnswers[packages]);
+
+    if (expected instanceof RegExp) expect(decision).toThrow(expected);
+    else expect(decision()).toBe(expected);
+  });
+
+  it("does not believe that there is no package when the registry shows one of its images", () => {
+    const images: Record<string, RegistryAnswer> = {
+      [name]: unclear,
+      [`${name}-amd64`]: { kind: "found", revision: sha },
+    };
+
+    expect(() => decide(images, noPackage)).toThrow(/Could not find out/);
   });
 });
 
@@ -259,7 +335,7 @@ if [ -f "$file" ]; then cat "$file"; else echo "ERROR: ${error ?? "$name: not fo
       return spawnSync(process.execPath, [script, "v0.2.0", "--check", ...args], { encoding: "utf8", env });
     }
 
-    it("proceeds with the first release, when there is no package yet, without asking the registry", () => {
+    it("proceeds with the first release, when there is no package yet and the registry answers 403", () => {
       expect(check({ error: "403 Forbidden" }, IMAGE, "amd64")).toMatchObject({
         status: 0,
         stdout: "action=proceed\n",
@@ -300,8 +376,8 @@ if [ -f "$file" ]; then cat "$file"; else echo "ERROR: ${error ?? "$name: not fo
       expect(result).toMatchObject({ status: 1, stderr: expect.stringContaining("already has a release") });
     });
 
-    it("proceeds when the package has other versions only, without asking the registry", () => {
-      const result = check({ tags: ["0.1.10", "0.2.00", "latest"], error: "403 Forbidden" }, IMAGE, "amd64");
+    it("proceeds when the package has other versions only", () => {
+      const result = check({ tags: ["0.1.10", "0.2.00", "latest"] }, IMAGE, "amd64");
 
       expect(result).toMatchObject({ status: 0, stdout: "action=proceed\n" });
     });
@@ -317,10 +393,39 @@ if [ -f "$file" ]; then cat "$file"; else echo "ERROR: ${error ?? "$name: not fo
       "gh: Not Found (HTTP 404)",
       "gh: Server Error (HTTP 502)",
       "error connecting to api.github.com",
-    ])("stops when GitHub cannot say which versions are published: %s", (packageError) => {
-      const result = check({ packageError }, IMAGE);
+    ])("stops when neither the registry nor GitHub can say what is published: %s", (packageError) => {
+      const result = check({ packageError, error: "failed to authorize: 403 Forbidden" }, IMAGE);
 
       expect(result).toMatchObject({ status: 1, stdout: "", stderr: expect.stringContaining(packageError) });
+      expect(result.stderr).toContain("failed to authorize: 403 Forbidden");
+    });
+
+    it("finds an image that GitHub's API does not know of, as it may not for a private package", () => {
+      const packageError = "gh: Package not found. (HTTP 404)";
+      const images = { [`${IMAGE}:0.2.0`]: configOf(sha), [`${IMAGE}:0.2.0-amd64`]: configOf(sha) };
+      const others = { [`${IMAGE}:0.2.0`]: configOf("b".repeat(40)) };
+
+      expect(check({ images, packageError }, IMAGE, "amd64").stdout).toBe("action=heal\n");
+      expect(check({ images: others, packageError }, IMAGE)).toMatchObject({ status: 1, stdout: "" });
+    });
+
+    it.each([
+      "$name: not found",
+      "unexpected status: MANIFEST_UNKNOWN: manifest unknown",
+      "name unknown: no such package",
+    ])("takes this answer of the registry as a clear no, whatever GitHub says: %s", (error) => {
+      expect(check({ packageError: "gh: Server Error (HTTP 502)", error }, IMAGE).stdout).toBe("action=proceed\n");
+    });
+
+    it.each([
+      "failed to do request: Head: dial tcp: lookup ghcr.io: no such host",
+      "unexpected status from HEAD request: 502 Bad Gateway",
+      "unexpected status from GET request to https://ghcr.io/token: 404 Not Found",
+      "docker-credential-helper: executable file not found in $PATH",
+    ])("does not take this answer of the registry for a no: %s", (error) => {
+      const result = check({ tags: ["0.1.10"], error }, IMAGE);
+
+      expect(result).toMatchObject({ status: 1, stdout: "", stderr: expect.stringContaining("Could not find out") });
     });
 
     it.each(["failed to authorize: 403 Forbidden", "$name: not found"])(

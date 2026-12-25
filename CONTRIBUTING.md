@@ -92,6 +92,6 @@ For maintainers. Pushing a version tag publishes the image and a GitHub release,
 
 [`release.yml`](./.github/workflows/release.yml) then refuses a tag that does not match the version or has no section in the changelog, runs CI, builds and starts an image on each architecture, and only then gives them the names `0.3.0`, `0.3` and `latest` and creates the release. `0.3` and `latest` never move back to an older version.
 
-- **If a run fails**, run its failed jobs again. If the code has to change, release the next patch version: a published version is never replaced.
+- **If a run fails**, run its failed jobs again. If the code has to change, release the next patch version: a published version is never replaced. If the run failed before the image had the name `0.3.0`, nothing was released, and you can use the number again instead: delete what the run left of the package on GitHub (`0.3.0-amd64`, `0.3.0-arm64`), and move the tag.
 - **The first image of a new package is private** on GitHub. Make it public in the settings of the package, or nobody else can pull it. Until then, the quickstart builds from source.
 - **`docker-compose.yml` on `main` has to work with the last release**, because people update the two separately. Add variables, but do not rename or remove one that the last release needs.

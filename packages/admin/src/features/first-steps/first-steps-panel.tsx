@@ -51,8 +51,9 @@ export function FirstStepsPanel() {
       {/* With the role, because Safari does not treat a list without numbers or bullets as one. */}
       <ol role="list" className="grid grid-cols-1 gap-x-8 gap-y-3 min-[1000px]:grid-cols-2">
         <FirstStep title="Set your own password" isDone={!status.usesDefaultCredentials} href={GUIDE_ADDRESS}>
-          Everyone knows the default one. On the server, set <code>JANUA_ADMIN_PASSWORD</code> in <code>.env</code> and
-          run {restart}. You then have to sign in again.
+          Everyone knows the default one. On the server, set <code>JANUA_ADMIN_PASSWORD</code> in <code>.env</code>. If{" "}
+          <code>JANUA_ADMIN_API_KEY</code> is <code>admin-key</code>, replace or remove it too. Then run {restart}. You
+          then have to sign in again.
         </FirstStep>
         <FirstStep title="Fill in your business basics" isDone={status.hasOwnBusinessInfo} page="/knowledge">
           Replace every detail of the demo business, or empty the field. Until then, visitors get its phone number and

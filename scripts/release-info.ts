@@ -143,11 +143,22 @@ function addressOf(target: string, tag: string): string {
   return new URL(link, `${top}/CHANGELOG.md`).href;
 }
 
+/** What the registry says of an image. Its `revision` is the commit, and empty if the image does not say it. */
+export type RegistryAnswer =
+  { kind: "found"; revision: string } | { kind: "not-found" } | { kind: "unclear"; reason: string };
+
+/** What GitHub's API says of the package that holds the images: the tags of all of them, or that there is none. */
+export type PackagesAnswer =
+  { kind: "listed"; tags: Set<string> } | { kind: "no-package" } | { kind: "unclear"; reason: string };
+
 /**
  * What to do about a version, of which some may be published already. Throws an Error if nothing may be.
  * - `proceed`: push the images and give them their names.
  * - `heal`: an earlier run for this commit published the image and then failed. Leave the image as it is, because
  *   people may have it, and do the rest.
+ *
+ * Neither source is enough alone. For a package that does not exist, the registry can answer 403, as it does for one
+ * that may not be read. GitHub's API is documented for public packages, and may not know of a private one.
  */
 export function releaseAction(input: {
   tag: string;
@@ -157,61 +168,92 @@ export function releaseAction(input: {
   isReleased: boolean;
   /** The name of the image that people use. */
   name: string;
-  /** The commit of each image that exists, by the name of the image. Empty if the image does not say it. */
-  published: Map<string, string>;
+  /** What the registry says of each image that may exist, by the name of the image. */
+  images: Map<string, RegistryAnswer>;
+  packages: PackagesAnswer;
 }): "proceed" | "heal" {
-  const { tag, sha, isReleased, name, published } = input;
-  const advice =
-    "A released version is never replaced. Release a new patch version: raise it in packages/api/package.json, " +
-    "add its section to CHANGELOG.md and push its tag";
+  const { tag, sha, isReleased, name, images, packages } = input;
+  const newVersion =
+    "release a new patch version: raise it in packages/api/package.json, add its section to CHANGELOG.md and push its tag";
+  const advice = `A released version is never replaced: ${newVersion}`;
   if (isReleased) throw new Error(`${tag} already has a release, which may be a draft. ${advice}`);
-  for (const [image, revision] of published) {
-    if (revision === sha) continue;
-    const origin = revision ? `commit ${revision}` : "an unknown commit";
-    throw new Error(`${image} is already published, from ${origin}, and this is ${sha}. ${advice}`);
+
+  const originOf = (revision: string) => (revision ? `commit ${revision}` : "an unknown commit");
+  const main = images.get(name);
+  if (main?.kind === "found" && main.revision !== sha) {
+    throw new Error(`${name} is already published, from ${originOf(main.revision)}, and this is ${sha}. ${advice}`);
   }
-  return published.has(name) ? "heal" : "proceed";
+
+  const hasNoPackage = packages.kind === "no-package" && ![...images.values()].some(({ kind }) => kind === "found");
+  for (const [image, answer] of images) {
+    if (answer.kind === "unclear" && !hasNoPackage) {
+      const reason = packages.kind === "unclear" ? `${answer.reason}; GitHub's API: ${packages.reason}` : answer.reason;
+      throw new Error(`Could not find out whether ${image} is published: ${reason}. Run this again later`);
+    }
+    if (answer.kind === "not-found" && packages.kind === "listed" && packages.tags.has(tagOf(image))) {
+      throw new Error(
+        `Could not read ${image}: GitHub lists it, but the registry does not find it. Run this again later`,
+      );
+    }
+  }
+
+  for (const [image, answer] of images) {
+    if (answer.kind !== "found" || answer.revision === sha) continue;
+    const origin = `${image} is from ${originOf(answer.revision)}, and this is ${sha}.`;
+    // The image that people use is of this commit, so the version is out.
+    if (main?.kind === "found") throw new Error(`${origin} ${advice}`);
+    throw new Error(
+      `${origin} An earlier run left it there and did not finish: ${tagOf(name)} was not released. ` +
+        `Remove the version ${tagOf(image)} of the package on GitHub and run this again, or ${newVersion}`,
+    );
+  }
+  return main?.kind === "found" ? "heal" : "proceed";
 }
 
-/**
- * The tags of an image that is published, from GitHub and not from the registry: for a package that does not exist yet,
- * the registry can answer 403, as it does for one that may not be read.
- */
-function publishedTags(image: string): Set<string> {
+function tagOf(image: string): string {
+  return image.slice(image.lastIndexOf(":") + 1);
+}
+
+function askPackages(image: string): PackagesAnswer {
   const [, owner, name] = /^ghcr\.io\/([^/]+)\/([^/]+)$/.exec(image) ?? [];
   if (!owner || !name) throw new Error(`The image ${JSON.stringify(image)} must look like ghcr.io/owner/name`);
-  const failure = `Could not find out which versions of ${image} are published`;
 
+  // The wrong one of the two paths could look like "no package".
   const account = spawnSync("gh", ["api", `users/${owner}`, "--jq", ".type"], { encoding: "utf8" });
   if (account.error) throw account.error;
   const accounts = { User: "users", Organization: "orgs" }[account.stdout.trim()];
-  if (account.status !== 0 || !accounts) throw new Error(`${failure}: ${account.stderr.trim() || "unknown owner"}`);
+  if (account.status !== 0 || !accounts) {
+    return { kind: "unclear", reason: account.stderr.trim() || "unknown owner" };
+  }
 
   const path = `${accounts}/${owner}/packages/container/${name}/versions?per_page=100`;
   // An answer of another form is an error, not an empty list.
   const tags = 'if type == "array" then .[].metadata.container.tags[] else error("not a list of versions") end';
   const listed = spawnSync("gh", ["api", "--paginate", path, "--jq", tags], { encoding: "utf8" });
   if (listed.error) throw listed.error;
-  if (listed.status === 0) return new Set(listed.stdout.split("\n").filter(Boolean));
-  // Only this answer means that nothing is published yet. An unknown owner is another 404.
-  if (listed.stderr.trim() === "gh: Package not found. (HTTP 404)") return new Set();
-  throw new Error(`${failure}: ${listed.stderr.trim()}`);
+  if (listed.status === 0) return { kind: "listed", tags: new Set(listed.stdout.split("\n").filter(Boolean)) };
+  // Only this answer means that there is no package. An unknown owner is another 404.
+  if (listed.stderr.trim() === "gh: Package not found. (HTTP 404)") return { kind: "no-package" };
+  return { kind: "unclear", reason: listed.stderr.trim() };
 }
 
-/** The commit of an image that is in the registry. Empty if the image does not say it. */
-function publishedRevision(image: string): string {
+function askRegistry(image: string): RegistryAnswer {
   const args = ["buildx", "imagetools", "inspect", "--format", "{{json .Image}}", image];
   const { status, stdout, stderr, error } = spawnSync("docker", args, { encoding: "utf8" });
   if (error) throw error;
-  // Also when it is not found: GitHub lists it, so pushing could replace an image that is there.
-  if (status !== 0) throw new Error(`Could not read ${image}, which is published: ${stderr.trim()}`);
+  if (status !== 0) {
+    // Not any "not found": a host, a program or a page of the sign-in can be missing too.
+    const isNotFound =
+      stderr.split(/\r?\n/).includes(`ERROR: ${image}: not found`) || /\b(manifest|name) unknown\b/i.test(stderr);
+    return isNotFound ? { kind: "not-found" } : { kind: "unclear", reason: stderr.trim() };
+  }
 
   // One configuration, or one for each architecture by its name.
   type Config = { config?: { Labels?: Record<string, string> } };
   const answer = JSON.parse(stdout) as Config | Record<string, Config>;
   const configs = "config" in answer ? [answer as Config] : Object.values(answer as Record<string, Config>);
   const revisions = new Set(configs.map((image) => image.config?.Labels?.["org.opencontainers.image.revision"] ?? ""));
-  return [...revisions].join(" and ");
+  return { kind: "found", revision: [...revisions].join(" and ") };
 }
 
 function check(tag: string, [image, ...architectures]: string[]): string {
@@ -225,13 +267,12 @@ function check(tag: string, [image, ...architectures]: string[]): string {
     ["release", "list", "--limit", "1000", "--json", "tagName", "--jq", ".[].tagName"],
     { cwd: ROOT, encoding: "utf8" },
   );
+  const isReleased = releases.split("\n").includes(tag);
   const name = `${image}:${version}`;
-  const published = new Map<string, string>();
-  const tags = image ? publishedTags(image) : new Set<string>();
-  for (const candidate of [version, ...architectures.map((arch) => `${version}-${arch}`)]) {
-    if (tags.has(candidate)) published.set(`${image}:${candidate}`, publishedRevision(`${image}:${candidate}`));
-  }
-  return releaseAction({ tag, sha, isReleased: releases.split("\n").includes(tag), name, published });
+  const names = image ? [name, ...architectures.map((arch) => `${name}-${arch}`)] : [];
+  const images = new Map(names.map((candidate) => [candidate, askRegistry(candidate)]));
+  const packages: PackagesAnswer = image ? askPackages(image) : { kind: "no-package" };
+  return releaseAction({ tag, sha, isReleased, name, images, packages });
 }
 
 function main([tag = "", option, ...rest]: string[]): void {

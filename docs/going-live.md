@@ -18,7 +18,9 @@ What to do before others can reach Janua, what its limits stop and what they do 
    JANUA_ADMIN_PASSWORD='your long password'
    ```
 
-   Then run `docker compose up -d`. This signs everyone out. Put the password in single quotes: without them, Docker Compose changes one that has a `$` or ` #` in it. A password with a single quote in it cannot be written like this, so choose one without. [The Admin password](configuration.md#the-admin-password) lists the other places where it can be set.
+   If `JANUA_ADMIN_API_KEY` in `.env` is `admin-key`, replace or remove it too: earlier versions of the quickstart wrote it there, and it gives the same access as the password. Until you do, `First steps` does not tick off this step.
+
+   Then run `docker compose up -d`. A new password signs everyone out. Put the password in single quotes: without them, Docker Compose changes one that has a `$` or ` #` in it. A password with a single quote in it cannot be written like this, so choose one without. [The Admin password](configuration.md#the-admin-password) lists the other places where it can be set.
 
 2. **Allow only your own website.** `JANUA_ALLOWED_ORIGINS` lists the websites on which the widget works: see [Put it on your site](../README.md#put-it-on-your-site). Take out test addresses such as `http://localhost:8080`, and do not use `*`, which allows every website.
 

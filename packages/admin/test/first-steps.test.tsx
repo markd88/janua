@@ -75,6 +75,56 @@ describe("the first steps", () => {
     expect(within(done).queryByRole("link")).not.toBeInTheDocument();
   });
 
+  it("name the default API key too, which also keeps the password step open", async () => {
+    createFakeServer({ setupStatus: nothingDone });
+    renderAdmin();
+
+    expect(step(await findPanel(), "Set your own password")).toHaveTextContent(
+      "If JANUA_ADMIN_API_KEY is admin-key, replace or remove it too.",
+    );
+  });
+
+  it("say that a step is optional also when it is done", async () => {
+    createFakeServer({ setupStatus: { ...nothingDone, hasNotifications: true } });
+    renderAdmin();
+    const panel = await findPanel();
+
+    // Otherwise its tick would contradict the count.
+    expect(panel.getByText("0 of 5 done")).toBeVisible();
+    expect(within(step(panel, "Get told about new leads")).getByText("Done")).toBeVisible();
+    expect(within(step(panel, "Get told about new leads")).getByText("Optional")).toBeVisible();
+  });
+
+  it.each([
+    ["Send yourself a test lead", { hasLead: true }],
+    ["Fill in your business basics", { hasOwnBusinessInfo: true }],
+  ])("keep the focus on %s when it is done", async (name, change) => {
+    const { state } = createFakeServer({ setupStatus: nothingDone });
+    renderAdmin();
+    const panel = await findPanel();
+    within(step(panel, name)).getByRole("link").focus();
+    state.setupStatus = { ...nothingDone, ...change };
+
+    comeBack();
+
+    expect(await screen.findByText("1 of 5 done")).toBeVisible();
+    expect(within(step(panel, name)).getByText(name)).toHaveFocus();
+  });
+
+  it("leave the focus where it is when another step is done", async () => {
+    const { state } = createFakeServer({ setupStatus: nothingDone });
+    renderAdmin();
+    const panel = await findPanel();
+    const link = within(step(panel, "Fill in your business basics")).getByRole("link");
+    link.focus();
+    state.setupStatus = { ...nothingDone, hasLead: true };
+
+    comeBack();
+
+    expect(await screen.findByText("1 of 5 done")).toBeVisible();
+    expect(link).toHaveFocus();
+  });
+
   it("is gone once the required steps are done", async () => {
     const { requests } = createFakeServer({ setupStatus: makeSetupStatus({ hasNotifications: false }) });
     renderAdmin();

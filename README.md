@@ -13,6 +13,7 @@ Live chat and support desks are made for teams that answer messages all day. Jan
 
 <!-- ![The widget on a website](./docs/images/widget-chat.png) -->
 <!-- ![The Lead Inbox](./docs/images/admin-lead-inbox.png) -->
+<!-- ![The first steps on a new installation](./docs/images/admin-first-steps.png) -->
 
 ## Try it in 5 minutes
 
