@@ -29,7 +29,8 @@ export function UnansweredPanel() {
         <p>
           From the last 30 days, whatever the period above. Janua found nothing about these in your FAQs, sources and
           business basics. The assistant may still have replied, for example that it does not know. If a question here
-          is about your business, add an answer: the assistant then stops turning it away.
+          is about your business, add an answer: the assistant then answers questions with the same words instead of
+          turning them away.
         </p>
         <p>
           Janua does not store who asked. It hides email addresses, long numbers and most links, and deletes a question

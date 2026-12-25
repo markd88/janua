@@ -15,6 +15,7 @@ import { createLeadSettingsDao } from "../src/lead/lead-settings-dao.js";
 import { createLeadSettingsService } from "../src/lead/lead-settings-service.js";
 import type { FailedDelivery, LeadNotifier, LeadRecord } from "../src/lead/lead-types.js";
 import type { Page } from "../src/common/http/pagination.js";
+import { forgetRewrite } from "./earlier-database.js";
 import { createFakeJobClock } from "./fake-job-clock.js";
 import { leadRecord, submitLead } from "./lead-fixtures.js";
 import { adminHeaders, createTestApp } from "./test-app.js";
@@ -1104,10 +1105,11 @@ describe("The deliveries that have failed", () => {
     kept.forEach((reason, index) => insert.run(`kept_${index}`, "failed", reason));
     insert.run("none", "sent", null);
     const stored = () => db.$client.prepare("SELECT id, notification_status, last_notify_error FROM leads").all();
-    const removals = () => log.mock.calls.flat().filter((line) => String(line).includes("lead.old_reasons_removed"));
+    const removals = () => log.mock.calls.flat().filter((line) => String(line).includes("database.rewritten"));
     const before = stored();
     expect(removals()).toEqual([]);
 
+    forgetRewrite(db);
     createDeliveryApp(failWith(), { db });
 
     const after = before.map((row) => {
@@ -1116,7 +1118,7 @@ describe("The deliveries that have failed", () => {
     });
     expect(stored()).toEqual(after);
     expect(removals()).toHaveLength(1);
-    expect(JSON.parse(String(removals()[0]))).toMatchObject({ level: "info", count: 2 });
+    expect(JSON.parse(String(removals()[0]))).toMatchObject({ level: "info", oldReasonsRemoved: 2 });
     expect(log.mock.calls.join()).not.toMatch(/s3cr3t|hooks\.example/);
 
     createDeliveryApp(failWith(), { db });

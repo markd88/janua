@@ -1,21 +1,24 @@
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import SqliteDatabase from "better-sqlite3";
 import { sql } from "drizzle-orm";
-import { describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import packageJson from "../package.json" with { type: "json" };
 import { createConversationDao } from "../src/conversation/conversation-dao.js";
 import {
   closeDatabase,
+  isDatabaseRewritten,
   NewerDatabaseError,
   openDatabase,
   OutdatedDatabaseError,
+  rewriteDatabase,
   type Database,
 } from "../src/db/database.js";
 import { createBusinessInfoDao } from "../src/knowledge/business-info-dao.js";
 import { createKnowledgeDao } from "../src/knowledge/knowledge-dao.js";
 import { createSettingsDao } from "../src/site/settings-dao.js";
+import { openEarlierVersion } from "./earlier-database.js";
 
 describe("openDatabase", () => {
   it("opens a database in a directory that does not exist yet", () => {
@@ -285,6 +288,22 @@ describe("openDatabase", () => {
     }
   });
 
+  it("gives the space of the log back when the file cannot be written anew", () => {
+    const file = join(temporaryDirectory(), "janua.db");
+    closeDatabase(openEarlierVersion(file, 6));
+    const db = open(file);
+    createSettingsDao(db).set("filler", "x".repeat(100_000));
+    expect(statSync(`${file}-wal`).size).toBeGreaterThan(100_000);
+    vi.spyOn(db.$client, "exec").mockImplementation(() => {
+      throw new Error("database or disk is full");
+    });
+
+    expect(() => rewriteDatabase(db)).toThrow("database or disk is full");
+
+    expect(statSync(`${file}-wal`).size).toBe(0);
+    expect(isDatabaseRewritten(db)).toBe(false);
+  });
+
   it("enforces foreign keys", () => {
     const db = openDatabase(":memory:");
 
@@ -317,14 +336,4 @@ function open(file: string): Database {
   const db = openDatabase(file);
   onTestFinished(() => closeDatabase(db));
   return db;
-}
-
-/** A database file as an earlier version left it, whose schema ended with this many migrations. */
-function openEarlierVersion(file: string, migrationCount: number): Database {
-  const migrationsDir = join(temporaryDirectory(), "migrations");
-  cpSync(new URL("../src/db/migrations", import.meta.url), migrationsDir, { recursive: true });
-  const journalFile = join(migrationsDir, "meta/_journal.json");
-  const journal = JSON.parse(readFileSync(journalFile, "utf8")) as { entries: unknown[] };
-  writeFileSync(journalFile, JSON.stringify({ ...journal, entries: journal.entries.slice(0, migrationCount) }));
-  return openDatabase(file, { migrationsDir });
 }

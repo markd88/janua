@@ -147,22 +147,23 @@ export function createLeadService({
 
     /**
      * Very early versions stored why a delivery failed in the words of the error, which can quote the address for leads.
-     * Removes these texts, and writes the database anew, so that new backups do not hold them. Call it at every start,
-     * before anything is served: usually there are none, and then nothing is written.
+     * Removes these texts and writes the database anew, once, so that new backups do not hold them. That is done
+     * whether or not a lead still has one: the text of a lead that was sent again or deleted can still be in the file.
+     * Call it at every start, before anything is served: after a failure, the next start tries again.
      */
     removeOldReasons(): void {
-      const count = leadDao.removeUnknownReasons();
-      if (count === 0) return;
-      let isDatabaseRewritten = true;
+      if (leadDao.hasErasedLeftovers()) return;
+      let oldReasonsRemoved: number | undefined;
       try {
+        oldReasonsRemoved = leadDao.removeUnknownReasons();
         leadDao.eraseLeftovers();
       } catch (error) {
         // Usually a full disk. Janua works all the same, and the leads must not wait for it.
-        logFailure("database.rewrite_failed", error);
-        isDatabaseRewritten = false;
+        logFailure("database.rewrite_failed", error, { oldReasonsRemoved });
+        return;
       }
-      const event = "lead.old_reasons_removed";
-      console.log(JSON.stringify({ ts: new Date().toISOString(), level: "info", event, count, isDatabaseRewritten }));
+      const event = "database.rewritten";
+      console.log(JSON.stringify({ ts: new Date().toISOString(), level: "info", event, oldReasonsRemoved }));
     },
 
     countByStatus(): LeadCounts {

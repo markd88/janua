@@ -364,6 +364,32 @@ describe("questions without an answer", () => {
     ask("Do you ship parcel 200?");
     expect(questionsOf(db)).toHaveLength(201);
   });
+
+  it("leaves room for other questions when many different ones are turned away", () => {
+    const { db, service } = setUp({ now: NOON });
+    const asked = (message: string) => ({ message, bestMatch: null, isCoveredByBusinessInfo: false });
+    for (let index = 0; index < 200; index += 1) service.recordTurnedAway(asked(`Do you like joke ${index}?`));
+    expect(questionsOf(db)).toHaveLength(100);
+    // One that is there is still counted.
+    service.recordTurnedAway(asked("Do you like joke 0?"));
+    expect(questionsOf(db)).toContainEqual(expect.objectContaining({ question: "Do you like joke 0?", count: 2 }));
+
+    for (let index = 0; index < 101; index += 1) service.recordAnswered(asked(`Do you ship parcel ${index}?`));
+
+    expect(questionsOf(db)).toHaveLength(200);
+    expect(questionsOf(db)).toContainEqual(expect.objectContaining({ question: "Do you ship parcel 99?" }));
+    expect(questionsOf(db)).not.toContainEqual(expect.objectContaining({ question: "Do you ship parcel 100?" }));
+  });
+
+  it("keeps questions that are turned away only while the day has room for any", () => {
+    const { db, service } = setUp({ now: NOON });
+    const asked = (message: string) => ({ message, bestMatch: null, isCoveredByBusinessInfo: false });
+    for (let index = 0; index < 150; index += 1) service.recordAnswered(asked(`Do you ship parcel ${index}?`));
+    for (let index = 0; index < 100; index += 1) service.recordTurnedAway(asked(`Do you like joke ${index}?`));
+
+    expect(questionsOf(db)).toHaveLength(200);
+    expect(questionsOf(db)).toContainEqual(expect.objectContaining({ question: "Do you like joke 49?" }));
+  });
 });
 
 describe("what questions match", () => {

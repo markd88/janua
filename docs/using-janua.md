@@ -171,7 +171,7 @@ Janua cannot count what happened before it began to. The page names the first da
 
 ### Questions without an answer
 
-The last panel lists questions of the last 30 days that Janua found nothing about in your FAQs, sources and business basics, those asked most first. "The assistant turned this away as not about your business" under a question means that the visitor got no answer but a sentence that leads back to your business. This happened at least once, and the assistant can be wrong about it. If you add an answer, it stops turning the question away. For each question that matters to you:
+The last panel lists questions of the last 30 days that Janua found nothing about in your FAQs, sources and business basics, those asked most first. "The assistant turned this away as not about your business" under a question means that the visitor got no answer but a sentence that leads back to your business. This happened at least once, and the assistant can be wrong about it. If a question is about your business, add an answer: the assistant then answers questions with the same words instead of turning them away. For each question that matters to you:
 
 1. Click `Add an answer`. `Business Knowledge` opens with the question filled in. Correct the wording if you like, write the answer and save it.
 2. Go back to `Activity` and click `Delete`. The question does not go by itself when you add an answer, because Janua cannot know that this answers it. It comes back if somebody asks it again and still nothing matches.
@@ -185,10 +185,10 @@ The list is a help and not a complete record:
 
 ### What Janua stores of a question
 
-- **Stored:** the text, up to 300 characters, the day, how often it was asked on that day, and whether the assistant turned it away. At most 200 different questions a day.
+- **Stored:** the text, up to 300 characters, the day, how often it was asked on that day, and whether the assistant turned it away. At most 200 different questions a day, of which at most 100 that the assistant turned away.
 - **Not stored with it:** who asked, the conversation, the visitor's address, or the time of day.
 - **Hidden before it is stored:** what looks like an email address becomes `[email]`, seven digits or more become `[number]`, and most web addresses become `[link]`. This also hides some dates, order numbers and ranges such as "1000-2000".
-- **What this cannot catch:** names, street addresses, shorter numbers, numbers written with commas, such as "555,010,1234", some ways of writing an email address, such as "ada at example.com", and some web addresses: those without `http://` or `www.` that have an unusual ending, such as "example.museum/ada", or nothing after the ending, such as "ada.dev". If a question holds something personal, delete it.
+- **What this cannot catch:** names, street addresses, shorter numbers, numbers written with commas, such as "555,010,1234", some ways of writing an email address, such as "ada at example.com" or "ada at example dot me", and some web addresses: those without `http://` or `www.` that have an unusual ending, such as "example.museum/ada", or nothing after the ending, such as "ada.dev". If a question holds something personal, delete it.
 - **For how long:** 30 days, then Janua deletes it. A question that is asked again stays until 30 days after the last time, but its count is only of the last 30 days. A [backup](backup-and-restore.md) keeps what was there when you made it.
 
 This is apart from the conversations themselves, which Janua keeps with all that visitors wrote until 30 days after their last activity, unless that is turned off on the server. If your website has a privacy notice, check that it covers both.

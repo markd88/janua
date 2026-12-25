@@ -1,4 +1,4 @@
-import { and, asc, between, count, desc, eq, lt, max, sql } from "drizzle-orm";
+import { and, asc, between, count, desc, eq, lt, max, sql, type SQL } from "drizzle-orm";
 import type { Database } from "../db/database.js";
 import { unansweredQuestions } from "../db/schema.js";
 import type { UnansweredQuestion } from "./insight-types.js";
@@ -8,8 +8,15 @@ export type UnansweredQuestionDao = ReturnType<typeof createUnansweredQuestionDa
 /** Days are `YYYY-MM-DD`. */
 export function createUnansweredQuestionDao(db: Database) {
   return {
-    /** Adds 1 to a question of that day and keeps its newest text, or adds the question if the day has room for it. */
-    add(day: string, entry: { id: string; question: string; isTurnedAway: boolean }, maxPerDay: number): void {
+    /**
+     * Adds 1 to a question of that day and keeps its newest text, or adds the question if the day has room for it. One
+     * that was turned away also needs room among those.
+     */
+    add(
+      day: string,
+      entry: { id: string; question: string; isTurnedAway: boolean },
+      { maxPerDay, maxTurnedAwayPerDay }: { maxPerDay: number; maxTurnedAwayPerDay: number },
+    ): void {
       const { id, question, isTurnedAway } = entry;
       const isThatDay = eq(unansweredQuestions.day, day);
       const { changes } = db
@@ -19,8 +26,10 @@ export function createUnansweredQuestionDao(db: Database) {
         .where(and(isThatDay, eq(unansweredQuestions.id, id)))
         .run();
       if (changes > 0) return;
-      const total = db.select({ total: count() }).from(unansweredQuestions).where(isThatDay).get()?.total ?? 0;
-      if (total >= maxPerDay) return;
+      const rows = (where?: SQL) =>
+        db.select({ total: count() }).from(unansweredQuestions).where(and(isThatDay, where)).get()?.total ?? 0;
+      if (rows() >= maxPerDay) return;
+      if (isTurnedAway && rows(eq(unansweredQuestions.isTurnedAway, true)) >= maxTurnedAwayPerDay) return;
       db.insert(unansweredQuestions).values({ day, id, question, count: 1, isTurnedAway }).run();
     },
 

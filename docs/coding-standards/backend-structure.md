@@ -57,7 +57,7 @@ Lint does not catch these:
 - **Services use a DAO, not `db/`.** SQL in a service cannot be reused or replaced.
 - **DAOs do not import services**, and hold no rules about who may do what. `conversation/conversation-dao.ts` stores a visitor ID; `conversation/conversation-service.ts` rejects the wrong visitor. One business rule does sit in a DAO: `upsert` in `lead/lead-dao.ts` decides which earlier lead a submission updates. Put new rules in a service.
 - **`db/` does not import a domain.**
-- **Each table belongs to one domain.** `settings` is the exception: it is a key-value table, used by `site/settings-dao.ts` and, for one key each, by `knowledge/business-info-dao.ts` (`business_info`), `knowledge/knowledge-dao.ts` (`demo_content_seeded`), `lead/lead-settings-dao.ts` (`lead.notifications`), `chat/assistant-settings-dao.ts` (`assistant.settings`) and `setup/setup-dao.ts` (`setup.dismissed`).
+- **Each table belongs to one domain.** `settings` is the exception: it is a key-value table, used by `site/settings-dao.ts` and, for one key each, by `knowledge/business-info-dao.ts` (`business_info`), `knowledge/knowledge-dao.ts` (`demo_content_seeded`), `lead/lead-settings-dao.ts` (`lead.notifications`), `chat/assistant-settings-dao.ts` (`assistant.settings`), `setup/setup-dao.ts` (`setup.dismissed`) and `db/database.ts` (`maintenance.rewritten_for_0_3`).
 
 ## Dependencies are arguments
 

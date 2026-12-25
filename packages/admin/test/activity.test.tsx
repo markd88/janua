@@ -318,7 +318,7 @@ describe("questions without an answer", () => {
     expect(screen.getAllByText(LABEL)).toHaveLength(1);
     expect(
       screen.getByText(
-        /If a question here is about your business, add an answer: the assistant then stops turning it away\./,
+        /If a question here is about your business, add an answer: the assistant then answers questions with the same words instead of turning them away\./,
       ),
     ).toBeVisible();
     // The FAQ gets the question only.

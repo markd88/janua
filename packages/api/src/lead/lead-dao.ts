@@ -2,7 +2,7 @@ import { and, asc, count, desc, eq, gte, isNotNull, or, sql, type SQL } from "dr
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import type { Page, PaginationInput } from "../common/http/pagination.js";
 import { toSearchText } from "../common/text/search-text.js";
-import { rewriteDatabase, type Database } from "../db/database.js";
+import { isDatabaseRewritten, rewriteDatabase, type Database } from "../db/database.js";
 import { leads } from "../db/schema.js";
 import type {
   FailedDelivery,
@@ -242,7 +242,15 @@ export function createLeadDao(db: Database) {
       });
     },
 
-    /** Leaves nothing in the database file of what was deleted or replaced. Only for the start: it takes a while. */
+    /** Whether `eraseLeftovers` has succeeded on this database, or was never needed. */
+    hasErasedLeftovers(): boolean {
+      return isDatabaseRewritten(db);
+    },
+
+    /**
+     * Leaves nothing in the database file of what was deleted or replaced, and notes that it is done. Throws if it
+     * fails. Only for the start: it takes a while.
+     */
     eraseLeftovers(): void {
       rewriteDatabase(db);
     },

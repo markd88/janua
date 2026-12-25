@@ -9,6 +9,7 @@ import {
   ANSWER_TIME_EDGES,
   MATCH_DAYS,
   MAX_QUESTIONS_PER_DAY,
+  MAX_TURNED_AWAY_PER_DAY,
   OVER_LAST_EDGE,
   QUESTION_DAYS,
   TOP_MATCHES,
@@ -58,7 +59,12 @@ export function createInsightService({
   /** Keeps the message if it is a question that nothing covers, and nothing about who asked. */
   function keepQuestion({ message, isCoveredByBusinessInfo }: AskedMessage, isTurnedAway: boolean): void {
     const question = isCoveredByBusinessInfo ? undefined : toUnansweredQuestion(message);
-    if (question) unansweredQuestionDao.add(today(), { ...question, isTurnedAway }, MAX_QUESTIONS_PER_DAY);
+    if (!question) return;
+    unansweredQuestionDao.add(
+      today(),
+      { ...question, isTurnedAway },
+      { maxPerDay: MAX_QUESTIONS_PER_DAY, maxTurnedAwayPerDay: MAX_TURNED_AWAY_PER_DAY },
+    );
   }
 
   /** The days of a period with their counts. Throws when they cannot be read. */

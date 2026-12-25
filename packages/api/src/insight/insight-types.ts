@@ -14,6 +14,8 @@ export const QUESTION_DAYS = 30;
 export const MATCH_DAYS = 90;
 /** Different ones. A script could otherwise fill the table. */
 export const MAX_QUESTIONS_PER_DAY = 200;
+/** How many of these the assistant may have turned away, so that off-topic messages leave room for other questions. */
+export const MAX_TURNED_AWAY_PER_DAY = 100;
 /** How many entries the API gives of those that matched most. */
 export const TOP_MATCHES = 10;
 

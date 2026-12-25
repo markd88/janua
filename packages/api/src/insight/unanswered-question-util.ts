@@ -20,6 +20,11 @@ const SPACES = /[\s\p{Cc}]+/gu;
  */
 const KNOWN_ENDINGS =
   "ae|ai|app|at|au|be|biz|br|ca|ch|cn|co|com|cz|de|dev|dk|edu|ee|es|eu|fi|fr|gg|gov|gr|hk|ie|il|in|info|io|it|jp|kr|link|lu|ly|me|mx|net|nl|no|nz|online|org|page|pl|pt|ru|se|sg|shop|site|store|to|tr|tv|tw|ua|uk|us|xyz|za";
+/** Those that are also common words: "look at the dot to see" and "meet at polka dot page" are no addresses. */
+const ENDINGS_LIKE_WORDS = ["link", "me", "page", "to"];
+const WRITTEN_ENDINGS = KNOWN_ENDINGS.split("|")
+  .filter((ending) => !ENDINGS_LIKE_WORDS.includes(ending))
+  .join("|");
 
 // Visitors choose the text, up to 4,000 characters, and NFKC can make it 18 times as long. So each part of these has a
 // limit, or can begin only after a fixed text, and none can match in many ways.
@@ -37,8 +42,8 @@ const EMAIL = /[^\s@]{1,64}@{1,3}[^\s@]{0,252}[^\s@.,;:!?)]/gu;
 const SPACED_EMAIL = /[^\s@]{1,64} ?@ ?[^\s@.]{1,63}\.[^\s@]{0,252}[^\s@.,;:!?)]/gu;
 /**
  * Such as "ada(at)example.com", "ada [at] example [dot] com" and "ada at example dot com". Without brackets around "at"
- * it needs a written "dot", because "Can I pay at shop.example" is no address, and then a known ending or a name before
- * "at" that no word looks like, because "Can we meet at polka dot cafe" is none either.
+ * it needs a written "dot", because "Can I pay at shop.example" is no address, and then a known ending that is no
+ * common word, or a name before "at" that no word looks like, because "Can we meet at polka dot cafe" is none either.
  */
 const WRITTEN_EMAIL = writtenEmail();
 /** Seven digits or more, of any script, with what people write between the digits of a phone number. */
@@ -97,7 +102,7 @@ function writtenEmail(): RegExp {
   const hostUpTo = (ending: string) => ` at ${label}(?:${dot}${label}){0,3}${dotWord}(?:${ending})${wordEnd}`;
   const forms = [
     `${local}${inBrackets("at")}${label}(?:${dot}${label}){1,4}`,
-    `${local}${hostUpTo(KNOWN_ENDINGS)}`,
+    `${local}${hostUpTo(WRITTEN_ENDINGS)}`,
     `${clearLocal}${hostUpTo(String.raw`\p{L}{2,63}`)}`,
   ];
   return new RegExp(`${wordStart}(?:${forms.join("|")})`, "giu");

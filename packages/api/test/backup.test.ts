@@ -8,6 +8,7 @@ import SqliteDatabase from "better-sqlite3";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import type { AppConfig } from "../src/common/config/config-types.js";
 import { openDatabase, type Database } from "../src/db/database.js";
+import { openEarlierVersion } from "./earlier-database.js";
 import { adminHeaders, createTestApp, testConfig, TEST_ADMIN_API_KEY } from "./test-app.js";
 
 const PATH = "/api/admin/backup";
@@ -161,95 +162,165 @@ describe("the backup", () => {
 
 describe("the backup after an upgrade", () => {
   const SECRET = "https://hooks.example/services/T0/B0/s3cr3t";
+  const MARKER = "maintenance.rewritten_for_0_3";
 
-  it("does not hold an address that an early version stored as the reason of a failed delivery", async () => {
-    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
-    onTestFinished(() => void log.mockRestore());
+  /**
+   * A database of an earlier version that stored the address as the reason of failed deliveries. Without `isOnLeads`, the
+   * leads have been sent again or deleted since, and only the free space of the file has it.
+   */
+  function createOldDatabase({ migrationCount = 6, isOnLeads = false } = {}): AppConfig {
     const config = testConfig({ JANUA_ADMIN_API_KEY: TEST_ADMIN_API_KEY });
-    const path = config.databasePath;
-    const old = openDatabase(path);
+    const { $client: client } = openEarlierVersion(config.databasePath, migrationCount);
     // As every version up to 0.2.0: what is replaced stays in the file.
-    old.$client.pragma("secure_delete = OFF");
-    const insertLead = old.$client.prepare(
+    client.pragma("secure_delete = OFF");
+    const insertLead = client.prepare(
       `INSERT INTO leads (id, name, message, source, status, notification_status, last_notify_error, created_at)
        VALUES (?, 'Ada', '', 'janua-widget', 'new', 'failed', ?, '')`,
     );
-    for (let index = 0; index < 50; index += 1) insertLead.run(`lead_${index}`, `Failed to parse URL from ${SECRET}`);
-    old.$client.exec(`
-      UPDATE leads SET last_notify_error = 'Webhook delivery failed: HTTP 404' WHERE id < 'lead_3';
-      DELETE FROM leads WHERE id > 'lead_7';
+    for (let index = 10; index < 60; index += 1) insertLead.run(`lead_${index}`, `Failed to parse URL from ${SECRET}`);
+    client.exec(`
+      UPDATE leads SET last_notify_error = 'Webhook delivery failed: HTTP 404' WHERE id < 'lead_30';
+      DELETE FROM leads WHERE id >= 'lead_50';
       INSERT INTO knowledge_sources (id, type, name, status, warnings, pages_found, pages_read, created_at, updated_at)
         VALUES ('text_1', 'text', 'Notes', 'ready', '[]', 0, 0, '', '');
     `);
+    if (!isOnLeads) client.exec("UPDATE leads SET last_notify_error = NULL WHERE id >= 'lead_30'");
     // The first one is deleted, so that the rows have a gap in their numbers.
-    const insertPassage = old.$client.prepare(
+    const insertPassage = client.prepare(
       `INSERT INTO knowledge_passages (id, source_id, generation, page_title, heading, content)
        VALUES (?, 'text_1', 1, 'Notes', '', ?)`,
     );
     for (const word of ["gap", "parking", "shipping"]) insertPassage.run(word, `All about ${word}.`);
-    old.$client.exec("DELETE FROM knowledge_passages WHERE id = 'gap'");
-    old.$client.close();
-    expect(readFileSync(path).includes("s3cr3t")).toBe(true);
+    client.exec("DELETE FROM knowledge_passages WHERE id = 'gap'");
+    client.close();
+    expect(readFileSync(config.databasePath).includes("s3cr3t")).toBe(true);
+    return config;
+  }
 
-    const db = openDatabase(path);
+  /** Starts Janua on the file. `prepare` runs between opening the database and the start. */
+  function start(config: AppConfig, prepare: (db: Database) => void = () => {}) {
+    const db = openDatabase(config.databasePath);
     onTestFinished(() => void db.$client.close());
+    prepare(db);
+    const exec = vi.spyOn(db.$client, "exec");
     const { app } = createTestApp({ config, db });
+    return { app, db, rewrites: exec.mock.calls.filter(([sql]) => sql === "VACUUM").length };
+  }
+
+  /** The lines about the rewrite, from the log and the error log. */
+  function captureRewrites() {
+    const lines: string[] = [];
+    for (const method of ["log", "error"] as const) {
+      vi.spyOn(console, method).mockImplementation((line: unknown) => void lines.push(String(line)));
+    }
+    onTestFinished(() => void vi.restoreAllMocks());
+    return () => {
+      expect(lines.join()).not.toMatch(/s3cr3t|hooks\.example/);
+      return lines.filter((line) => line.includes('"database.rewr')).map((line) => JSON.parse(line) as object);
+    };
+  }
+
+  const readSetting = (db: Database, key: string) =>
+    db.$client.prepare("SELECT value FROM settings WHERE key = ?").pluck().get(key);
+
+  /** Neither the files nor a backup have the address, and the marker is there. */
+  async function expectClean({ databasePath }: AppConfig, { app, db }: ReturnType<typeof start>): Promise<Buffer> {
     const response = await app.request(PATH, init);
     const backup = Buffer.from(await response.arrayBuffer());
-
-    expect(backup.includes("Webhook delivery failed: HTTP 404")).toBe(true);
     expect(backup.includes("s3cr3t")).toBe(false);
-    for (const file of [path, `${path}-wal`]) expect(readFileSync(file).includes("s3cr3t"), file).toBe(false);
+    for (const suffix of ["", "-wal", "-shm"]) {
+      expect(readFileSync(databasePath + suffix).includes("s3cr3t"), `janua.db${suffix}`).toBe(false);
+    }
+    expect(readSetting(db, MARKER)).toBeDefined();
+    return backup;
+  }
+
+  // 6 migrations: 0.2.0. 9: the last commit before leads kept no reason that is not known.
+  it.each([
+    { migrationCount: 6, isOnLeads: true, count: 20 },
+    { migrationCount: 6, isOnLeads: false, count: 0 },
+    { migrationCount: 9, isOnLeads: true, count: 20 },
+    { migrationCount: 9, isOnLeads: false, count: 0 },
+  ])("does not hold an address that an early version stored as a reason: %o", async ({ count, ...old }) => {
+    const rewrites = captureRewrites();
+    const config = createOldDatabase(old);
+
+    const server = start(config);
+
+    const backup = await expectClean(config, server);
+    expect(backup.includes("Webhook delivery failed: HTTP 404")).toBe(true);
+    expect(rewrites()).toMatchObject([{ level: "info", event: "database.rewritten", oldReasonsRemoved: count }]);
     // The index of the passages still fits them.
-    const find = db.$client.prepare(
+    const { $client: client } = server.db;
+    const find = client.prepare(
       `SELECT id FROM knowledge_passages p JOIN knowledge_passages_fts f ON f.rowid = p.rowid
        WHERE knowledge_passages_fts MATCH ?`,
     );
     for (const word of ["parking", "shipping"]) expect(find.all(word)).toEqual([{ id: word }]);
-    db.$client.exec("INSERT INTO knowledge_passages_fts(knowledge_passages_fts, rank) VALUES ('integrity-check', 1)");
-    const removals = log.mock.calls.flat().filter((line) => String(line).includes("lead.old_reasons_removed"));
-    expect(removals.map((line) => JSON.parse(String(line)))).toMatchObject([{ isDatabaseRewritten: true }]);
-    expect(log.mock.calls.join()).not.toContain("s3cr3t");
+    client.exec("INSERT INTO knowledge_passages_fts(knowledge_passages_fts, rank) VALUES ('integrity-check', 1)");
   });
 
-  it("is not preceded by rewriting the database when there is no such reason", () => {
-    const db = openDatabase(":memory:");
-    db.$client.exec(`
-      INSERT INTO settings VALUES ('filler', hex(zeroblob(50000)));
-      DELETE FROM settings WHERE key = 'filler';
-    `);
-    const freePages = () => db.$client.pragma("freelist_count", { simple: true });
-    const before = freePages();
-    expect(before).toBeGreaterThan(0);
+  it("is preceded by rewriting the database once only", () => {
+    const rewrites = captureRewrites();
+    const config = createOldDatabase();
 
-    createTestApp({ db });
-
-    expect(freePages()).toBeGreaterThan(0);
+    expect(start(config).rewrites).toBe(1);
+    expect(start(config).rewrites).toBe(0);
+    expect(rewrites()).toHaveLength(1);
   });
 
-  it("does not keep Janua from starting when the database cannot be rewritten", () => {
-    const lines = captureLog();
-    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
-    const db = openDatabase(":memory:");
-    db.$client
-      .prepare(
-        `INSERT INTO leads (id, name, message, source, status, notification_status, last_notify_error, created_at)
-         VALUES ('old', 'Ada', '', 'janua-widget', 'new', 'failed', ?, '')`,
-      )
-      .run(`Failed to parse URL from ${SECRET}`);
-    const exec = db.$client.exec.bind(db.$client);
-    vi.spyOn(db.$client, "exec").mockImplementation((sql) => {
-      if (/VACUUM/.test(sql)) throw Object.assign(new Error("database or disk is full"), { code: "SQLITE_FULL" });
-      return exec(sql);
-    });
+  it("is not preceded by rewriting a database that this start has made", () => {
+    const rewrites = captureRewrites();
+    const config = testConfig();
 
-    createTestApp({ db });
+    const first = start(config);
 
-    expect(db.$client.prepare("SELECT last_notify_error FROM leads").pluck().all()).toEqual([null]);
-    expect(lines.map((line) => JSON.parse(line))).toMatchObject([
-      { event: "database.rewrite_failed", code: "SQLITE_FULL" },
+    expect(first.rewrites).toBe(0);
+    expect(readSetting(first.db, MARKER)).toBeDefined();
+    expect(start(config).rewrites).toBe(0);
+    expect(rewrites()).toEqual([]);
+  });
+
+  const failWith = (code: string) => Object.assign(new Error(`Failed at ${SECRET}`), { code });
+
+  it.each([
+    [
+      "SQLITE_FULL",
+      "the disk is full",
+      (db: Database) => {
+        const exec = db.$client.exec.bind(db.$client);
+        vi.spyOn(db.$client, "exec").mockImplementation((sql) => {
+          if (sql === "VACUUM") throw failWith("SQLITE_FULL");
+          return exec(sql);
+        });
+      },
+    ],
+    [
+      "SQLITE_BUSY",
+      "another program reads the log",
+      (db: Database) => {
+        const pragma = db.$client.pragma.bind(db.$client);
+        vi.spyOn(db.$client, "pragma").mockImplementation((source, options) =>
+          source.startsWith("wal_checkpoint") ? [{ busy: 1 }] : pragma(source, options),
+        );
+      },
+    ],
+  ])("is clean after the next start if the database cannot be rewritten: %s, %s", async (code, _, breakRewrite) => {
+    const rewrites = captureRewrites();
+    const config = createOldDatabase({ isOnLeads: true });
+
+    const failed = start(config, breakRewrite);
+
+    // Janua works all the same.
+    expect((await failed.app.request("/health")).status).toBe(200);
+    expect(rewrites()).toMatchObject([
+      { level: "error", event: "database.rewrite_failed", code, oldReasonsRemoved: 20 },
     ]);
-    expect(log.mock.calls.join()).toContain('"isDatabaseRewritten":false');
+    expect(readSetting(failed.db, MARKER)).toBeUndefined();
+    failed.db.$client.close();
+
+    await expectClean(config, start(config));
+    expect(rewrites()).toMatchObject([{ code }, { event: "database.rewritten", oldReasonsRemoved: 0 }]);
   });
 });
 
