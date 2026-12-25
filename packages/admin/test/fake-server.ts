@@ -6,11 +6,13 @@ import type {
   BusinessInfo,
   ContentSource,
   ConversationMessage,
+  Insights,
   Lead,
   LeadDelivery,
   LeadNotifications,
   QaPair,
   SetupStatus,
+  UnansweredQuestion,
   WidgetSettings,
 } from "../src/lib/api.js";
 import {
@@ -21,6 +23,7 @@ import {
   parseLeadQuery,
   parseLeadStatus,
   parseLogin,
+  parsePeriod,
   parseQaPair,
   parseSetupStatus,
   parseTextSource,
@@ -51,6 +54,10 @@ export type FakeState = {
   assistantSettings: AssistantSettings;
   answersToday: number;
   setupStatus: SetupStatus;
+  /** The same for every period, unless a test changes it. */
+  insights: Insights;
+  /** In the order of the API: those asked most first. */
+  unansweredQuestions: UnansweredQuestion[];
   version: string;
   /** Whether the server is a published image. If not, it was built from source. */
   isRelease: boolean;
@@ -101,6 +108,8 @@ export function createFakeServer(seed: Partial<FakeState> = {}): {
     assistantSettings: makeAssistantSettings(),
     answersToday: 0,
     setupStatus: makeSetupStatus(),
+    insights: makeInsights(),
+    unansweredQuestions: [],
     version: "0.2.0",
     isRelease: true,
     ...seed,
@@ -200,6 +209,18 @@ export function createFakeServer(seed: Partial<FakeState> = {}): {
     route("PUT", "/api/admin/business-info", ({ body }) => {
       state.businessInfo = parseBusinessInfo(body);
       return HttpResponse.json({ businessInfo: state.businessInfo });
+    }),
+    route("GET", "/api/admin/insights", ({ query }) => {
+      parsePeriod(query);
+      return HttpResponse.json(state.insights);
+    }),
+    route("GET", "/api/admin/unanswered-questions", ({ query }) => pageResponse(state.unansweredQuestions, query)),
+    route("DELETE", "/api/admin/unanswered-questions/:id", ({ id }) => {
+      if (!state.unansweredQuestions.some((item) => item.id === id)) {
+        return errorResponse(404, "NOT_FOUND", "Question not found");
+      }
+      state.unansweredQuestions = state.unansweredQuestions.filter((item) => item.id !== id);
+      return new HttpResponse(null, { status: 204 });
     }),
     route("GET", "/api/admin/jobs", () =>
       HttpResponse.json({
@@ -399,6 +420,29 @@ export function makeQaPair(overrides: Partial<QaPair> = {}): QaPair {
     updatedAt: "2026-01-01T09:00:00.000Z",
     ...overrides,
   };
+}
+
+/** The 30 days up to December 25, 2026, on an installation where nothing was ever counted. */
+export function makeInsights(overrides: Partial<Insights> = {}): Insights {
+  const from = Date.UTC(2026, 10, 26);
+  return {
+    from: "2026-11-26",
+    to: "2026-12-25",
+    countedSince: null,
+    totals: { conversations: 0, newLeads: 0, leadFormsShown: 0 },
+    days: Array.from({ length: 30 }, (_, index) => ({
+      day: new Date(from + index * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
+      conversations: null,
+      newLeads: null,
+    })),
+    matchedSince: null,
+    topMatches: [],
+    ...overrides,
+  };
+}
+
+export function makeUnansweredQuestion(overrides: Partial<UnansweredQuestion> = {}): UnansweredQuestion {
+  return { id: "question_1", question: "Do you ship to Canada?", count: 3, lastAskedOn: "2026-12-25", ...overrides };
 }
 
 /** Filters, searches and sorts as the API does. */

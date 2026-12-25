@@ -13,3 +13,12 @@ export function focusHeadingOnRemoval(element: HTMLElement | null): () => void {
     if (element?.contains(document.activeElement)) document.getElementById(pageHeadingId)?.focus();
   };
 }
+
+/** The same for something in a `Card`, whose own heading gets the focus. */
+export function focusCardHeadingOnRemoval(element: HTMLElement | null): () => void {
+  return () => {
+    if (!element?.contains(document.activeElement)) return;
+    const headingId = element.closest("section")?.getAttribute("aria-labelledby");
+    if (headingId) document.getElementById(headingId)?.focus();
+  };
+}

@@ -6,6 +6,7 @@ Each version begins with "What you must do". When you upgrade, read that part of
 
 ### Added
 
+- **New in the Admin: the page `Activity`**, under `Monitor`. For the last 7, 30 or 90 days it shows how many conversations and new leads there were on each day, how often the lead form came up, and which FAQs, pages and texts visitors ask about most. Below that are the questions that your knowledge has no answer for: `Add an answer` opens a new FAQ with the question filled in. Conversations and leads that Janua has counted since 0.2.0 are there at once.
 - Janua now records why requests to the model fail: no answer in time, refused, not reachable, or another error. Only these four kinds are counted for each day, never the message of the provider.
 - Janua now records how long answers take, as sums for each day. There is no entry for each answer, and nothing about a visitor.
 - **Janua now stores questions that your knowledge has no answer for, for 30 days, without who asked.** It stores the text, the day and how often it was asked: no conversation, visitor, address or time. Web addresses, and what looks like an email address or a number of seven digits or more, are hidden before anything is stored. A name cannot be recognised, so a question can hold one. Questions are deleted after 30 days, also with `JANUA_CONVERSATION_CLEANUP_ENABLED=false`. A backup keeps those that were there when you made it.
@@ -14,7 +15,7 @@ Each version begins with "What you must do". When you upgrade, read that part of
 - `GET /api/admin/model-status` gives the failed requests to the model by reason, and how long answers took, for the same periods.
 - `GET /api/admin/leads/failed-deliveries` lists the leads that could not be sent, with the reason, how often each was tried and when last. For leads from before this version, the number and the time are `null`: not known.
 - A source in `GET /api/admin/knowledge-sources` has `readFailure`: why its last reading failed, also while the passages of an earlier one are still in use.
-- No page of the Admin shows any of these yet.
+- No page of the Admin shows the state of the model, the leads that could not be sent or `readFailure` yet.
 - The database has three new tables: `answer_times`, `knowledge_match_counts` and `unanswered_questions`. The table `leads` has two new columns, `notify_attempts` and `last_notify_at`. The first start after the upgrade adds them all.
 
 ### Changed

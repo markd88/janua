@@ -1,10 +1,16 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { UserEvent } from "@testing-library/user-event";
 import { http, HttpResponse } from "msw/http";
 import type { SetupServer } from "msw/node";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { advanceClockTo } from "./fake-clock.js";
-import { createFakeServer, makeBusinessInfo, makeQaPair, type RecordedRequest } from "./fake-server.js";
+import {
+  createFakeServer,
+  makeBusinessInfo,
+  makeQaPair,
+  makeUnansweredQuestion,
+  type RecordedRequest,
+} from "./fake-server.js";
 import { holdAnswer } from "./hold-answer.js";
 import { renderAdmin } from "./render-admin.js";
 
@@ -669,6 +675,57 @@ describe("the FAQ", () => {
     expect(await screen.findByText("Q&A added")).toBeVisible();
     expect(await screen.findByText("Do you offer refunds?")).toBeVisible();
   });
+
+  describe("with a question from the page Activity", () => {
+    /** Follows the link of an unanswered question. */
+    async function openPrefilled() {
+      const { requests } = createFakeServer({ unansweredQuestions: [makeUnansweredQuestion()] });
+      const admin = renderAdmin({ route: "/activity?days=7" });
+      await admin.user.click(await screen.findByRole("link", { name: "Add an answer to: Do you ship to Canada?" }));
+      const dialog = within(await screen.findByRole("dialog", { name: "Add FAQ" }));
+      return { ...admin, requests, dialog };
+    }
+
+    it("adds it, and has an empty form the next time", async () => {
+      const { user, requests, dialog } = await openPrefilled();
+
+      await user.type(dialog.getByRole("textbox", { name: "Answer" }), "Yes.");
+      await user.click(dialog.getByRole("button", { name: "Add FAQ" }));
+
+      expect(await screen.findByRole("row", { name: /Do you ship to Canada\?.*Yes\./ })).toBeVisible();
+      expect(requests.find(({ method }) => method === "POST")?.body).toMatchObject({
+        question: "Do you ship to Canada?",
+        answer: "Yes.",
+      });
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      await user.click(screen.getByRole("button", { name: "Add FAQ" }));
+      expect(screen.getByRole("textbox", { name: "Question" })).toHaveValue("");
+    });
+
+    it("does not open the dialog again when the page is shown again", async () => {
+      const { user, back, dialog } = await openPrefilled();
+      await user.click(dialog.getByRole("button", { name: "Cancel" }));
+      expect(screen.getByRole("button", { name: "Add FAQ" })).toHaveFocus();
+
+      await user.click(screen.getByRole("link", { name: "Assistant" }));
+      await screen.findByRole("textbox", { name: "Answers per day" });
+      act(() => back());
+
+      expect(await screen.findByRole("button", { name: "Add FAQ" })).toBeVisible();
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+  });
+
+  it.each([[{ newFaqQuestion: "a".repeat(301) }], [{ newFaqQuestion: "" }], [{ newFaqQuestion: 7 }], ["text"]])(
+    "opens no dialog for a state of the page that is not a question",
+    async (state) => {
+      createFakeServer();
+      renderAdmin({ route: "/knowledge", state });
+
+      expect(await screen.findByRole("button", { name: "Add FAQ" })).toBeVisible();
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    },
+  );
 
   it("keeps the Add FAQ dialog and its text when adding fails", async () => {
     const { failNext } = createFakeServer({ knowledge: [walkIns] });

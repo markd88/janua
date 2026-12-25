@@ -1,7 +1,7 @@
 import type { AssistantSettings, BusinessInfo, Lead, QaPair, SetupStatus, WidgetSettings } from "../src/lib/api.js";
 
 /**
- * The rules for request bodies and for the filter of the leads, copied by hand from the schemas in the `*-api.ts` files of `packages/api/src`.
+ * The rules for request bodies, for the filter of the leads and for periods, copied by hand from the schemas in the `*-api.ts` files of `packages/api/src`.
  * Like the API, each function returns the input trimmed and without unknown fields, or throws `InvalidInput`
  * with a message that names every invalid field.
  */
@@ -15,6 +15,7 @@ const EMAIL = /^(?:[A-Za-z0-9_'+-]+\.)*[A-Za-z0-9_'+-]*[A-Za-z0-9_+-]@(?:[A-Za-z
 const LEAD_STATUSES = ["new", "contacted", "not_interested"] as const;
 const LEAD_SORTS = ["created_at", "name", "status"] as const;
 const SORT_ORDERS = ["asc", "desc"] as const;
+const PERIODS = ["7", "30", "90"] as const;
 const PROMPT_PLACEHOLDERS = ["business_name", "business_info_json", "knowledge_context", "user_message"];
 const WIDGET_POSITIONS = ["bottom-right", "bottom-left"] as const;
 const WIDGET_THEMES = ["auto", "light", "dark"] as const;
@@ -92,6 +93,11 @@ export function parseLeadQuery(query: Record<string, string>) {
       order: option(order, "order", SORT_ORDERS, issues),
     };
   });
+}
+
+/** The query of what is counted per day. */
+export function parsePeriod(query: Record<string, string>): { days: number } {
+  return parse(query, ({ days = "30" }, issues) => ({ days: Number(option(days, "days", PERIODS, issues)) }));
 }
 
 export function parseWidgetSettings(body: unknown): WidgetSettings {

@@ -16,6 +16,7 @@ const navGroups = [
       { page: "assistant", path: "/assistant", label: "Assistant" },
     ],
   },
+  { title: "Monitor", items: [{ page: "activity", path: "/activity", label: "Activity" }] },
   { title: "Install", items: [{ page: "site", path: "/site", label: "Website Widget" }] },
   { title: "Maintain", items: [{ page: "backup", path: "/backup", label: "Backup" }] },
 ] as const;

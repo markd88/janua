@@ -1,4 +1,5 @@
 import { Navigate, Route, Routes } from "react-router-dom";
+import { ActivityPage } from "../features/activity/index.js";
 import { AssistantPage } from "../features/assistant/index.js";
 import { BackupPage } from "../features/backup/index.js";
 import { BusinessKnowledgePage } from "../features/business-knowledge/index.js";
@@ -25,6 +26,7 @@ export function AdminRoutes() {
           />
           <Route path="knowledge" element={<BusinessKnowledgePage />} />
           <Route path="assistant" element={<AssistantPage />} />
+          <Route path="activity" element={<ActivityPage />} />
           <Route path="site" element={<WebsiteWidgetPage />} />
           <Route path="backup" element={<BackupPage />} />
           <Route path="*" element={<Navigate to="/leads" replace />} />

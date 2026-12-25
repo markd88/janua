@@ -10,18 +10,27 @@ import { Textarea } from "../../components/ui/textarea.js";
 import { faqSchema, type FaqValues } from "./faq-schema.js";
 import { useAddFaq } from "./use-add-faq.js";
 
-/** The "Add FAQ" button and its dialog. The text is kept until it is saved, also while the dialog is closed. */
-export function AddFaqDialog({ showFirstPage }: { showFirstPage: () => Promise<void> }) {
-  const [isOpen, setIsOpen] = useState(false);
+/**
+ * The "Add FAQ" button and its dialog. The text is kept until it is saved, also while the dialog is closed. If there is
+ * a `newQuestion` when it appears, the dialog is open and has it.
+ */
+export function AddFaqDialog({
+  newQuestion,
+  showFirstPage,
+}: {
+  newQuestion: string | undefined;
+  showFirstPage: () => Promise<void>;
+}) {
+  const [isOpen, setIsOpen] = useState(newQuestion !== undefined);
   const { register, handleSubmit, reset } = useForm<FaqValues>({
     resolver: zodResolver(faqSchema),
-    defaultValues: { question: "", answer: "" },
+    defaultValues: { question: newQuestion ?? "", answer: "" },
   });
   const { addFaq, isPending, error, clearError } = useAddFaq({
     showFirstPage,
     onAdded: () => {
       setIsOpen(false);
-      reset();
+      reset({ question: "", answer: "" });
     },
   });
 

@@ -7,7 +7,7 @@ import {
   type QueryKey,
 } from "@tanstack/react-query";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { unreadableResponseError } from "./api-error.js";
+import { toShownError, unreadableResponseError, type ApiError } from "./api-error.js";
 import type { Pagination } from "./api.js";
 
 type Page = { items: unknown[]; pagination: Pagination };
@@ -29,6 +29,9 @@ const JUST_LOADED_MS = 1_000;
  *
  * When a page no longer exists because the list got shorter, the last existing one takes its place.
  *
+ * With `showsOwnError`, failures stay out of the error bar, also that of `changePage`, and the caller has to show
+ * `error`, with `retry` to try again.
+ *
  * `refetchInterval` says after how many milliseconds the page is loaded again by itself, if at all.
  *
  * The query key of a page is `[...queryKey, page]`. Pages start at 1. The hook remembers the page itself, unless
@@ -39,27 +42,32 @@ export function usePagedQuery<T extends Page>({
   queryFn,
   pageState,
   refetchInterval = () => false,
+  showsOwnError = false,
 }: {
   queryKey: QueryKey;
   queryFn: (page: number) => Promise<T>;
   pageState?: PageState;
   refetchInterval?: (data: T) => number | false;
+  showsOwnError?: boolean;
 }) {
   const queryClient = useQueryClient();
   const [ownPage, setOwnPage] = useState(1);
   const { page, setPage } = pageState ?? { page: ownPage, setPage: (next: number) => setOwnPage(next) };
   const lastChange = useRef(0);
+  /** The page that `changePage` could not load. */
+  const [failedChange, setFailedChange] = useState<{ page: number; error: ApiError } | null>(null);
   const pageQuery = (number: number) => ({
     queryKey: [...queryKey, number],
     queryFn: (context: QueryFunctionContext) => loadPage(number, context),
+    meta: { showsOwnError },
   });
 
   const intervalFor = (loaded: T | undefined) => (loaded ? refetchInterval(loaded) : false);
-  const { data, isPending, isPlaceholderData, refetch } = useQuery({
+  const { data, error, isPending, isPlaceholderData, refetch } = useQuery({
     ...pageQuery(page),
     refetchInterval: ({ state }) => intervalFor(state.data),
     // Only while that is so: at other times, loading the page again is something the merchant has asked for.
-    meta: { isPolled: intervalFor(queryClient.getQueryData<T>([...queryKey, page])) !== false },
+    meta: { showsOwnError, isPolled: intervalFor(queryClient.getQueryData<T>([...queryKey, page])) !== false },
     // changePage has just loaded the page it switches to, which must not be loaded twice. A page or filter that was
     // shown earlier is loaded again.
     staleTime: JUST_LOADED_MS,
@@ -99,15 +107,26 @@ export function usePagedQuery<T extends Page>({
     // The pages on screen are those of another list.
     if (isPlaceholderData) return;
     const change = ++lastChange.current;
+    setFailedChange(null);
     try {
       const { pagination } = await queryClient.fetchQuery(pageQuery(next));
       if (change === lastChange.current) setPage(pagination.page);
-    } catch {
-      // The query client has already shown the error.
+    } catch (cause) {
+      // Otherwise the query client has already shown the error.
+      if (showsOwnError && change === lastChange.current) setFailedChange({ page: next, error: toShownError(cause) });
     }
   }
 
-  return { data, isPending, isPlaceholderData, refetch, changePage };
+  return {
+    data,
+    error: failedChange?.error ?? (error && toShownError(error)),
+    isPending,
+    isPlaceholderData,
+    refetch,
+    /** Tries again what `error` is about. */
+    retry: () => (failedChange ? changePage(failedChange.page) : refetch()),
+    changePage,
+  };
 }
 
 /** Fetches a page, or the last one if the list has fewer pages. */
