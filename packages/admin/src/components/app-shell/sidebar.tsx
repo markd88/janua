@@ -12,6 +12,7 @@ const navGroups = [
     items: [
       { page: "leads", path: "/leads", label: "Lead Inbox" },
       { page: "knowledge", path: "/knowledge", label: "Business Knowledge" },
+      { page: "assistant", path: "/assistant", label: "Assistant" },
     ],
   },
   { title: "Install", items: [{ page: "site", path: "/site", label: "Website Widget" }] },

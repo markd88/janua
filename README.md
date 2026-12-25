@@ -131,6 +131,16 @@ Limits:
 - Reading a very large website can take several hundred MB of memory for a while. The chat goes on meanwhile.
 - English only. Other languages, especially Chinese, Japanese and Korean, are found poorly by words.
 
+## Change How The Assistant Behaves
+
+In Admin, open `Assistant`. You can set:
+
+- **Daily limit:** how many messages the assistant answers on a day, 500 unless you change it. After that, visitors see the lead form instead of an answer, until the count starts again at 00:00 UTC. The page shows how many were answered today. Leave the field empty for no limit.
+- **Words that bring up the lead form:** up to 50. The form also appears when the assistant sees that a visitor wants to be contacted.
+- **Prompts:** the five texts that tell the assistant who it is, what it must not make up, and when to ask for contact details. Janua replaces placeholders such as `{{business_name}}`. `Reset to default` brings back the original text of a prompt.
+
+Changes apply from the next message on, after you click `Save`. What the assistant knows about your business is not here but in `Business Knowledge`.
+
 ## Add Janua To Your Website
 
 The Admin `Website Widget` page shows the final snippet. It looks like this:
@@ -227,6 +237,7 @@ Before exposing Janua publicly:
 - Keep Ollama private: its API has no authentication, so Docker Compose publishes port 11434 only on `127.0.0.1`.
 - Set `JANUA_ALLOWED_ORIGINS` to the website origins that are allowed to use the widget.
 - Keep rate limiting on, especially for public chat requests.
+- Set the daily limit of answers in Admin under `Assistant` to what you are ready to pay for on a busy day.
 - Before upgrades, read the [changelog](./CHANGELOG.md), stop Janua, and back up the `data` folder and `config/agent-config.json`.
 - Test the full lead flow from widget question to `Lead Inbox`.
 
@@ -251,7 +262,7 @@ The limits slow abuse down but do not stop it:
 - **Every accepted lead form calls your webhook**, if you have set one, so fake leads reach whatever is behind it.
 - **The webhook does not go to local and private addresses** written in its URL or in a redirect, unless you set `JANUA_LEAD_WEBHOOK_ALLOW_PRIVATE_NETWORK=true`. Only turn this on when the webhook target is a service you run.
 - **The database grows with anonymous requests.** They create conversations, messages and leads. By default, conversations are deleted 30 days after their last activity. Leads stay until you delete them. Watch the free disk space.
-- **Someone with many addresses** is limited only by what your server can handle. Use a strong Admin password, and set a spending limit with your model provider.
+- **Someone with many addresses** is limited only by what your server can handle. Use a strong Admin password, keep a [daily limit of answers](#change-how-the-assistant-behaves), and set a spending limit with your model provider.
 
 Docker Compose keeps at most 50 MB of container logs per service, in five files of 10 MB; older lines are deleted.
 

@@ -4,17 +4,17 @@ How code in `packages/admin` is organised, and where new code goes. Paths are re
 
 ## Folders
 
-| Folder                  | Holds                                                                                                                                    |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `routes/`               | Which address shows which page, and the check for a session around them                                                                  |
-| `features/<name>/`      | One area of the Admin, with its page, components, hooks and schemas: `admin-login`, `lead-inbox`, `business-knowledge`, `website-widget` |
-| `components/ui/`        | Basic controls in the style of shadcn/ui, built on Radix where one needs behaviour: `button`, `dialog`, `table`                          |
-| `components/app-shell/` | The frame around every page: providers, sidebar, error bar, toast                                                                        |
-| `components/`           | Other components that several features use: `card.tsx`, `table-pagination.tsx`                                                           |
-| `lib/`                  | Shared code that renders nothing: the configured API client, the query client, `use-paged-query.ts`, `use-lead-counts.ts`                |
-| `api-client/`           | The generated API client. Never edit it                                                                                                  |
-| `app.tsx` / `main.tsx`  | `app.tsx` is the whole Admin without a router, which tests render; `main.tsx` puts it on the page                                        |
-| `styles.css`            | The theme. Its colours have the names that shadcn/ui components use, so a component added from there fits in                             |
+| Folder                  | Holds                                                                                                                                                 |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `routes/`               | Which address shows which page, and the check for a session around them                                                                               |
+| `features/<name>/`      | One area of the Admin, with its page, components, hooks and schemas: `admin-login`, `lead-inbox`, `business-knowledge`, `assistant`, `website-widget` |
+| `components/ui/`        | Basic controls in the style of shadcn/ui, built on Radix where one needs behaviour: `button`, `dialog`, `table`                                       |
+| `components/app-shell/` | The frame around every page: providers, sidebar, error bar, toast                                                                                     |
+| `components/`           | Other components that several features use: `card.tsx`, `table-pagination.tsx`, and for forms `form-section.tsx` and `field-error.tsx`                |
+| `lib/`                  | Shared code that renders nothing: the configured API client, the query client, `use-paged-query.ts`, `use-lead-counts.ts`                             |
+| `api-client/`           | The generated API client. Never edit it                                                                                                               |
+| `app.tsx` / `main.tsx`  | `app.tsx` is the whole Admin without a router, which tests render; `main.tsx` puts it on the page                                                     |
+| `styles.css`            | The theme. Its colours have the names that shadcn/ui components use, so a component added from there fits in                                          |
 
 **A feature has one exit, its `index.ts`.** It exports only what `routes/` needs, usually the page. Everything else in the folder can then change without looking for users elsewhere.
 
@@ -49,7 +49,7 @@ The other rules in this document are for review to catch.
 
 **The types say what the server should send, not what arrived.** If a page would crash or lose data without a field, check it in the query function and throw `unreadableResponseError()`. `use-business-info.ts` does this because the form sends every field back, so a missing one would be erased. `usePagedQuery` checks that an answer has a list and its pagination, but not the fields of the entries.
 
-**After a mutation, invalidate the queries it affects.** The hook that loads a list exports the start of its query key, such as `sourcesQueryKey`, and the mutations of that list use it. Every mutation of a lead calls `reloadLeads` in `features/lead-inbox/lead-cache.ts`, which also covers the counts in the sidebar. The business info form is an exception, see [Forms](#forms). So is the widget settings form, which takes over the settings that the server returns. The address for leads puts the server's answer into the cache with `setQueryData`, and first cancels a load that is running, whose answer could be older.
+**After a mutation, invalidate the queries it affects.** The hook that loads a list exports the start of its query key, such as `sourcesQueryKey`, and the mutations of that list use it. Every mutation of a lead calls `reloadLeads` in `features/lead-inbox/lead-cache.ts`, which also covers the counts in the sidebar. The business info form is an exception, see [Forms](#forms). So are the forms for the widget settings and the assistant's settings, which take over the settings that the server returns. The address for leads puts the server's answer into the cache with `setQueryData`, and first cancels a load that is running, whose answer could be older.
 
 **A mutation that sends a secret must not leave it in the cache.** TanStack Query keeps what a mutation was called with for five minutes. So do not call it with the secret: keep that in a ref, and let the mutation function take it from there once, as `use-save-lead-notifications.ts` does. `gcTime: 0` is no way out: when the component is gone while the request runs, TanStack Query sets a timer of 0 ms again and again until the answer arrives.
 
@@ -80,7 +80,7 @@ The client makes an `ApiError` of everything a request can fail with, and its `m
 Forms use React Hook Form with a zod schema.
 
 - **Import `z` from `lib/zod.ts`**, not from `zod`. Zod's default setup tries to generate code, which the server's Content-Security-Policy forbids.
-- **The schema only stops what is pointless to send**, such as an empty question. Lengths and formats are checked by the server, and its message is shown. A second copy of those limits would drift from the first. There are two exceptions. In `source-schema.ts`, a pasted text over 30,000 characters is not sent only to be refused, and an address without `http` gets a message that says what to type, not the server's `url: Invalid URL`. `widget-settings-schema.ts` has all the server's rules, because that form is long and each message has to stand under its field. When you change a rule in `packages/api/src/site/site-types.ts`, or one of the lead form in `packages/api/src/lead/lead-types.ts`, change it there too.
+- **The schema only stops what is pointless to send**, such as an empty question. Lengths and formats are checked by the server, and its message is shown. A second copy of those limits would drift from the first. There are three exceptions. In `source-schema.ts`, a pasted text over 30,000 characters is not sent only to be refused, and an address without `http` gets a message that says what to type, not the server's `url: Invalid URL`. `widget-settings-schema.ts` has all the server's rules, because that form is long and each message has to stand under its field. When you change a rule in `packages/api/src/site/site-types.ts`, or one of the lead form in `packages/api/src/lead/lead-types.ts`, change it there too. For the same reason `assistant-settings-schema.ts` has the rules for the prompts, the trigger words and the limit of answers: change it with `packages/api/src/chat/assistant-settings-types.ts` and the placeholders in `prompt-templates.ts`. What the server refuses anyway is shown at the field that its message names.
 - **A failed save keeps the form open with its text.** Close or reset it in `onSuccess`.
 
 **The business info form saves by itself**, with `use-auto-save.ts`. Its rules protect what the merchant types, so keep them when you change it:
@@ -91,6 +91,8 @@ Forms use React Hook Form with a zod schema.
 - An edit that is still waiting is sent when the merchant leaves the page or closes the browser. It is lost if that save fails or the session has ended. When the browser closes, it can also be lost if an earlier save is still running or the text is very long (over 20,000 characters).
 
 No other form saves by itself. Leaving the page discards what was typed there.
+
+**A form that is longer than the screen** keeps its buttons in view at the bottom, as `assistant-settings-form.tsx` does, and says there that there are unsaved changes or why they were not saved, because the error bar is out of view. Mark the element with `data-sticky-actions`: `styles.css` then keeps the focused field and the line that is typed from being hidden behind it.
 
 ## Tests
 

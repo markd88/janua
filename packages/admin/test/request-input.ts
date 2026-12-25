@@ -1,4 +1,4 @@
-import type { BusinessInfo, Lead, QaPair, WidgetSettings } from "../src/lib/api.js";
+import type { AssistantSettings, BusinessInfo, Lead, QaPair, WidgetSettings } from "../src/lib/api.js";
 
 /**
  * The rules for request bodies and for the filter of the leads, copied by hand from the schemas in the `*-api.ts` files of `packages/api/src`.
@@ -15,6 +15,7 @@ const EMAIL = /^(?:[A-Za-z0-9_'+-]+\.)*[A-Za-z0-9_'+-]*[A-Za-z0-9_+-]@(?:[A-Za-z
 const LEAD_STATUSES = ["new", "contacted", "not_interested"] as const;
 const LEAD_SORTS = ["created_at", "name", "status"] as const;
 const SORT_ORDERS = ["asc", "desc"] as const;
+const PROMPT_PLACEHOLDERS = ["business_name", "business_info_json", "knowledge_context", "user_message"];
 const WIDGET_POSITIONS = ["bottom-right", "bottom-left"] as const;
 const WIDGET_THEMES = ["auto", "light", "dark"] as const;
 
@@ -98,10 +99,32 @@ export function parseWidgetSettings(body: unknown): WidgetSettings {
       position: option(fields.position, "position", WIDGET_POSITIONS, issues),
       darkMode: option(fields.darkMode, "darkMode", WIDGET_THEMES, issues),
       greeting: text(fields.greeting, "greeting", { min: 1, max: 300 }, issues),
-      suggestedQuestions: suggestedQuestions(fields.suggestedQuestions, issues),
+      suggestedQuestions: uniqueTexts(
+        fields.suggestedQuestions,
+        "suggestedQuestions",
+        { max: 4, repeated: "Questions" },
+        issues,
+      ),
       leadForm: leadForm(fields.leadForm, issues),
       showBranding: boolean(fields.showBranding, "showBranding", issues),
       showSources: boolean(fields.showSources, "showSources", issues),
+    };
+  });
+}
+
+export function parseAssistantSettings(body: unknown): AssistantSettings {
+  return parse(body, (fields, issues) => {
+    const prompts = (fields.prompts ?? {}) as Fields;
+    return {
+      prompts: {
+        system: prompt(prompts.system, "system", issues),
+        knowledgeInjection: prompt(prompts.knowledgeInjection, "knowledgeInjection", issues),
+        antiHallucination: prompt(prompts.antiHallucination, "antiHallucination", issues),
+        leadCapture: prompt(prompts.leadCapture, "leadCapture", issues),
+        handoff: prompt(prompts.handoff, "handoff", issues),
+      },
+      triggerWords: uniqueTexts(fields.triggerWords, "triggerWords", { max: 50, repeated: "Words" }, issues),
+      dailyAnswerLimit: dailyAnswerLimit(fields.dailyAnswerLimit, issues),
     };
   });
 }
@@ -146,16 +169,48 @@ function boolean(value: unknown, path: string, issues: string[]): boolean {
   return value === true;
 }
 
-function suggestedQuestions(value: unknown, issues: string[]): string[] {
+/** A list of texts of 1 to 80 characters, each only once ignoring case. `repeated` is what the message calls them. */
+function uniqueTexts(
+  value: unknown,
+  path: string,
+  { max, repeated }: { max: number; repeated: string },
+  issues: string[],
+): string[] {
   if (!Array.isArray(value)) {
-    issues.push(`suggestedQuestions: Invalid input: expected array, received ${typeName(value)}`);
+    issues.push(`${path}: Invalid input: expected array, received ${typeName(value)}`);
     return [];
   }
-  if (value.length > 4) issues.push("suggestedQuestions: Too big: expected array to have <=4 items");
-  const questions = value.map((item, index) => text(item, `suggestedQuestions.${index}`, { min: 1, max: 80 }, issues));
-  if (new Set(questions.map((question) => question.toLowerCase())).size < questions.length)
-    issues.push("suggestedQuestions: Questions must not repeat");
-  return questions;
+  if (value.length > max) issues.push(`${path}: Too big: expected array to have <=${max} items`);
+  const texts = value.map((item, index) => text(item, `${path}.${index}`, { min: 1, max: 80 }, issues));
+  if (new Set(texts.map((item) => item.toLowerCase())).size < texts.length) {
+    issues.push(`${path}: ${repeated} must not repeat`);
+  }
+  return texts;
+}
+
+function prompt(value: unknown, name: keyof AssistantSettings["prompts"], issues: string[]): string {
+  const path = `prompts.${name}`;
+  const issuesBefore = issues.length;
+  const result = text(value, path, { min: 1, max: 4_000 }, issues);
+  if (issues.length > issuesBefore) return result;
+  const placeholder = /\{\{([^{}]*)\}\}/g;
+  const used = [...new Set([...result.matchAll(placeholder)].map(([, found]) => found.trim()))];
+  if (name === "knowledgeInjection" && !used.includes("knowledge_context")) {
+    issues.push(`${path}: Keep {{knowledge_context}} in this prompt`);
+  }
+  // The API names at most five of them.
+  for (const unknown of used.filter((found) => !PROMPT_PLACEHOLDERS.includes(found))) {
+    issues.push(`${path}: Unknown placeholder {{${unknown}}}`);
+  }
+  if (/\{\{|\}\}/.test(result.replace(placeholder, " "))) issues.push(`${path}: A {{ or }} is without its other half`);
+  return result;
+}
+
+function dailyAnswerLimit(value: unknown, issues: string[]): number | null {
+  if (value === null) return null;
+  if (typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 1_000_000) return value;
+  issues.push("dailyAnswerLimit: Invalid input: expected int from 1 to 1000000");
+  return null;
 }
 
 function leadForm(value: unknown, issues: string[]): WidgetSettings["leadForm"] {

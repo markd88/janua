@@ -1,6 +1,8 @@
 import { http, HttpResponse } from "msw/http";
 import { setupServer, type SetupServer } from "msw/node";
 import type {
+  AssistantSettings,
+  AssistantSettingsAnswer,
   BusinessInfo,
   ContentSource,
   ConversationMessage,
@@ -12,6 +14,7 @@ import type {
 } from "../src/lib/api.js";
 import {
   InvalidInput,
+  parseAssistantSettings,
   parseBusinessInfo,
   parseContentSource,
   parseLeadQuery,
@@ -43,6 +46,8 @@ export type FakeState = {
   messages: Record<string, ConversationMessage[]>;
   embedCode: string;
   widgetSettings: WidgetSettings;
+  assistantSettings: AssistantSettings;
+  answersToday: number;
 };
 
 export type RecordedRequest = {
@@ -87,6 +92,8 @@ export function createFakeServer(seed: Partial<FakeState> = {}): {
     messages: {},
     embedCode: `<script\n  src="https://janua.example/widget.js"\n  data-token="site-token-1"\n  defer\n></script>`,
     widgetSettings: makeWidgetSettings(),
+    assistantSettings: makeAssistantSettings(),
+    answersToday: 0,
     ...seed,
   };
   const requests: RecordedRequest[] = [];
@@ -167,6 +174,11 @@ export function createFakeServer(seed: Partial<FakeState> = {}): {
     route("PUT", "/api/admin/widget-settings", ({ body }) => {
       state.widgetSettings = parseWidgetSettings(body);
       return HttpResponse.json(widgetSettingsAnswer(state));
+    }),
+    route("GET", "/api/admin/assistant-settings", () => HttpResponse.json(assistantSettingsAnswer(state))),
+    route("PUT", "/api/admin/assistant-settings", ({ body }) => {
+      state.assistantSettings = parseAssistantSettings(body);
+      return HttpResponse.json(assistantSettingsAnswer(state));
     }),
     route("GET", "/api/admin/business-info", () => HttpResponse.json({ businessInfo: state.businessInfo })),
     route("PUT", "/api/admin/business-info", ({ body }) => {
@@ -448,6 +460,26 @@ export function makeWidgetSettings(overrides: Partial<WidgetSettings> = {}): Wid
     showSources: true,
     ...overrides,
   };
+}
+
+/** Also what the fake server returns as the defaults. The texts are shorter than those of the API. */
+export function makeAssistantSettings(overrides: Partial<AssistantSettings> = {}): AssistantSettings {
+  return {
+    prompts: {
+      system: "You are the front desk of {{business_name}}.",
+      knowledgeInjection: "Use only this: {{knowledge_context}}",
+      antiHallucination: "Do not invent prices.",
+      leadCapture: "Ask for contact details when {{business_name}} has to follow up.",
+      handoff: "Say that a person will reply.",
+    },
+    triggerWords: ["get a quote", "book"],
+    dailyAnswerLimit: 500,
+    ...overrides,
+  };
+}
+
+function assistantSettingsAnswer({ assistantSettings, answersToday }: FakeState): AssistantSettingsAnswer {
+  return { settings: assistantSettings, defaults: makeAssistantSettings(), answersToday };
 }
 
 /** The title follows `widgetSiteName` in `packages/api/src/site/site-service.ts`: neutral for a blank or demo name. */

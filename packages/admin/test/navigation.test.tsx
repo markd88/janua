@@ -7,11 +7,12 @@ import { renderAdmin } from "./render-admin.js";
 const pageMarkers = {
   leads: () => screen.findByRole("button", { name: "Refresh Leads" }),
   knowledge: () => screen.findByRole("heading", { name: "Business basics" }),
+  assistant: () => screen.findByRole("textbox", { name: "Answers per day" }),
   site: () => screen.findByRole("heading", { name: "Install widget" }),
 };
 
 describe("navigation", () => {
-  it("switches pages with the three navigation links", async () => {
+  it("switches pages with the navigation links", async () => {
     createFakeServer();
     const { user } = renderAdmin();
     await pageMarkers.leads();
@@ -20,9 +21,13 @@ describe("navigation", () => {
     expect(await pageMarkers.knowledge()).toBeVisible();
     expect(screen.queryByRole("button", { name: "Refresh Leads" })).not.toBeInTheDocument();
 
+    await user.click(screen.getByRole("link", { name: "Assistant" }));
+    expect(await pageMarkers.assistant()).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "Business basics" })).not.toBeInTheDocument();
+
     await user.click(screen.getByRole("link", { name: "Website Widget" }));
     expect(await pageMarkers.site()).toBeVisible();
-    expect(screen.queryByRole("heading", { name: "Business basics" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Answers per day" })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("link", { name: "Lead Inbox" }));
     expect(await pageMarkers.leads()).toBeVisible();
@@ -33,6 +38,7 @@ describe("navigation", () => {
     ["/", "leads"],
     ["/leads", "leads"],
     ["/knowledge", "knowledge"],
+    ["/assistant", "assistant"],
     ["/site", "site"],
     ["/no-such-page", "leads"],
   ] as const)("opening %s shows the %s page", async (route, page) => {
@@ -80,7 +86,7 @@ describe("the sidebar", () => {
     const { user } = renderAdmin();
     await pageMarkers.leads();
 
-    for (const name of ["Lead Inbox", "Business Knowledge", "Website Widget"]) {
+    for (const name of ["Lead Inbox", "Business Knowledge", "Assistant", "Website Widget"]) {
       await user.tab();
       expect(screen.getByRole("link", { name })).toHaveFocus();
     }

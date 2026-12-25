@@ -75,7 +75,7 @@ The merchant can send a lead again with `POST /api/admin/leads/{id}/notify`, unl
 
 ## Prompts and trigger words
 
-`chat/assistant-settings-service.ts` holds the five prompts and the words that bring up the lead form. The merchant changes them with `PUT /api/admin/assistant-settings`, which takes all of them at once. `GET` also returns the defaults, which are in the code (`chat/prompt-templates.ts`, `chat/assistant-settings-types.ts`).
+`chat/assistant-settings-service.ts` holds the five prompts and the words that bring up the lead form. The merchant changes them on the Admin's Assistant page, which uses `PUT /api/admin/assistant-settings`. It takes all of them at once. `GET` also returns the defaults, which are in the code (`chat/prompt-templates.ts`, `chat/assistant-settings-types.ts`).
 
 - **When a change takes effect.** With the next message. A turn reads the settings once, before its first request to a model, so it never mixes two versions.
 - **Prompts** are joined in a fixed order into one system prompt. Each has 1 to 4,000 characters and may use `{{business_name}}`, `{{business_info_json}}`, `{{knowledge_context}}` and `{{user_message}}`. Any other name between double braces is refused, because it would leave a gap in every answer, and so are double braces without their other half, which the model would get as they are. `knowledgeInjection` must keep `{{knowledge_context}}`, or the assistant would answer without the merchant's knowledge. The error names the placeholder, or the first five of many.
