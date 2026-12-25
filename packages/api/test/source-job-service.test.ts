@@ -413,7 +413,7 @@ describe("the job of a website", () => {
     const { app, services } = createTestApp({
       crawler,
       notify,
-      env: { JANUA_LEAD_WEBHOOK_URL: "https://hooks.example/leads" },
+      webhookUrl: "https://hooks.example/leads",
     });
     services.sourceService.addWebsite(URL);
     await vi.waitFor(() => expect(crawler.crawls).toHaveLength(1));

@@ -182,7 +182,7 @@ describe("Lead API", () => {
   it("sends configured lead webhooks", async () => {
     const delivered: Array<{ url: string; payload: unknown }> = [];
     const { app, db, services } = createTestApp({
-      env: { JANUA_LEAD_WEBHOOK_URL: "https://hooks.example/leads" },
+      webhookUrl: "https://hooks.example/leads",
       notify: async (url, payload) => {
         delivered.push({ url, payload });
       },
@@ -211,34 +211,6 @@ describe("Lead API", () => {
     });
   });
 
-  it("uses the startup-configured lead webhook URL", async () => {
-    const delivered: Array<{ url: string; payload: unknown }> = [];
-    const { app, services } = createTestApp({
-      env: { JANUA_LEAD_WEBHOOK_URL: "https://hooks.example/startup-configured" },
-      notify: async (url, payload) => {
-        delivered.push({ url, payload });
-      },
-    });
-
-    const response = await app.request("/api/lead", {
-      method: "POST",
-      body: JSON.stringify({
-        conversationId: "conv_webhook_admin",
-        visitorId: "visitor_webhook_admin",
-        siteToken: "dev-site-token",
-        name: "Katherine",
-        email: "katherine@example.com",
-        message: "Please follow up",
-      }),
-      headers: { "Content-Type": "application/json" },
-    });
-
-    await services.jobService.whenIdle("lead_delivery");
-
-    expect(response.status).toBe(201);
-    expect(delivered[0]?.url).toBe("https://hooks.example/startup-configured");
-  });
-
   it("sends the lead to a service on this machine when the setting allows that", async () => {
     const received: string[] = [];
     const server = http.createServer(async (request, response) => {
@@ -247,10 +219,8 @@ describe("Lead API", () => {
     });
     onTestFinished(() => void server.close());
     const { app, db, services } = createTestApp({
-      env: {
-        JANUA_LEAD_WEBHOOK_URL: `http://127.0.0.1:${await listen(server)}/lead`,
-        JANUA_LEAD_WEBHOOK_ALLOW_PRIVATE_NETWORK: "true",
-      },
+      webhookUrl: `http://127.0.0.1:${await listen(server)}/lead`,
+      env: { JANUA_LEAD_WEBHOOK_ALLOW_PRIVATE_NETWORK: "true" },
     });
 
     const result = await submitLead(app, { conversationId: "conv_webhook_local", name: "Ada", message: "Call me" });
@@ -275,7 +245,7 @@ describe("Lead API", () => {
   it("keeps the state of the notification out of what a receiver gets", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     const notify = vi.fn<LeadNotifier>().mockRejectedValueOnce(new WebhookResponseError(404)).mockResolvedValue();
-    const { app, services } = createTestApp({ env: { JANUA_LEAD_WEBHOOK_URL: "https://hooks.example/leads" }, notify });
+    const { app, services } = createTestApp({ webhookUrl: "https://hooks.example/leads", notify });
     const post = (path: string) => app.request(path, { method: "POST", headers: adminHeaders() });
     const { leadId } = await submitLead(app, { conversationId: "conv_state", name: "Ada", message: "Call me" });
     await services.jobService.whenIdle("lead_delivery");
@@ -294,7 +264,7 @@ describe("Lead API", () => {
   it("records and logs failed lead webhook delivery errors", async () => {
     const errorLog = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const { app, services } = createTestApp({
-      env: { JANUA_LEAD_WEBHOOK_URL: "https://hooks.example/leads" },
+      webhookUrl: "https://hooks.example/leads",
       notify: async () => {
         throw new WebhookResponseError(410);
       },
@@ -338,7 +308,7 @@ describe("Lead API", () => {
     const errorLog = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const url = "https://bob:hunter2@hooks.example/secret-path";
     const { app, db, services } = createTestApp({
-      env: { JANUA_LEAD_WEBHOOK_URL: "https://hooks.example/secret-path" },
+      webhookUrl: "https://hooks.example/secret-path",
       notify: async () => {
         const cause = Object.assign(new Error(`connect failed for ${url}`), { code: `failed ${url}` });
         throw new TypeError(`Request cannot be constructed from ${url}`, { cause });
@@ -360,7 +330,7 @@ describe("Lead API", () => {
 
   it("uses the fixed lead form: name required, phone and email optional", async () => {
     const { app } = createTestApp({
-      env: { JANUA_LEAD_WEBHOOK_URL: "https://hooks.example/leads" },
+      webhookUrl: "https://hooks.example/leads",
       notify: async () => undefined,
     });
 
@@ -396,7 +366,7 @@ describe("Lead API", () => {
 
   it("a second submission for the same conversation updates the lead", async () => {
     const notify = vi.fn<LeadNotifier>(async () => {});
-    const { app, db } = createTestApp({ env: { JANUA_LEAD_WEBHOOK_URL: "https://hooks.example.com/x" }, notify });
+    const { app, db } = createTestApp({ webhookUrl: "https://hooks.example.com/x", notify });
     const conversationId = "conv_resubmitted";
     const first = await submitLead(app, { conversationId, name: "Ada", email: "ada@example.com", message: "Call me" });
     createLeadDao(db).updateStatus(first.leadId, "contacted");
@@ -427,7 +397,7 @@ describe("Lead API", () => {
 
   it("keeps the visitor's site token and id out of the stored lead and the webhook", async () => {
     const notify = vi.fn<LeadNotifier>(async () => {});
-    const { app } = createTestApp({ env: { JANUA_LEAD_WEBHOOK_URL: "https://hooks.example.com/x" }, notify });
+    const { app } = createTestApp({ webhookUrl: "https://hooks.example.com/x", notify });
     await submitLead(app, { conversationId: "conv_private", name: "Ada", message: "Call me" });
 
     const response = await app.request("/api/admin/leads", { headers: adminHeaders() });
@@ -459,7 +429,8 @@ function sentBody(fetch: ReturnType<typeof answerWith>, call = 0): unknown {
 
 function createAppWithReceiver(kind: keyof typeof RECEIVERS) {
   return createTestApp({
-    env: { JANUA_LEAD_WEBHOOK_URL: RECEIVERS[kind], JANUA_PUBLIC_BASE_URL: "https://janua.example/" },
+    webhookUrl: RECEIVERS[kind],
+    env: { JANUA_PUBLIC_BASE_URL: "https://janua.example/" },
   });
 }
 
@@ -515,10 +486,17 @@ describe("Admin lead notifications", () => {
   const sendTest = (app: Hono) => request(app, "/api/admin/lead-notifications/test", "POST");
   const resend = (app: Hono, id: string) => request(app, `/api/admin/leads/${id}/notify`, "POST");
 
-  it.each(KINDS)("says that leads go to the kind %s, without the address", async (kind) => {
+  it.each([
+    ["slack", "hooks.slack.com"],
+    ["discord", "discord.com"],
+    ["webhook", "hooks.example"],
+  ] as const)("says that leads go to the kind %s, without the address", async (kind, webhookHint) => {
     const { app } = createAppWithReceiver(kind);
 
-    await expect(request(app, "/api/admin/lead-notifications")).resolves.toEqual({ status: 200, body: { kind } });
+    await expect(request(app, "/api/admin/lead-notifications")).resolves.toEqual({
+      status: 200,
+      body: { kind, hasWebhook: true, webhookHint },
+    });
   });
 
   it("says that nothing is set up", async () => {
@@ -526,7 +504,7 @@ describe("Admin lead notifications", () => {
 
     await expect(request(app, "/api/admin/lead-notifications")).resolves.toEqual({
       status: 200,
-      body: { kind: "none" },
+      body: { kind: "none", hasWebhook: false, webhookHint: null },
     });
     await expect(sendTest(app)).resolves.toEqual({ status: 200, body: { status: "not_configured" } });
   });
@@ -578,7 +556,7 @@ describe("Admin lead notifications", () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
     const fetch = answerWith(404);
     const { app, db, services } = createTestApp({
-      env: { JANUA_LEAD_WEBHOOK_URL: RECEIVERS[kind] },
+      webhookUrl: RECEIVERS[kind],
       requestLogging: true,
     });
     const { leadId } = await submitLead(app, { conversationId: "conv_resend", name: "Ada", message: "Call me" });
@@ -616,7 +594,7 @@ describe("Admin lead notifications", () => {
 
   it("answers 404 when the lead is deleted while it is being sent", async () => {
     const { app, db } = createTestApp({
-      env: { JANUA_LEAD_WEBHOOK_URL: RECEIVERS.webhook },
+      webhookUrl: RECEIVERS.webhook,
       notify: async () => void createLeadDao(db).delete("lead_gone"),
     });
     createLeadDao(db).upsert(leadRecord({ id: "lead_gone", conversationId: null }));
@@ -633,6 +611,7 @@ describe("Admin lead notifications", () => {
 
   it.each([
     ["GET", "/api/admin/lead-notifications"],
+    ["PUT", "/api/admin/lead-notifications"],
     ["POST", "/api/admin/lead-notifications/test"],
     ["POST", "/api/admin/leads/lead_1/notify"],
   ])("requires a session or API key, and the same origin: %s %s", async (method, path) => {

@@ -48,12 +48,7 @@ function NotificationSettings() {
       <div aria-live="polite" className="grid gap-2 wrap-anywhere">
         {!kind && !error ? <p>Loading...</p> : null}
         {kind ? <p className="font-medium">{kindTexts[kind]}</p> : null}
-        {kind === "none" ? (
-          <p>
-            Set JANUA_LEAD_WEBHOOK_URL to a Slack or Discord webhook address, or to your own, and start Janua again. The
-            README has the steps.
-          </p>
-        ) : null}
+        {kind === "none" ? <p>The address is not set.</p> : null}
         {result?.status === "sent" ? (
           <p>Test sent. Check {kind === "webhook" ? "your receiver" : "the channel"}.</p>
         ) : null}

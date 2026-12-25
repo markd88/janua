@@ -34,7 +34,7 @@ describe("GET /api/admin/jobs", () => {
       jobClock: time.clock,
       crawler: new FakeCrawler(),
       notify: () => Promise.reject(new WebhookResponseError(503)),
-      env: { JANUA_LEAD_WEBHOOK_URL: "https://hooks.example/leads" },
+      webhookUrl: "https://hooks.example/leads",
     });
     await submitLead(app, { conversationId: "conv_1", name: "Ada", message: "Call me" });
     await services.jobService.whenIdle("lead_delivery");

@@ -272,6 +272,29 @@ describe("JobService", () => {
     expect(errorLog).not.toHaveBeenCalled();
   });
 
+  it("clear aborts the job that is running, and drops its result", async () => {
+    const { jobService, rows } = setUp();
+    const { runs, handler, keys } = holdJobs();
+    jobService.register("lead_delivery", handler);
+    jobService.start();
+    for (const key of ["a", "b"]) jobService.enqueue("lead_delivery", key);
+    const running = jobService.waitForAttempt("lead_delivery", "a");
+    await nextTurn();
+    const waiting = jobService.waitForAttempt("lead_delivery", "b");
+
+    jobService.clear("lead_delivery");
+    expect(runs[0].signal.aborted).toBe(true);
+    // Neither has to wait for the attempt that is cut off.
+    await Promise.all([running, waiting]);
+    const store = vi.fn();
+    runs[0].resolve({ mayRetry: true, store });
+    await jobService.whenIdle("lead_delivery");
+
+    expect(store).not.toHaveBeenCalled();
+    expect(keys()).toEqual(["a"]);
+    expect(rows()).toEqual([]);
+  });
+
   it("tells when the next attempt has ended, and does not count one that was already running", async () => {
     const { jobService } = setUp();
     const { runs, handler } = holdJobs();

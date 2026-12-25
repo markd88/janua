@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { assertSafeWebhookUrl } from "../clients/webhook/webhook-client.js";
 import { WEBHOOK_KINDS } from "../clients/webhook/webhook-format.js";
 
 export interface LeadFormInput {
@@ -88,10 +89,53 @@ export interface LeadCaptureResult {
 }
 
 export const leadNotificationsSchema = z
-  .object({ kind: z.enum(WEBHOOK_KINDS).meta({ description: "Who gets the leads. `none` when nobody does." }) })
+  .object({
+    kind: z.enum(WEBHOOK_KINDS).meta({ description: "Who gets the leads. `none` when nobody does." }),
+    hasWebhook: z.boolean(),
+    webhookHint: z
+      .string()
+      .nullable()
+      .meta({
+        description:
+          "Enough of the webhook URL to recognise it, such as `hooks.slack.com/…a1B2`, without its secret. Null when " +
+          "there is none.",
+      }),
+  })
   .meta({ id: "LeadNotifications" });
 
 export type LeadNotifications = z.infer<typeof leadNotificationsSchema>;
+
+export const MAX_WEBHOOK_URL_LENGTH = 2_000;
+
+export const leadNotificationsInputSchema = z
+  .object({
+    webhookUrl: z
+      .string()
+      .trim()
+      .max(MAX_WEBHOOK_URL_LENGTH)
+      .nullable()
+      .meta({ description: "Where new leads are sent. An empty string or null for nowhere." }),
+  })
+  .meta({ id: "LeadNotificationsInput" });
+
+export type LeadNotificationsInput = z.infer<typeof leadNotificationsInputSchema>;
+
+/**
+ * The value in the database. Accepts private addresses whatever the configuration says: if it no longer allows them,
+ * sending fails, and the lead shows it.
+ */
+export const storedLeadNotificationsSchema = z.object({
+  webhookUrl: z.string().refine((url) => !url || isWebhookUrl(url), { error: "must be a URL that can be used" }),
+});
+
+function isWebhookUrl(url: string): boolean {
+  try {
+    assertSafeWebhookUrl(url, { allowPrivateNetwork: true });
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 export const leadDeliverySchema = z
   .object({

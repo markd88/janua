@@ -72,13 +72,14 @@ describe("loadConfig", () => {
         openaiModel: "gpt-4o-mini",
       },
       crawl: { maxPages: 50, allowPrivateNetwork: false },
-      leadCapture: { webhookUrl: "", webhookAllowPrivateNetwork: false },
+      leadCapture: { webhookAllowPrivateNetwork: false },
       prompts: DEFAULT_PROMPT_TEMPLATES,
       trace: { enabled: false, raw: false },
       conversationCleanup: { enabled: true, intervalMs: 3_600_000 },
       staticDirs: {},
     });
     expect(config.leadCapture.triggerWords).toContain("pricing");
+    expect(config.oldSettings.webhookUrl).toBeUndefined();
     expect(config.sourcePath).toBeUndefined();
     // Each provider has its own default.
     expect(config.llm.embeddingModel).toBeUndefined();
@@ -98,6 +99,7 @@ describe("loadConfig", () => {
         JANUA_SECURITY_HEADERS_ENABLED: "false",
         JANUA_ADMIN_API_KEY: "api-secret",
         JANUA_LEAD_WEBHOOK_URL: "https://hooks.example/env",
+        JANUA_LEAD_WEBHOOK_ALLOW_PRIVATE_NETWORK: "true",
         JANUA_INTENT_TRIGGER_WORDS: "demo, quote",
         JANUA_EMBEDDING_MODEL: "all-minilm",
         JANUA_SEARCH_MIN_SIMILARITY: "0.6",
@@ -122,7 +124,8 @@ describe("loadConfig", () => {
       chatRateLimit: { max: 5 },
       adminLoginRateLimit: { max: 3, trustProxy: true },
       admin: { apiKey: "api-secret" },
-      leadCapture: { webhookUrl: "https://hooks.example/env", triggerWords: ["demo", "quote"] },
+      leadCapture: { triggerWords: ["demo", "quote"], webhookAllowPrivateNetwork: true },
+      oldSettings: { webhookUrl: { value: "https://hooks.example/env", place: "JANUA_LEAD_WEBHOOK_URL" } },
       llm: { embeddingModel: "all-minilm" },
       search: { minSimilarity: 0.6 },
       crawl: { maxPages: 500, allowPrivateNetwork: true },
@@ -191,54 +194,6 @@ describe("loadConfig", () => {
       expect(issuesOf({ JANUA_PUBLIC_BASE_URL: url })).toEqual([
         "JANUA_PUBLIC_BASE_URL: must be a URL that starts with http:// or https://",
       ]);
-    },
-  );
-
-  test.each(["not a url", "ftp://hooks.example/lead", "http://localhost/lead", "http://10.0.0.1/lead"])(
-    "the webhook URL %s fails and names the variable or the field",
-    (url) => {
-      const path = writeAgentConfig({ leadCapture: { webhookUrl: url } });
-
-      expect(issuesOf({ JANUA_LEAD_WEBHOOK_URL: url, JANUA_AGENT_CONFIG_PATH: path })).toEqual([
-        expect.stringMatching(/^JANUA_LEAD_WEBHOOK_URL: /),
-        expect.stringContaining("agent-config.json: leadCapture.webhookUrl: "),
-      ]);
-    },
-  );
-
-  test.each(["http://localhost:5678/lead", "http://127.0.0.1:5678/lead", "http://100.64.0.1/lead"])(
-    "the webhook URL %s needs the setting for private addresses, which the error names",
-    (url) => {
-      const setting = "JANUA_LEAD_WEBHOOK_ALLOW_PRIVATE_NETWORK";
-      const path = writeAgentConfig({ leadCapture: { webhookUrl: url } });
-
-      for (const env of [{ JANUA_LEAD_WEBHOOK_URL: url }, { JANUA_AGENT_CONFIG_PATH: path }]) {
-        expect(issuesOf(env)).toEqual([expect.stringContaining(setting)]);
-        expect(issuesOf({ ...env, [setting]: "false" })).toEqual([expect.stringContaining(setting)]);
-        expect(loadConfig({ ...env, [setting]: "true" }, { cwd: dir }).leadCapture).toMatchObject({
-          webhookUrl: url,
-          webhookAllowPrivateNetwork: true,
-        });
-      }
-    },
-  );
-
-  test("a webhook URL with credentials fails without echoing them", () => {
-    for (const url of ["https://bob:hunter2@hooks.example/lead", "https://hunter2@hooks.example/lead"]) {
-      const path = writeAgentConfig({ leadCapture: { webhookUrl: url } });
-      const issues = issuesOf({ JANUA_LEAD_WEBHOOK_URL: url, JANUA_AGENT_CONFIG_PATH: path });
-
-      expect(issues).toEqual([
-        "JANUA_LEAD_WEBHOOK_URL: Lead webhook URL must not contain a username or password",
-        `${path}: leadCapture.webhookUrl: Lead webhook URL must not contain a username or password`,
-      ]);
-    }
-  });
-
-  test.each(["http://n8n:5678/webhook/lead", "http://host.docker.internal:5678/webhook/lead"])(
-    "accepts the webhook URL %s of a service near the container",
-    (url) => {
-      expect(loadConfig({ JANUA_LEAD_WEBHOOK_URL: url }, { cwd: dir }).leadCapture.webhookUrl).toBe(url);
     },
   );
 
@@ -370,8 +325,11 @@ describe("loadConfig", () => {
     });
     expect(config.leadCapture).toEqual({
       triggerWords: ["book demo"],
-      webhookUrl: "https://hooks.example/file",
       webhookAllowPrivateNetwork: false,
+    });
+    expect(config.oldSettings.webhookUrl).toEqual({
+      value: "https://hooks.example/file",
+      place: "agent-config.json: leadCapture.webhookUrl",
     });
     expect(config.prompts["prompt.system"]).toBe("Internal prompt for {{business_name}}.");
     expect(config.prompts["prompt.handoff"]).toBe(DEFAULT_PROMPT_TEMPLATES["prompt.handoff"]);
@@ -386,12 +344,14 @@ describe("loadConfig", () => {
     );
 
     expect(config.admin.password).toBe("");
-    expect(config.leadCapture.webhookUrl).toBe("https://hooks.example/env");
+    expect(config.oldSettings.webhookUrl?.value).toBe("https://hooks.example/env");
   });
 
   test("the old variable names are ignored", () => {
     expect(loadConfig({ ADMIN_API_KEY: "old" }, { cwd: dir }).admin.apiKey).toBeUndefined();
-    expect(loadConfig({ LEAD_WEBHOOK_URL: "https://old.example" }, { cwd: dir }).leadCapture.webhookUrl).toBe("");
+    expect(
+      loadConfig({ LEAD_WEBHOOK_URL: "https://old.example" }, { cwd: dir }).oldSettings.webhookUrl,
+    ).toBeUndefined();
   });
 
   test("uses the admin key file, and the environment variable over it", () => {

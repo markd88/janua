@@ -10,8 +10,7 @@
     "openaiModel": "gpt-4o-mini"
   },
   "leadCapture": {
-    "triggerWords": ["talk to someone", "get a quote", "interested", "contact me", "book", "appointment", "pricing"],
-    "webhookUrl": ""
+    "triggerWords": ["talk to someone", "get a quote", "interested", "contact me", "book", "appointment", "pricing"]
   },
   "prompts": {
     "prompt.system": "You are Janua, an AI front desk for {{business_name}}.\nAnswer like a concise receptionist in a chat widget.\nUse the visitor's language when possible.\nDefault to 1-2 short sentences.\nDo not add greetings, sign-offs, or generic endings unless they are natural for the visitor's message.",

@@ -238,10 +238,22 @@ export type LeadDelivery = {
 };
 
 export type LeadNotifications = {
+    hasWebhook: boolean;
     /**
      * Who gets the leads. `none` when nobody does.
      */
     kind: 'none' | 'slack' | 'discord' | 'webhook';
+    /**
+     * Enough of the webhook URL to recognise it, such as `hooks.slack.com/…a1B2`, without its secret. Null when there is none.
+     */
+    webhookHint: string | null;
+};
+
+export type LeadNotificationsInput = {
+    /**
+     * Where new leads are sent. An empty string or null for nowhere.
+     */
+    webhookUrl: string | null;
 };
 
 export type LeadStatusUpdate = {
@@ -1007,12 +1019,57 @@ export type GetLeadNotificationsError = GetLeadNotificationsErrors[keyof GetLead
 
 export type GetLeadNotificationsResponses = {
     /**
-     * The kind of receiver.
+     * Who gets them.
      */
     200: LeadNotifications;
 };
 
 export type GetLeadNotificationsResponse = GetLeadNotificationsResponses[keyof GetLeadNotificationsResponses];
+
+export type SaveLeadNotificationsData = {
+    body: LeadNotificationsInput;
+    path?: never;
+    query?: never;
+    url: '/api/admin/lead-notifications';
+};
+
+export type SaveLeadNotificationsErrors = {
+    /**
+     * The request is invalid.
+     */
+    400: Error;
+    /**
+     * The site token, session, API key or password is missing or wrong.
+     */
+    401: Error;
+    /**
+     * The request comes from another origin.
+     */
+    403: Error;
+    /**
+     * The request body is larger than 100 KB.
+     */
+    413: Error;
+    /**
+     * Too many requests. The X-RateLimit-Reset header says when to try again.
+     */
+    429: Error;
+    /**
+     * Unexpected server error.
+     */
+    500: Error;
+};
+
+export type SaveLeadNotificationsError = SaveLeadNotificationsErrors[keyof SaveLeadNotificationsErrors];
+
+export type SaveLeadNotificationsResponses = {
+    /**
+     * Who gets them now.
+     */
+    200: LeadNotifications;
+};
+
+export type SaveLeadNotificationsResponse = SaveLeadNotificationsResponses[keyof SaveLeadNotificationsResponses];
 
 export type TestLeadNotificationData = {
     body?: never;

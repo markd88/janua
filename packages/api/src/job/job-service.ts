@@ -265,9 +265,15 @@ export function createJobService({ jobDao, clock = systemClock }: { jobDao: JobD
       return new Promise((resolve) => waiters.set(key, [...(waiters.get(key) ?? []), resolve]));
     },
 
-    /** For `prepare`: nothing of the kind is owed any more. */
+    /** Nothing of the kind is owed any more. Aborts the job that is running, as `cancel` does. */
     clear(kind: JobKind): void {
+      const { current, waiters } = runnerOf(kind);
       jobDao.deleteAll(kind);
+      tell([...waiters.values()].flat());
+      waiters.clear();
+      if (!current) return;
+      current.controller.abort();
+      tell(current.waiters);
     },
 
     /** Call once the server is ready. Never throws: the server can do without background work until its next start. */

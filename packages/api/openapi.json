@@ -730,6 +730,9 @@
       },
       "LeadNotifications": {
         "properties": {
+          "hasWebhook": {
+            "type": "boolean"
+          },
           "kind": {
             "description": "Who gets the leads. `none` when nobody does.",
             "enum": [
@@ -739,10 +742,35 @@
               "webhook"
             ],
             "type": "string"
+          },
+          "webhookHint": {
+            "description": "Enough of the webhook URL to recognise it, such as `hooks.slack.com/…a1B2`, without its secret. Null when there is none.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
-          "kind"
+          "kind",
+          "hasWebhook",
+          "webhookHint"
+        ],
+        "type": "object"
+      },
+      "LeadNotificationsInput": {
+        "properties": {
+          "webhookUrl": {
+            "description": "Where new leads are sent. An empty string or null for nowhere.",
+            "maxLength": 2000,
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "webhookUrl"
         ],
         "type": "object"
       },
@@ -2670,7 +2698,7 @@
                 }
               }
             },
-            "description": "The kind of receiver."
+            "description": "Who gets them."
           },
           "401": {
             "content": {
@@ -2725,6 +2753,107 @@
           }
         ],
         "summary": "Get where new leads are sent",
+        "tags": [
+          "Leads"
+        ]
+      },
+      "put": {
+        "description": "Takes effect at once. Leads that are `pending` go to the new URL. When it is removed, they become `not_configured`. Leads from before a URL was set are not sent. Never returns the URL, also not in an error.",
+        "operationId": "saveLeadNotifications",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LeadNotificationsInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LeadNotifications"
+                }
+              }
+            },
+            "description": "Who gets them now."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The site token, session, API key or password is missing or wrong."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request comes from another origin."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request body is larger than 100 KB."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Too many requests. The X-RateLimit-Reset header says when to try again."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unexpected server error."
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "adminApiKey": []
+          },
+          {
+            "adminBearer": []
+          }
+        ],
+        "summary": "Set or remove the webhook URL that new leads are sent to",
         "tags": [
           "Leads"
         ]

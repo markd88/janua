@@ -29,6 +29,8 @@ export type FakeState = {
   leads: Lead[];
   /** Where leads are sent. */
   notificationKind: LeadNotifications["kind"];
+  /** What the server shows of the address. */
+  webhookHint: string | null;
   /** Why the receiver of the leads cannot be reached. Without it, every delivery succeeds. */
   deliveryError: string | undefined;
   knowledge: QaPair[];
@@ -74,6 +76,7 @@ export function createFakeServer(seed: Partial<FakeState> = {}): {
     password: "correct-password",
     leads: [],
     notificationKind: "none",
+    webhookHint: null,
     deliveryError: undefined,
     knowledge: [],
     businessInfo: makeBusinessInfo(),
@@ -199,7 +202,10 @@ export function createFakeServer(seed: Partial<FakeState> = {}): {
       state.leads = state.leads.map((item) => (item.id === id ? updated : item));
       return HttpResponse.json({ lead: updated });
     }),
-    route("GET", "/api/admin/lead-notifications", () => HttpResponse.json({ kind: state.notificationKind })),
+    route("GET", "/api/admin/lead-notifications", () => {
+      const { notificationKind: kind, webhookHint } = state;
+      return HttpResponse.json({ kind, hasWebhook: kind !== "none", webhookHint });
+    }),
     route("POST", "/api/admin/lead-notifications/test", () => HttpResponse.json(deliver())),
     route("PATCH", "/api/admin/leads/:id/status", ({ id, body }) => {
       const { status } = parseLeadStatus(body);

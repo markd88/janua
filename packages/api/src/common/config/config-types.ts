@@ -8,6 +8,13 @@ export const LLM_PROVIDERS = ["fake", "ollama", "openai"] as const;
 
 export type LlmProviderName = (typeof LLM_PROVIDERS)[number];
 
+/** A setting that has moved to the Admin, as it was found in its old place. */
+export interface OldSetting<T> {
+  value: T;
+  /** For the log, such as `JANUA_LEAD_WEBHOOK_URL` or `agent-config.json: leadCapture.webhookUrl`. */
+  place: string;
+}
+
 export interface AppConfig {
   port: number;
   production: boolean;
@@ -43,8 +50,10 @@ export interface AppConfig {
     minSimilarity?: number;
   };
   crawl: { maxPages: number; allowPrivateNetwork: boolean };
-  leadCapture: { triggerWords: string[]; webhookUrl: string; webhookAllowPrivateNetwork: boolean };
+  leadCapture: { triggerWords: string[]; webhookAllowPrivateNetwork: boolean };
   prompts: PromptTemplates;
+  /** Only read to copy them into the database once. The file wins over the environment. An empty value is none. */
+  oldSettings: { webhookUrl?: OldSetting<string> };
   trace: { enabled: boolean; raw: boolean; path?: string };
   conversationCleanup: { enabled: boolean; intervalMs: number };
   staticDirs: { admin?: string; widget?: string };

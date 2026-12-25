@@ -10,6 +10,7 @@ import {
   leadCountsSchema,
   leadDeliverySchema,
   leadFilterSchema,
+  leadNotificationsInputSchema,
   leadNotificationsSchema,
   leadSchema,
   leadSortSchema,
@@ -143,7 +144,24 @@ const getLeadNotificationsRoute = createRoute({
   summary: "Get where new leads are sent",
   description: "Never returns the webhook URL, which can hold a secret.",
   security: ADMIN_SECURITY,
-  responses: { 200: jsonResponse("The kind of receiver.", leadNotificationsSchema), ...errorResponses(401, 403) },
+  responses: { 200: jsonResponse("Who gets them.", leadNotificationsSchema), ...errorResponses(401, 403) },
+});
+
+const saveLeadNotificationsRoute = createRoute({
+  method: "put",
+  path: "/api/admin/lead-notifications",
+  operationId: "saveLeadNotifications",
+  tags: ["Leads"],
+  summary: "Set or remove the webhook URL that new leads are sent to",
+  description:
+    "Takes effect at once. Leads that are `pending` go to the new URL. When it is removed, they become " +
+    "`not_configured`. Leads from before a URL was set are not sent. Never returns the URL, also not in an error.",
+  security: ADMIN_SECURITY,
+  request: { body: jsonBody(leadNotificationsInputSchema) },
+  responses: {
+    200: jsonResponse("Who gets them now.", leadNotificationsSchema),
+    ...errorResponses(400, 401, 403, 413),
+  },
 });
 
 const testLeadNotificationRoute = createRoute({
@@ -194,6 +212,8 @@ export function createLeadApi({ leadService }: { leadService: LeadService }): Op
   );
 
   api.openapi(getLeadNotificationsRoute, (c) => c.json(leadService.getNotifications(), 200));
+
+  api.openapi(saveLeadNotificationsRoute, (c) => c.json(leadService.setNotifications(c.req.valid("json")), 200));
 
   api.openapi(testLeadNotificationRoute, async (c) => c.json(await leadService.sendTestNotification(), 200));
 

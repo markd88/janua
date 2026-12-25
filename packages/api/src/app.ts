@@ -48,6 +48,8 @@ import { createLeadDao } from "./lead/lead-dao.js";
 import { createLeadDeliveryService } from "./lead/lead-delivery-service.js";
 import { createLeadNotificationService } from "./lead/lead-notification-service.js";
 import { createLeadService } from "./lead/lead-service.js";
+import { createLeadSettingsDao } from "./lead/lead-settings-dao.js";
+import { createLeadSettingsService } from "./lead/lead-settings-service.js";
 import type { LeadNotifier } from "./lead/lead-types.js";
 import { WIDGET_PREVIEW_PATH } from "./site/preview-page.js";
 import { createSettingsDao } from "./site/settings-dao.js";
@@ -58,7 +60,7 @@ export interface AppDependencies {
   config: AppConfig;
   db: Database;
   llm: LlmClient;
-  /** Posts leads to the configured webhook. Tests replace it. */
+  /** Posts leads to the webhook. Tests replace it. */
   notify?: LeadNotifier;
   /** When background work runs, and is tried again. Tests replace it. */
   jobClock?: JobClock;
@@ -114,17 +116,27 @@ export function createServices({
     dailyCountService,
   });
   const leadDao = createLeadDao(db);
+  const leadSettingsService = createLeadSettingsService({
+    leadSettingsDao: createLeadSettingsDao(db),
+    allowPrivateNetwork: config.leadCapture.webhookAllowPrivateNetwork,
+  });
   const leadNotificationService = createLeadNotificationService({
     notify,
-    webhookUrl: config.leadCapture.webhookUrl,
+    leadSettingsService,
     publicBaseUrl: config.publicBaseUrl,
   });
-  const leadDeliveryService = createLeadDeliveryService({ leadDao, leadNotificationService, jobService });
+  const leadDeliveryService = createLeadDeliveryService({
+    leadDao,
+    leadNotificationService,
+    leadSettingsService,
+    jobService,
+  });
   const leadService = createLeadService({
     leadDao,
     siteService,
     conversationService,
     leadNotificationService,
+    leadSettingsService,
     leadDeliveryService,
     dailyCountService,
   });
@@ -145,6 +157,7 @@ export function createServices({
     sourceService,
     siteService,
     conversationService,
+    leadSettingsService,
     leadService,
     chatService,
   };
@@ -155,11 +168,13 @@ export function createApp(dependencies: AppDependencies, services = createServic
   const { config, requestLogging } = dependencies;
   const { rateLimit, chatRateLimit, adminRateLimit, adminLoginRateLimit } = config;
   const { jobService, adminAuthService, knowledgeService, sourceService, siteService } = services;
-  const { conversationService, leadService, chatService } = services;
+  const { conversationService, leadSettingsService, leadService, chatService } = services;
   adminAuthService.ensureAccount();
   knowledgeService.ensureDemoContent();
+  leadSettingsService.adoptOldWebhookUrl(config.oldSettings.webhookUrl);
   // Read once now, so that a stored value that cannot be used is logged at startup.
   siteService.getWidgetSettings();
+  leadSettingsService.getWebhookUrl();
 
   const app = createApiRouter();
   registerErrorHandler(app);

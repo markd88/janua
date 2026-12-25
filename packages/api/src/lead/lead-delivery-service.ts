@@ -3,6 +3,7 @@ import type { JobService } from "../job/job-service.js";
 import type { JobKind, JobResult } from "../job/job-types.js";
 import type { LeadDao } from "./lead-dao.js";
 import type { LeadNotificationService, SendResult } from "./lead-notification-service.js";
+import type { LeadSettingsService } from "./lead-settings-service.js";
 
 const KIND = "lead_delivery" satisfies JobKind;
 
@@ -21,23 +22,27 @@ export type LeadDeliveryService = ReturnType<typeof createLeadDeliveryService>;
 export function createLeadDeliveryService({
   leadDao,
   leadNotificationService,
+  leadSettingsService,
   jobService,
 }: {
   leadDao: LeadDao;
   leadNotificationService: LeadNotificationService;
+  leadSettingsService: LeadSettingsService;
   jobService: JobService;
 }) {
-  const hasWebhook = leadNotificationService.kind !== "none";
-
   /** One attempt, with the lead as it is stored now, which can be newer than the job. */
-  async function deliver(leadId: string): Promise<JobResult> {
+  async function deliver(leadId: string, signal: AbortSignal): Promise<JobResult> {
+    const url = leadSettingsService.getWebhookUrl();
     // Only when the queue could not be emptied at the start.
-    if (!hasWebhook) {
+    if (!url) {
       return { mayRetry: false, store: () => void leadDao.updateNotification(leadId, "not_configured") };
     }
     const result = await send(leadId);
     // Deleted by a program that knows nothing of the queue.
     if (!result) return { mayRetry: false };
+    // A failure says nothing about an address that was set in the meantime. Not after the job was cancelled: the lead
+    // may be gone.
+    if (!result.isSent && !signal.aborted && hasOtherAddress(url)) jobService.enqueue(KIND, leadId);
     return {
       mayRetry: !result.isSent && result.isTemporary,
       store({ isOwed }) {
@@ -45,6 +50,12 @@ export function createLeadDeliveryService({
         leadDao.updateNotification(leadId, isOwed ? "pending" : ended, result.isSent ? undefined : result.error);
       },
     };
+  }
+
+  /** Whether leads now go to another address than `url`. Not when they go nowhere. */
+  function hasOtherAddress(url: string): boolean {
+    const current = leadSettingsService.getWebhookUrl();
+    return current !== "" && current !== url;
   }
 
   /**
@@ -67,24 +78,33 @@ export function createLeadDeliveryService({
    * for example. Without a webhook, which the merchant may have taken away, nothing is owed any more.
    */
   function prepare(): void {
-    if (hasWebhook) {
+    if (leadSettingsService.getWebhookUrl()) {
       jobService.addMissing(KIND, leadDao.listPendingIds());
       return;
     }
+    giveUpAll();
+  }
+
+  /** Nothing is owed any more: no job is left, the attempt that is running is dropped, and no lead is pending. */
+  function giveUpAll(): void {
     leadDao.inTransaction(() => {
-      jobService.clear(KIND);
       leadDao.giveUpPendingNotifications();
+      // Last, because an attempt that it aborts stays aborted if the transaction fails.
+      jobService.clear(KIND);
     });
   }
 
   jobService.register(KIND, {
-    run: ({ key }) => deliver(key),
+    run: ({ key }, signal) => deliver(key, signal),
     retryWaitMs: (attempts) => RETRY_WAITS_MS[attempts],
     onStop: "wait",
     prepare,
   });
 
   return {
+    /** Call it in the transaction that removes the address. */
+    giveUpAll,
+
     /**
      * Queues the lead for a delivery that is due at once. One that is in the queue already starts over, because its
      * details are new. During an attempt, the lead is sent once more after it.

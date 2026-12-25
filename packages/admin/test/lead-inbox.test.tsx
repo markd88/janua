@@ -1239,9 +1239,7 @@ describe("deleting a lead", () => {
 });
 
 describe("the Notifications dialog", () => {
-  const notSetUp =
-    "Set JANUA_LEAD_WEBHOOK_URL to a Slack or Discord webhook address, or to your own, and start Janua again. " +
-    "The README has the steps.";
+  const notSetUp = "The address is not set.";
 
   async function openDialog(user: UserEvent) {
     await user.click(await screen.findByRole("button", { name: "Notifications" }));

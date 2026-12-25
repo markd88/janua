@@ -1,7 +1,8 @@
 import { isTemporaryFailure } from "../clients/webhook/webhook-client.js";
-import { chatBody, webhookKind } from "../clients/webhook/webhook-format.js";
+import { chatBody, webhookKind, type WebhookKind } from "../clients/webhook/webhook-format.js";
 import { failureDetails, logFailure } from "../common/error/log-failure.js";
 import { leadMessage } from "./lead-message-util.js";
+import type { LeadSettingsService } from "./lead-settings-service.js";
 import type { LeadCapturedEvent, LeadNotifier, LeadRecord } from "./lead-types.js";
 
 export type SendResult =
@@ -14,24 +15,25 @@ export type LeadNotificationService = ReturnType<typeof createLeadNotificationSe
 /** Tells the merchant about a lead, in the format that the receiver takes. */
 export function createLeadNotificationService({
   notify,
-  webhookUrl,
+  leadSettingsService,
   publicBaseUrl,
 }: {
   notify: LeadNotifier;
-  /** Leads are not sent anywhere when this is empty. */
-  webhookUrl: string;
+  leadSettingsService: LeadSettingsService;
   /** Messages in a chat have no link to the Admin when this is empty. */
   publicBaseUrl: string;
 }) {
-  const kind = webhookKind(webhookUrl);
-
   return {
-    /** Who gets the leads. With `none`, nothing can be sent. */
-    kind,
+    /** Who gets the leads now. With `none`, nothing can be sent. */
+    getKind(): WebhookKind {
+      return webhookKind(leadSettingsService.getWebhookUrl());
+    },
 
-    /** One attempt. Never rejects: a failure is logged and returned. */
+    /** One attempt, at the address that is set when it begins. Never rejects: a failure is logged and returned. */
     async send(lead: LeadRecord, options: { isTest?: boolean } = {}): Promise<SendResult> {
       try {
+        const webhookUrl = leadSettingsService.getWebhookUrl();
+        const kind = webhookKind(webhookUrl);
         if (kind === "none") throw new Error("No lead webhook is configured");
         const payload =
           kind === "webhook"

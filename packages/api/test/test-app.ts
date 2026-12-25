@@ -26,6 +26,8 @@ export interface TestAppOverrides {
   env?: NodeJS.ProcessEnv;
   /** Replaces whole top-level config fields, for settings that have no environment variable. */
   config?: Partial<AppConfig>;
+  /** The stored address for leads. An empty string stands for one that was removed. Unset, nothing is stored. */
+  webhookUrl?: string;
   llm?: LlmClient;
   db?: Database;
   notify?: AppDependencies["notify"];
@@ -53,6 +55,8 @@ export function createTestApp(overrides: TestAppOverrides = {}): {
   const db = overrides.db ?? openDatabase(":memory:");
   const settings = createSettingsDao(db);
   if (!settings.get("site_token")) settings.set("site_token", "dev-site-token");
+  const { webhookUrl } = overrides;
+  if (webhookUrl !== undefined) settings.set("lead.notifications", JSON.stringify({ webhookUrl }));
 
   const dependencies: AppDependencies = {
     config,

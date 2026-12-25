@@ -1,4 +1,5 @@
 import { setImmediate as nextTurn } from "node:timers/promises";
+import type { Hono } from "hono";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { UnsafeWebhookUrlError, WebhookResponseError } from "../src/clients/webhook/webhook-client.js";
 import { closeDatabase, openDatabase, type Database } from "../src/db/database.js";
@@ -7,6 +8,8 @@ import { createJobService } from "../src/job/job-service.js";
 import { createLeadDao } from "../src/lead/lead-dao.js";
 import { createLeadDeliveryService } from "../src/lead/lead-delivery-service.js";
 import { createLeadNotificationService } from "../src/lead/lead-notification-service.js";
+import { createLeadSettingsDao } from "../src/lead/lead-settings-dao.js";
+import { createLeadSettingsService } from "../src/lead/lead-settings-service.js";
 import type { LeadNotifier, LeadRecord } from "../src/lead/lead-types.js";
 import { createFakeJobClock } from "./fake-job-clock.js";
 import { leadRecord, submitLead } from "./lead-fixtures.js";
@@ -15,7 +18,7 @@ import { adminHeaders, createTestApp } from "./test-app.js";
 const SECOND = 1_000;
 const MINUTE = 60 * SECOND;
 
-const env = { JANUA_LEAD_WEBHOOK_URL: "https://hooks.example/leads" };
+const ADDRESS = "https://hooks.example/leads";
 const form = { conversationId: "conv_1", name: "Ada", message: "Call me" };
 
 afterEach(() => {
@@ -25,9 +28,12 @@ afterEach(() => {
 const muteErrorLog = () => vi.spyOn(console, "error").mockImplementation(() => undefined);
 
 /** An app whose receiver is `notify`, on a clock that the test moves. */
-function createDeliveryApp(notify: LeadNotifier, { db, ...rest }: { db?: Database; env?: NodeJS.ProcessEnv } = {}) {
+function createDeliveryApp(
+  notify: LeadNotifier,
+  { db, webhookUrl = ADDRESS }: { db?: Database; webhookUrl?: string } = {},
+) {
   const time = createFakeJobClock();
-  const { app, services, db: usedDb } = createTestApp({ env, notify, db, ...rest, jobClock: time.clock });
+  const { app, services, db: usedDb } = createTestApp({ webhookUrl, notify, db, jobClock: time.clock });
   return {
     app,
     db: usedDb,
@@ -71,6 +77,13 @@ const http = (status: number) => new WebhookResponseError(status);
 const sentLead = (notify: ReturnType<typeof failWith>, call: number) =>
   (notify.mock.calls[call][1] as { lead: LeadRecord }).lead;
 
+const setAddress = (app: Hono, webhookUrl: string | null) =>
+  app.request("/api/admin/lead-notifications", {
+    method: "PUT",
+    body: JSON.stringify({ webhookUrl }),
+    headers: adminHeaders(),
+  });
+
 describe("Lead delivery queue", () => {
   it("answers the visitor before the delivery ends", async () => {
     const { deliveries, notify } = holdDeliveries();
@@ -88,7 +101,7 @@ describe("Lead delivery queue", () => {
 
   it("sends nothing and leaves nothing pending without a webhook", async () => {
     const notify = failWith();
-    const { app, worker, leads, queue } = createDeliveryApp(notify, { env: {} });
+    const { app, worker, leads, queue } = createDeliveryApp(notify, { webhookUrl: "" });
 
     await submitLead(app, form);
     await worker.whenIdle();
@@ -418,6 +431,11 @@ describe("Lead delivery queue", () => {
     const leadDao = createLeadDao(db);
     const notify = failWith();
     const jobService = createJobService({ jobDao: createJobDao(db), clock: time.clock });
+    const leadSettingsService = createLeadSettingsService({
+      leadSettingsDao: createLeadSettingsDao(db),
+      allowPrivateNetwork: false,
+    });
+    leadSettingsService.setWebhookUrl(ADDRESS);
     const deliveryService = createLeadDeliveryService({
       leadDao: {
         ...leadDao,
@@ -426,11 +444,8 @@ describe("Lead delivery queue", () => {
           return leadDao.get(id);
         },
       },
-      leadNotificationService: createLeadNotificationService({
-        notify,
-        webhookUrl: env.JANUA_LEAD_WEBHOOK_URL,
-        publicBaseUrl: "",
-      }),
+      leadNotificationService: createLeadNotificationService({ notify, leadSettingsService, publicBaseUrl: "" }),
+      leadSettingsService,
       jobService,
     });
     for (const id of ["lead_1", "lead_2"]) {
@@ -525,7 +540,7 @@ describe("Lead delivery at startup and shutdown", () => {
     await first.worker.stop();
     const notify = failWith();
 
-    const second = createDeliveryApp(notify, { db: first.db, env: {} });
+    const second = createDeliveryApp(notify, { db: first.db, webhookUrl: "" });
 
     expect(second.leads()).toMatchObject([{ notificationStatus: "not_configured" }]);
     expect(second.leads()[0].lastNotifyError).toBeUndefined();
@@ -565,7 +580,7 @@ describe("Lead delivery at startup and shutdown", () => {
     const db = openDatabase(":memory:");
     createLeadDao(db).upsert(leadRecord({ notificationStatus: "pending", conversationId: null }));
 
-    const { leads } = createDeliveryApp(failWith(), { db, env: {} });
+    const { leads } = createDeliveryApp(failWith(), { db, webhookUrl: "" });
 
     expect(leads()).toMatchObject([{ notificationStatus: "not_configured" }]);
   });
@@ -578,7 +593,7 @@ describe("Lead delivery at startup and shutdown", () => {
     first.db.$client.exec("CREATE TRIGGER refuse BEFORE DELETE ON jobs BEGIN SELECT RAISE(ABORT, 'full'); END");
     const notify = failWith();
 
-    const second = createDeliveryApp(notify, { db: first.db, env: {} });
+    const second = createDeliveryApp(notify, { db: first.db, webhookUrl: "" });
     expect(second.leads()).toMatchObject([{ notificationStatus: "pending" }]);
     first.db.$client.exec("DROP TRIGGER refuse");
     await second.time.advance(10 * SECOND);
@@ -589,9 +604,9 @@ describe("Lead delivery at startup and shutdown", () => {
     expect(notify).not.toHaveBeenCalled();
   });
 
-  it.each([env, {}])("logs a database error at the start, and does not throw (%o)", async (env) => {
+  it.each([ADDRESS, ""])("logs a database error at the start, and does not throw (%j)", async (webhookUrl) => {
     const errorLog = muteErrorLog();
-    const { db, worker } = createDeliveryApp(failWith(), { env });
+    const { db, worker } = createDeliveryApp(failWith(), { webhookUrl });
     closeDatabase(db);
 
     expect(() => worker.start()).not.toThrow();
@@ -631,6 +646,138 @@ describe("Lead delivery at startup and shutdown", () => {
     expect(time.timerCount()).toBe(0);
     await time.advance(60 * MINUTE);
     expect(notify).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a change of the address", () => {
+  const NEW = "https://new.example/leads";
+
+  it("sends a waiting lead to the new address, at its time", async () => {
+    muteErrorLog();
+    const notify = failWith(http(503));
+    const { app, time, worker } = createDeliveryApp(notify);
+    await submitLead(app, form);
+    await worker.whenIdle();
+
+    await setAddress(app, NEW);
+    await time.advance(10 * SECOND - 1);
+    expect(notify).toHaveBeenCalledTimes(1);
+    await time.advance(1);
+
+    expect(notify.mock.calls.map(([url]) => url)).toEqual(["https://hooks.example/leads", NEW]);
+  });
+
+  it("tries again at once at the new address when the address changed during a failed attempt", async () => {
+    muteErrorLog();
+    const urls: string[] = [];
+    const { deliveries, notify } = holdDeliveries();
+    const { app, worker, leads, queue } = createDeliveryApp((url, payload) => {
+      urls.push(url);
+      return notify(url, payload);
+    });
+    const { leadId } = await submitLead(app, form);
+    await setAddress(app, NEW);
+
+    // Final for the old address.
+    deliveries[0].reject(http(404));
+    await vi.waitFor(() => expect(deliveries).toHaveLength(2));
+    expect(queue()).toEqual([{ leadId, attempts: 0 }]);
+    expect(leads()).toMatchObject([{ notificationStatus: "pending" }]);
+    deliveries[1].resolve();
+    await worker.whenIdle();
+
+    expect(urls).toEqual(["https://hooks.example/leads", NEW]);
+    expect(leads()).toMatchObject([{ notificationStatus: "sent" }]);
+    expect(queue()).toEqual([]);
+  });
+
+  it("does not send a lead twice that the old address took during the change", async () => {
+    const { deliveries, notify } = holdDeliveries();
+    const { app, worker, leads } = createDeliveryApp(notify);
+    await submitLead(app, form);
+    await setAddress(app, NEW);
+
+    deliveries[0].resolve();
+    await worker.whenIdle();
+
+    expect(deliveries).toHaveLength(1);
+    expect(leads()).toMatchObject([{ notificationStatus: "sent" }]);
+  });
+
+  it("gives up waiting leads when the address is removed", async () => {
+    muteErrorLog();
+    const notify = failWith(http(503));
+    const { app, time, worker, leads, queue } = createDeliveryApp(notify);
+    await submitLead(app, form);
+    await worker.whenIdle();
+
+    await setAddress(app, null);
+    expect(leads()).toMatchObject([{ notificationStatus: "not_configured" }]);
+    expect(queue()).toEqual([]);
+    await time.advance(MINUTE);
+
+    expect(notify).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["fails", (delivery: PromiseWithResolvers<void>) => delivery.reject(http(503))],
+    ["succeeds", (delivery: PromiseWithResolvers<void>) => delivery.resolve()],
+  ])("owes nothing after the address is removed during an attempt that %s", async (_case, end) => {
+    muteErrorLog();
+    const { deliveries, notify } = holdDeliveries();
+    const { app, worker, leads, queue } = createDeliveryApp(notify);
+    await submitLead(app, form);
+
+    await setAddress(app, null);
+    end(deliveries[0]);
+    await worker.whenIdle();
+
+    expect(leads()).toMatchObject([{ notificationStatus: "not_configured" }]);
+    expect(queue()).toEqual([]);
+    expect(deliveries).toHaveLength(1);
+  });
+
+  it("does not send a lead that was given up to an address that is set before the attempt ends", async () => {
+    muteErrorLog();
+    const { deliveries, notify } = holdDeliveries();
+    const { app, worker, leads, queue } = createDeliveryApp(notify);
+    await submitLead(app, form);
+    await setAddress(app, null);
+    await setAddress(app, NEW);
+
+    deliveries[0].reject(http(404));
+    await worker.whenIdle();
+
+    expect(deliveries).toHaveLength(1);
+    expect(leads()).toMatchObject([{ notificationStatus: "not_configured" }]);
+    expect(queue()).toEqual([]);
+  });
+
+  it("does not queue a lead that was deleted while the address changed", async () => {
+    muteErrorLog();
+    const { deliveries, notify } = holdDeliveries();
+    const { app, worker, queue } = createDeliveryApp(notify);
+    const { leadId } = await submitLead(app, form);
+    await setAddress(app, NEW);
+    await app.request(`/api/admin/leads/${leadId}`, { method: "DELETE", headers: adminHeaders() });
+
+    deliveries[0].reject(http(404));
+    await worker.whenIdle();
+
+    expect(queue()).toEqual([]);
+    expect(deliveries).toHaveLength(1);
+  });
+
+  it("delivers what was pending before the upgrade to the address that was copied", async () => {
+    const db = openDatabase(":memory:");
+    createLeadDao(db).upsert(leadRecord({ notificationStatus: "pending", conversationId: null }));
+    const notify = failWith();
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    const { services } = createTestApp({ db, notify, env: { JANUA_LEAD_WEBHOOK_URL: "https://old.example/leads" } });
+    await services.jobService.whenIdle("lead_delivery");
+
+    expect(notify.mock.calls.map(([url]) => url)).toEqual(["https://old.example/leads"]);
   });
 });
 

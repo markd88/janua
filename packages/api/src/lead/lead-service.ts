@@ -1,3 +1,4 @@
+import { webhookKind } from "../clients/webhook/webhook-format.js";
 import { BadRequestError, ConflictError, NotFoundError } from "../common/error/app-error.js";
 import type { Page, PaginationInput } from "../common/http/pagination.js";
 import type { ConversationService } from "../conversation/conversation-service.js";
@@ -7,6 +8,7 @@ import { toCsv } from "./lead-csv-util.js";
 import type { LeadDao } from "./lead-dao.js";
 import type { LeadDeliveryService } from "./lead-delivery-service.js";
 import type { LeadNotificationService } from "./lead-notification-service.js";
+import type { LeadSettingsService } from "./lead-settings-service.js";
 import {
   buildLeadForm,
   type LeadCaptureResult,
@@ -16,10 +18,12 @@ import {
   type LeadFormConfig,
   type LeadFormInput,
   type LeadNotifications,
+  type LeadNotificationsInput,
   type LeadRecord,
   type LeadSort,
   type LeadStatus,
 } from "./lead-types.js";
+import { webhookHint } from "./webhook-hint-util.js";
 
 const SUBMITTED_USER_MESSAGE = "I just submitted the form.";
 const SUBMITTED_ASSISTANT_MESSAGE = "We received your form and will contact you soon.";
@@ -29,6 +33,7 @@ export interface LeadServiceDependencies {
   siteService: SiteService;
   conversationService: ConversationService;
   leadNotificationService: LeadNotificationService;
+  leadSettingsService: LeadSettingsService;
   leadDeliveryService: LeadDeliveryService;
   dailyCountService: DailyCountService;
 }
@@ -46,15 +51,15 @@ export function createLeadService({
   siteService,
   conversationService,
   leadNotificationService,
+  leadSettingsService,
   leadDeliveryService,
   dailyCountService,
 }: LeadServiceDependencies) {
-  const { kind } = leadNotificationService;
   /** The leads that the merchant is sending again right now. */
   const resends = new Set<Resend>();
 
   function capture(input: LeadFormInput): LeadCaptureResult {
-    const hasWebhook = kind !== "none";
+    const hasWebhook = leadNotificationService.getKind() !== "none";
     // Together, so that no lead is pending without a job. The job starts after the transaction.
     const result = leadDao.inTransaction(() => {
       const stored = leadDao.upsert({
@@ -84,9 +89,14 @@ export function createLeadService({
 
   /** One attempt that the merchant waits for, outside the queue. */
   async function sendNow(lead: LeadRecord, options?: { isTest: boolean }): Promise<LeadDelivery> {
-    if (kind === "none") return { status: "not_configured" };
+    if (leadNotificationService.getKind() === "none") return { status: "not_configured" };
     const result = await leadNotificationService.send(lead, options);
     return result.isSent ? { status: "sent" } : { status: "failed", error: result.error };
+  }
+
+  function getNotifications(): LeadNotifications {
+    const url = leadSettingsService.getWebhookUrl();
+    return { kind: webhookKind(url), hasWebhook: url !== "", webhookHint: webhookHint(url) };
   }
 
   return {
@@ -142,8 +152,19 @@ export function createLeadService({
       return lead;
     },
 
-    getNotifications(): LeadNotifications {
-      return { kind };
+    getNotifications,
+
+    /**
+     * Sets or removes the address for leads. The next attempt of a lead that waits goes to the new one. Without an
+     * address, nothing is owed any more. Throws BadRequestError, whose message never holds the address.
+     */
+    setNotifications({ webhookUrl }: LeadNotificationsInput): LeadNotifications {
+      const url = leadSettingsService.checkWebhookUrl(webhookUrl);
+      leadDao.inTransaction(() => {
+        leadSettingsService.setWebhookUrl(url);
+        if (!url) leadDeliveryService.giveUpAll();
+      });
+      return getNotifications();
     },
 
     /** Sends a sample lead the way a real one goes, and stores nothing. */
@@ -159,7 +180,7 @@ export function createLeadService({
     async resendNotification(id: string): Promise<LeadRecord> {
       const lead = leadDao.get(id);
       if (!lead) throw new NotFoundError("Lead not found");
-      if (kind === "none") throw new ConflictError("Lead notifications are not set up");
+      if (leadNotificationService.getKind() === "none") throw new ConflictError("Lead notifications are not set up");
       assertNotQueued(id);
 
       const resend: Resend = { leadId: id, isOutdated: false };
