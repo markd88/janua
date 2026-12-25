@@ -39,14 +39,17 @@ describe("GET /api/admin/jobs", () => {
     await submitLead(app, { conversationId: "conv_1", name: "Ada", message: "Call me" });
     await services.jobService.whenIdle("lead_delivery");
     await time.advance(5_000);
-    for (const name of ["a", "b", "c"]) services.sourceService.addWebsite(`https://${name}.example/`);
+    services.sourceService.addWebsite("https://a.example/");
+    // The website that is being read has been owed for longer than the two that wait.
+    await time.advance(1_000);
+    for (const name of ["b", "c"]) services.sourceService.addWebsite(`https://${name}.example/`);
     await time.advance(2_000);
 
     const response = await app.request("/api/admin/jobs", { headers: adminHeaders() });
 
     expect(await response.json()).toEqual({
       kinds: [
-        { kind: "lead_delivery", isRunning: false, waiting: 0, retrying: 1, oldestWaitMs: 7_000 },
+        { kind: "lead_delivery", isRunning: false, waiting: 0, retrying: 1, oldestWaitMs: 8_000 },
         { kind: "source_read", isRunning: true, waiting: 2, retrying: 0, oldestWaitMs: 2_000 },
         { kind: "embedding", ...EMPTY },
       ],

@@ -505,7 +505,7 @@
             "items": {
               "properties": {
                 "isRunning": {
-                  "description": "Whether a job of this kind is running. At most one is.",
+                  "description": "Whether a job of this kind is running, or its result is not stored yet. At most one is.",
                   "type": "boolean"
                 },
                 "kind": {

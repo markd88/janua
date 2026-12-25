@@ -149,7 +149,7 @@ export type JobQueue = {
      */
     kinds: Array<{
         /**
-         * Whether a job of this kind is running. At most one is.
+         * Whether a job of this kind is running, or its result is not stored yet. At most one is.
          */
         isRunning: boolean;
         kind: 'lead_delivery' | 'source_read' | 'embedding';

@@ -57,7 +57,9 @@ export const jobQueueSchema = z
       .array(
         z.object({
           kind: z.enum(JOB_KINDS),
-          isRunning: z.boolean().meta({ description: "Whether a job of this kind is running. At most one is." }),
+          isRunning: z.boolean().meta({
+            description: "Whether a job of this kind is running, or its result is not stored yet. At most one is.",
+          }),
           waiting: z
             .int()
             .min(0)

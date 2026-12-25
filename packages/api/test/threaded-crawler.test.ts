@@ -1,4 +1,9 @@
+import { execFile } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { promisify } from "node:util";
 import { Parser } from "htmlparser2";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { CrawlError, createCrawler } from "../src/clients/crawler/crawler-client.js";
@@ -192,6 +197,36 @@ describe("threaded crawler", () => {
     );
 
     expect(warnings).toEqual(["NODE_OPTIONS", "NODE_TLS_REJECT_UNAUTHORIZED"]);
+  });
+
+  it("shows the thread no variable of a file that Node.js loads again for it", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "janua-test-"));
+    onTestFinished(() => rmSync(folder, { recursive: true, force: true }));
+    const crawlerFile = (name: string) => new URL(`../src/clients/crawler/${name}.js`, import.meta.url).href;
+    // The real thread, but what it sends is replaced with the names of the variables it has by then.
+    const entry = threadWith(`import { parentPort } from "node:worker_threads";
+      const send = parentPort.postMessage.bind(parentPort);
+      parentPort.postMessage = () =>
+        send({ type: "result", result: { pages: [], pagesFound: 0, warnings: Object.keys(process.env) } });
+      await import("${crawlerFile("crawl-worker")}");`);
+    const options = { ...OPTIONS, allowPrivateNetwork: false };
+    writeFileSync(join(folder, ".env"), "MADE_UP_SECRET=secret\n");
+    writeFileSync(
+      join(folder, "server.mjs"),
+      `import { createThreadedCrawler } from "${crawlerFile("threaded-crawler")}";
+      const crawler = createThreadedCrawler(${JSON.stringify(options)}, { entry: new URL("${entry.href}") });
+      const hooks = { signal: new AbortController().signal, onProgress() {} };
+      const { warnings } = await crawler.crawl("http://127.0.0.1/", hooks);
+      console.log(JSON.stringify({ server: process.env.MADE_UP_SECRET, thread: warnings }));`,
+    );
+
+    const { stdout } = await promisify(execFile)(
+      process.execPath,
+      [`--env-file=${join(folder, ".env")}`, "--import", import.meta.resolve("tsx"), join(folder, "server.mjs")],
+      { env: { PATH: process.env.PATH } },
+    );
+
+    expect(JSON.parse(stdout)).toEqual({ server: "secret", thread: [] });
   });
 
   it("refuses a private address inside the thread", async () => {
