@@ -1600,6 +1600,43 @@ describe("the Notifications dialog", () => {
     expect(address(dialog)).toHaveAccessibleDescription(/Enter an address that starts with http/);
   });
 
+  it("no longer marks the field once a refused address is changed", async () => {
+    createFakeServer();
+    const { user } = renderAdmin();
+    const dialog = await openDialog(user);
+    await user.type(await dialog.findByRole("textbox", { name: "Webhook address" }), "hooks.example/lead");
+    await user.click(dialog.getByRole("button", { name: "Save address" }));
+    await waitFor(() => expect(address(dialog)).toBeInvalid());
+
+    await user.type(address(dialog), "s");
+
+    expect(address(dialog)).toBeValid();
+    expect(dialog.queryByRole("alert")).not.toBeInTheDocument();
+    expect(address(dialog)).toHaveValue("hooks.example/leads");
+  });
+
+  it.each(["saved", "removed"])(
+    "does not say that the address was not %s when the connection broke, because it may have been",
+    async (what) => {
+      const { server } = createFakeServer({ notificationKind: "slack" });
+      server.use(http.put(PATH, () => HttpResponse.error()));
+      const { user } = renderAdmin();
+      const dialog = await openDialog(user);
+      if (what === "saved") {
+        await user.type(await dialog.findByRole("textbox", { name: "Webhook address" }), slackUrl);
+        await user.click(dialog.getByRole("button", { name: "Save address" }));
+      } else {
+        await user.click(await dialog.findByRole("button", { name: "Remove" }));
+        await user.click(dialog.getByRole("button", { name: "Remove address" }));
+      }
+
+      const message = `Janua could not confirm that the address was ${what}. Open Notifications to check.`;
+      expect(await dialog.findByText(message)).toBeVisible();
+      await user.click(dialog.getByRole("button", { name: "Close" }));
+      expect(screen.getByText(message)).toBeVisible();
+    },
+  );
+
   it.each(["save", "removal"])("says on the page that a %s failed after the dialog was closed", async (what) => {
     const { server, failNext } = createFakeServer({ notificationKind: "slack" });
     const { release } = holdAnswer(server, "put", PATH);

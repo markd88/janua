@@ -54,8 +54,14 @@ export function useSaveLeadNotifications() {
 /** Says what failed, because the error bar shows the message without the dialog. */
 function describeFailure(error: unknown, isRemoval: boolean): unknown {
   if (!(error instanceof ApiError)) return error;
+  const outcome = isRemoval ? "removed" : "saved";
+  // Without a usable answer, nobody knows whether the server did it.
+  if (error.status === 0) {
+    const message = `Janua could not confirm that the address was ${outcome}. Open Notifications to check.`;
+    return new ApiError(0, error.code, message, { cause: error });
+  }
   // The server puts the name of the field first, which means nothing to a merchant.
   const reason = error.message.replace(/^webhookUrl: /, "");
-  const message = `The address for leads could not be ${isRemoval ? "removed" : "saved"}: ${reason}`;
+  const message = `The address for leads could not be ${outcome}: ${reason}`;
   return new ApiError(error.status, error.code, message, { cause: error });
 }

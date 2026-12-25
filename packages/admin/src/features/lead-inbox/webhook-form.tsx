@@ -18,7 +18,7 @@ export function WebhookForm({ hasWebhook, onSaved }: { hasWebhook: boolean; onSa
     resolver: zodResolver(webhookSchema),
     defaultValues: { webhookUrl: "" },
   });
-  const { save, isPending, error } = useSaveLeadNotifications();
+  const { save, isPending, error, reset: forgetError } = useSaveLeadNotifications();
   // Any other failure is not about what is in the field.
   const isRefused = error?.status === 400;
   const fieldMessage = formState.errors.webhookUrl?.message ?? (isRefused ? error.message : undefined);
@@ -42,7 +42,11 @@ export function WebhookForm({ hasWebhook, onSaved }: { hasWebhook: boolean; onSa
           required
           aria-invalid={fieldMessage !== undefined}
           aria-describedby="webhook-address-error webhook-address-help"
-          {...register("webhookUrl")}
+          {...register("webhookUrl", {
+            onChange: () => {
+              if (isRefused) forgetError();
+            },
+          })}
         />
         <FieldError id="webhook-address-error" message={fieldMessage} />
         <p id="webhook-address-help" className="text-sm text-muted-foreground">
