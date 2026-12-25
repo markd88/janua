@@ -2,6 +2,8 @@ import type { AdminAccountSetupResult } from "../admin-auth/admin-auth-types.js"
 import type { SiteService } from "./site-service.js";
 
 export interface FirstRunOptions {
+  version: string;
+  isRelease: boolean;
   publicBaseUrl: string;
   llmProvider: string;
   ollamaBaseUrl?: string;
@@ -29,6 +31,11 @@ export async function runFirstRunSetup(siteService: SiteService, options: FirstR
   return { siteToken, ollamaReachable };
 }
 
+/** For people: a build from source can differ from the release that has the same number, so it says what it is. */
+export function versionLabel({ version, isRelease }: { version: string; isRelease: boolean }): string {
+  return isRelease ? version : `${version} (built from source)`;
+}
+
 async function checkOllama(baseUrl: string): Promise<boolean> {
   try {
     const response = await fetch(`${baseUrl.replace(/\/$/, "")}/api/tags`, { signal: AbortSignal.timeout(2_000) });
@@ -44,7 +51,7 @@ function logStartupInstructions(options: FirstRunOptions & { siteToken: string; 
   const embedCode = `<script src="${options.publicBaseUrl}/api/widget.js" data-token="${options.siteToken}" defer></script>`;
 
   console.log("");
-  console.log("Janua is ready.");
+  console.log(`Janua ${versionLabel(options)} is ready.`);
   console.log(`Admin: ${adminUrl}`);
   console.log(`Demo chat: ${demoUrl}`);
   if (options.adminAccount) {

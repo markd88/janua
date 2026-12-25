@@ -48,6 +48,9 @@ export type FakeState = {
   widgetSettings: WidgetSettings;
   assistantSettings: AssistantSettings;
   answersToday: number;
+  version: string;
+  /** Whether the server is a published image. If not, it was built from source. */
+  isRelease: boolean;
 };
 
 export type RecordedRequest = {
@@ -94,6 +97,8 @@ export function createFakeServer(seed: Partial<FakeState> = {}): {
     widgetSettings: makeWidgetSettings(),
     assistantSettings: makeAssistantSettings(),
     answersToday: 0,
+    version: "0.2.0",
+    isRelease: true,
     ...seed,
   };
   const requests: RecordedRequest[] = [];
@@ -157,6 +162,8 @@ export function createFakeServer(seed: Partial<FakeState> = {}): {
           businessInfo: state.businessInfo,
           site: siteSettings(state),
           runtime: {
+            version: state.version,
+            isRelease: state.isRelease,
             nodeEnv: "production",
             publicBaseUrl: "https://janua.example",
             databaseConfigured: true,

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { NavLink } from "react-router-dom";
 import { cn } from "../../lib/cn.js";
 import { useLeadCounts } from "../../lib/use-lead-counts.js";
+import { useVersion } from "../../lib/use-version.js";
 import { NavIcon } from "./nav-icon.js";
 
 const COLLAPSED_STORAGE_KEY = "janua:sidebarCollapsed";
@@ -24,6 +25,8 @@ export function Sidebar() {
 
   const { data: leadCounts } = useLeadCounts({ isPolling: true });
   const newLeads = leadCounts?.new ? (leadCounts.new > 99 ? "99+" : String(leadCounts.new)) : undefined;
+
+  const version = useVersion();
 
   function toggle(): void {
     setIsCollapsed(!isCollapsed);
@@ -85,26 +88,31 @@ export function Sidebar() {
           </div>
         ))}
       </nav>
-      <button
-        type="button"
-        aria-label={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-        aria-expanded={!isCollapsed}
-        onClick={toggle}
-        className={cn(
-          "mt-auto grid size-9 cursor-pointer place-items-center rounded-lg text-muted-foreground hover:bg-accent",
-          isCollapsed && "self-center",
-        )}
-      >
-        <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none">
-          <path
-            d={isCollapsed ? "M9.5 6.5 15 12 9.5 17.5" : "M14.5 6.5 9 12 14.5 17.5"}
-            stroke="currentColor"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth="1.8"
-          />
-        </svg>
-      </button>
+      <div className="mt-auto flex flex-col">
+        {version && !isCollapsed ? (
+          <p className="px-2 pt-3 pb-1 text-xs whitespace-nowrap text-hint">Version {version}</p>
+        ) : null}
+        <button
+          type="button"
+          aria-label={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+          aria-expanded={!isCollapsed}
+          onClick={toggle}
+          className={cn(
+            "grid size-9 cursor-pointer place-items-center rounded-lg text-muted-foreground hover:bg-accent",
+            isCollapsed && "self-center",
+          )}
+        >
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none">
+            <path
+              d={isCollapsed ? "M9.5 6.5 15 12 9.5 17.5" : "M14.5 6.5 9 12 14.5 17.5"}
+              stroke="currentColor"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth="1.8"
+            />
+          </svg>
+        </button>
+      </div>
     </aside>
   );
 }

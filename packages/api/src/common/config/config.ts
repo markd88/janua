@@ -3,6 +3,7 @@ import { dirname, join, resolve } from "node:path";
 import { z } from "zod";
 import { parseAllowedOrigins } from "../http/cors.js";
 import { LLM_PROVIDERS, type AppConfig, type OldSetting } from "./config-types.js";
+import { readVersion } from "./version.js";
 
 export { type AppConfig, type LlmProviderName } from "./config-types.js";
 
@@ -67,6 +68,8 @@ const providerName = z.enum(LLM_PROVIDERS, { error: `must be one of ${LLM_PROVID
 
 const envSchema = z.object({
   NODE_ENV: text,
+  // Only the published image sets this, so it is not in .env.example.
+  JANUA_RELEASE: flag,
   PORT: integer(0, 65_535),
   JANUA_DATA_DIR: text,
   JANUA_DB_PATH: text,
@@ -186,6 +189,8 @@ export function loadConfig(env: NodeJS.ProcessEnv, options: { cwd?: string } = {
   };
 
   return {
+    version: readVersion(),
+    isRelease: vars.JANUA_RELEASE ?? false,
     port,
     production: vars.NODE_ENV === "production",
     dataDir,

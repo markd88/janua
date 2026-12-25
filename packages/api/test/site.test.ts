@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { serve } from "@hono/node-server";
 import type { Hono } from "hono";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
+import packageJson from "../package.json" with { type: "json" };
 import { closeDatabase, openDatabase } from "../src/db/database.js";
 import { runFirstRunSetup } from "../src/site/first-run-service.js";
 import { createSettingsDao } from "../src/site/settings-dao.js";
@@ -125,6 +126,23 @@ describe("Site API", () => {
     expect(body.settings.secrets.leadWebhookUrl).toBeUndefined();
   });
 
+  it.each([
+    ["a build from source", {}, false],
+    ["a published image", { JANUA_RELEASE: "true" }, true],
+  ])("tells the Admin the version of %s", async (_case, env, isRelease) => {
+    const { app } = createTestApp({ env });
+
+    const response = await app.request("/api/admin/settings", { headers: adminHeaders() });
+
+    expect((await response.json()).settings.runtime).toMatchObject({ version: packageJson.version, isRelease });
+  });
+
+  it("does not tell the version to those who are not signed in", async () => {
+    const { app } = createTestApp();
+
+    expect(await (await app.request("/health")).json()).toEqual({ ok: true });
+  });
+
   it("does not expose merchant admin agent settings", async () => {
     const { app } = createTestApp();
     const read = await app.request("/api/admin/agent-settings", {
@@ -167,6 +185,8 @@ describe("Site API", () => {
         {
           publicBaseUrl: "https://janua.example",
           llmProvider: "fake",
+          version: "1.2.3",
+          isRelease: true,
         },
       );
 
@@ -191,6 +211,8 @@ describe("Site API", () => {
       await runFirstRunSetup(services.siteService, {
         publicBaseUrl: "https://janua.example",
         llmProvider: "fake",
+        version: "1.2.3",
+        isRelease: true,
         usingDefaultCredentials: inUse,
       });
       const lines = logSpy.mock.calls.map(([line]) => String(line));
@@ -199,6 +221,23 @@ describe("Site API", () => {
     } finally {
       logSpy.mockRestore();
     }
+  });
+
+  it.each([
+    [true, "Janua 1.2.3 is ready."],
+    [false, "Janua 1.2.3 (built from source) is ready."],
+  ])("names the version at the start when isRelease is %s", async (isRelease, line) => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    onTestFinished(() => log.mockRestore());
+    const siteService = createSiteService({
+      settingsDao: createSettingsDao(openDatabase(":memory:")),
+      knowledgeService: createDemoKnowledgeService(),
+      config: testConfig(),
+    });
+    const options = { publicBaseUrl: "https://janua.example", llmProvider: "fake" };
+    await runFirstRunSetup(siteService, { ...options, version: "1.2.3", isRelease });
+
+    expect(log.mock.calls.flat()).toContain(line);
   });
 
   it("generates a production site token only when none exists", async () => {
@@ -216,6 +255,8 @@ describe("Site API", () => {
         {
           publicBaseUrl: "https://janua.example",
           llmProvider: "fake",
+          version: "1.2.3",
+          isRelease: true,
         },
       );
 
@@ -242,6 +283,8 @@ describe("Site API", () => {
         {
           publicBaseUrl: "https://janua.example",
           llmProvider: "fake",
+          version: "1.2.3",
+          isRelease: true,
         },
       );
 

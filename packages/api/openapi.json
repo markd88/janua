@@ -47,6 +47,10 @@
               "databaseConfigured": {
                 "type": "boolean"
               },
+              "isRelease": {
+                "description": "Whether this is a published image. If not, it was built from source, and may differ from that version.",
+                "type": "boolean"
+              },
               "nodeEnv": {
                 "enum": [
                   "production",
@@ -65,9 +69,15 @@
               },
               "trustProxy": {
                 "type": "boolean"
+              },
+              "version": {
+                "description": "The version of Janua, such as `0.2.0`.",
+                "type": "string"
               }
             },
             "required": [
+              "version",
+              "isRelease",
               "nodeEnv",
               "publicBaseUrl",
               "databaseConfigured",

@@ -1,6 +1,5 @@
 {
   "name": "@janua/widget",
-  "version": "0.1.0",
   "type": "module",
   "scripts": {
     "build": "esbuild src/index.ts --bundle --format=iife --global-name=JanuaWidgetBundle --outfile=dist/widget.js --target=es2020",

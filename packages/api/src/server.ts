@@ -2,7 +2,7 @@ import { serve } from "@hono/node-server";
 import { cpus, totalmem } from "node:os";
 import { createLlmClient } from "./clients/llm/create-llm-client.js";
 import { OllamaRuntime } from "./clients/llm/ollama-runtime.js";
-import { openDatabase, OutdatedDatabaseError, type Database } from "./db/database.js";
+import { NewerDatabaseError, openDatabase, OutdatedDatabaseError, type Database } from "./db/database.js";
 import { recommendOllamaModel } from "./clients/llm/hardware-util.js";
 import { createApp, createServices, type AppDependencies } from "./app.js";
 import { ConfigError, loadConfig, type AppConfig } from "./common/config/config.js";
@@ -23,6 +23,8 @@ const adminAccount = adminAuthService.ensureAccount();
 const usingDefaultCredentials = adminAuthService.usingDefaultCredentials();
 
 await runFirstRunSetup(siteService, {
+  version: config.version,
+  isRelease: config.isRelease,
   publicBaseUrl: config.publicBaseUrl || `http://localhost:${config.port}`,
   llmProvider: config.llm.provider,
   ollamaBaseUrl: config.llm.ollamaBaseUrl,
@@ -131,7 +133,7 @@ function openDatabaseOrExit({ databasePath, migrationsDir }: AppConfig): Databas
   try {
     return openDatabase(databasePath, { migrationsDir });
   } catch (error) {
-    if (!(error instanceof OutdatedDatabaseError)) throw error;
+    if (!(error instanceof OutdatedDatabaseError || error instanceof NewerDatabaseError)) throw error;
     console.error(`Database error: ${error.message}`);
     process.exit(1);
   }

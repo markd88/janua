@@ -30,6 +30,8 @@ Conventions for code in this repository. Examples are from `packages/api/src` un
 
 To add a technical setting: extend `envSchema` and the result of `loadConfig` in `common/config/config.ts`, add the field to `AppConfig` in `common/config/config-types.ts`, then add the variable to `.env.example` and `docker-compose.yml`. A variable missing from `docker-compose.yml` never reaches the container.
 
+`JANUA_RELEASE` is the one variable that is in neither. Only the published image sets it, and it says that the image is one: anyone else who set it would hide that their Janua was built from source.
+
 `packages/api/drizzle.config.ts` reads `process.env` because it configures a command-line tool, not the server.
 
 `clients/crawler/thread-environment.ts` reads it to choose which of Node.js's own variables the crawl thread keeps. They are not settings of Janua.

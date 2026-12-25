@@ -14,7 +14,7 @@ Janua stores everything in one SQLite database, `data/janua.db`: leads, conversa
 
 In Admin, open `Backup` and click `Download backup`. Janua goes on working meanwhile. Your browser saves a file such as `janua-backup-20260304-050607.db` on your own computer, with the date and time in UTC.
 
-Nothing in the file's name or in the Admin says which version of Janua made the backup, and [the version matters when you restore](#restore-into-another-version). So note it with the file, or add it to the file's name. This shows it, in the folder of Janua, if you run it before you update:
+The file's name does not say which version of Janua made the backup, and [the version matters when you restore](#restore-into-another-version). So note it with the file, or add it to the file's name. It is at the foot of the sidebar in the Admin. If it says `(built from source)`, the number alone is not exact. This shows the rest, in the folder of Janua, if you run it before you update:
 
 ```bash
 git log -1 --format=%h
@@ -207,7 +207,7 @@ What has come in since the restore is then not in Janua, but in the folder that 
 ### Restore into another version
 
 - **The same or a newer version of Janua** works. It updates the database when it starts. See the [changelog](../CHANGELOG.md) for exceptions. If you do not know which version made a backup, use the newest.
-- **Do not use an older version.** It does not know the changes that a newer one has made to the database. It may start all the same, without an error, and then fail later or store something wrong. That it starts does not mean that it works. To go back to an older version, use a backup from before the upgrade.
+- **An older version does not.** It does not know the changes that a newer one has made to the database. From 0.2.0 on, it says so in the log and stops, and leaves the database as it is. Versions before 0.2.0 may start all the same, and then fail later or store something wrong. To go back to an older version, use a backup from before the upgrade.
 
 ## Without Docker Compose
 

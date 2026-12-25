@@ -65,6 +65,11 @@ export const adminSettingsSchema = z
     businessInfo: businessInfoSchema,
     site: siteSettingsSchema,
     runtime: z.object({
+      version: z.string().meta({ description: "The version of Janua, such as `0.2.0`." }),
+      isRelease: z.boolean().meta({
+        description:
+          "Whether this is a published image. If not, it was built from source, and may differ from that version.",
+      }),
       nodeEnv: z.enum(["production", "development"]),
       publicBaseUrl: z.string(),
       databaseConfigured: z.boolean(),

@@ -101,6 +101,40 @@ describe("the sidebar", () => {
   });
 });
 
+describe("the version in the sidebar", () => {
+  it.each([
+    [true, "Version 0.2.0"],
+    [false, "Version 0.2.0 (built from source)"],
+  ])("is shown when isRelease is %s", async (isRelease, text) => {
+    createFakeServer({ version: "0.2.0", isRelease });
+    renderAdmin();
+
+    expect(await screen.findByText(text)).toBeVisible();
+  });
+
+  it("is left out while the sidebar is collapsed", async () => {
+    createFakeServer();
+    const { user } = renderAdmin();
+    await screen.findByText(/^Version/);
+
+    await user.click(screen.getByRole("button", { name: "Collapse sidebar" }));
+
+    expect(screen.queryByText(/^Version/)).not.toBeInTheDocument();
+  });
+
+  it("is left out when it cannot be loaded, without an error", async () => {
+    const { failNext, requests } = createFakeServer();
+    failNext("GET", "/api/admin/settings", 500, "SERVER_ERROR", "No settings");
+    renderAdmin({ route: "/backup" });
+    await pageMarkers.backup();
+    await waitFor(() => expect(requests.map(({ path }) => path)).toContain("/api/admin/settings"));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(screen.queryByText(/^Version/)).not.toBeInTheDocument();
+    expect(screen.queryByText("No settings")).not.toBeInTheDocument();
+  });
+});
+
 describe("the number of new leads in the sidebar", () => {
   const makeLeads = (count: number, status: "new" | "contacted" = "new") =>
     Array.from({ length: count }, (_, index) => makeLead({ id: `${status}_${index}`, status }));

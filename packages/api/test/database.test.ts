@@ -4,8 +4,15 @@ import { join } from "node:path";
 import SqliteDatabase from "better-sqlite3";
 import { sql } from "drizzle-orm";
 import { describe, expect, it, onTestFinished } from "vitest";
+import packageJson from "../package.json" with { type: "json" };
 import { createConversationDao } from "../src/conversation/conversation-dao.js";
-import { closeDatabase, openDatabase, OutdatedDatabaseError, type Database } from "../src/db/database.js";
+import {
+  closeDatabase,
+  NewerDatabaseError,
+  openDatabase,
+  OutdatedDatabaseError,
+  type Database,
+} from "../src/db/database.js";
 import { createBusinessInfoDao } from "../src/knowledge/business-info-dao.js";
 import { createKnowledgeDao } from "../src/knowledge/knowledge-dao.js";
 import { createSettingsDao } from "../src/site/settings-dao.js";
@@ -96,6 +103,39 @@ describe("openDatabase", () => {
     expect(() => openDatabase(file)).toThrow(OutdatedDatabaseError);
     expect(() => openDatabase(file)).toThrow(/^[^\n]*janua\.db[^\n]*earlier version[^\n]*CHANGELOG\.md[^\n]*$/);
     // SQLite removes this file when the last connection closes.
+    expect(existsSync(`${file}-wal`)).toBe(false);
+  });
+
+  it("refuses a database from a newer version, and leaves it as it is", () => {
+    const file = join(temporaryDirectory(), "janua.db");
+    const newer = openDatabase(file);
+    createSettingsDao(newer).set("site_token", "kept-token");
+    newer.run(sql`INSERT INTO __drizzle_migrations (hash, created_at) VALUES ('from-the-future', 9999999999999)`);
+    closeDatabase(newer);
+
+    expect(() => openDatabase(file)).toThrow(NewerDatabaseError);
+    expect(() => openDatabase(file)).toThrow(/newer version of Janua.*docs\/upgrading\.md/);
+
+    const raw = new SqliteDatabase(file, { readonly: true });
+    onTestFinished(() => void raw.close());
+    expect(raw.prepare("SELECT value FROM settings WHERE key = 'site_token'").pluck().get()).toBe("kept-token");
+    expect(raw.prepare("SELECT max(created_at) FROM __drizzle_migrations").pluck().get()).toBe(9999999999999);
+  });
+
+  it("does not change a byte of a newer database, also of a restored backup, and says what it has and knows", () => {
+    const file = join(temporaryDirectory(), "janua.db");
+    const newer = openDatabase(file);
+    newer.run(sql`INSERT INTO __drizzle_migrations (hash, created_at) VALUES ('from-the-future', 9999999999999)`);
+    const applied = newer.$client.prepare("SELECT count(*) FROM __drizzle_migrations").pluck().get() as number;
+    // As in a backup. Opening it as usual would switch it to WAL, which is written into the file.
+    newer.$client.pragma("journal_mode = DELETE");
+    closeDatabase(newer);
+    const before = readFileSync(file);
+
+    expect(() => openDatabase(file)).toThrow(`has ${applied} migrations, and Janua ${packageJson.version} knows`);
+    expect(() => openDatabase(file)).toThrow(`knows ${applied - 1}.`);
+
+    expect(readFileSync(file).equals(before)).toBe(true);
     expect(existsSync(`${file}-wal`)).toBe(false);
   });
 

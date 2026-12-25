@@ -117,6 +117,8 @@ export function createSiteService({
         businessInfo: knowledgeService.getBusinessInfo(),
         site: getSiteSettings(requestUrl),
         runtime: {
+          version: config.version,
+          isRelease: config.isRelease,
           nodeEnv: config.production ? "production" : "development",
           publicBaseUrl: config.publicBaseUrl,
           databaseConfigured: Boolean(config.databasePath),

@@ -1,9 +1,10 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createApp } from "../app.js";
 import { FakeLlmClient } from "../clients/llm/fake-client.js";
 import { loadConfig } from "../common/config/config.js";
+import { readVersion } from "../common/config/version.js";
 import { closeDatabase, openDatabase } from "../db/database.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -13,7 +14,6 @@ export type OpenApiDocument = ReturnType<ReturnType<typeof createApp>["getOpenAP
 
 /** The contract of every route declared with a schema. Does not depend on the machine it runs on. */
 export function buildOpenApiDocument(): OpenApiDocument {
-  const { version } = JSON.parse(readFileSync(join(packageDir, "package.json"), "utf8")) as { version: string };
   const db = openDatabase(":memory:");
   try {
     // This directory holds no config or data files, so the config is all defaults.
@@ -22,7 +22,7 @@ export function buildOpenApiDocument(): OpenApiDocument {
       openapi: "3.1.0",
       info: {
         title: "Janua API",
-        version,
+        version: readVersion(),
         description:
           "The API behind the Janua chat widget and Admin. Operations under /api/admin only accept same-origin requests from browsers.",
       },

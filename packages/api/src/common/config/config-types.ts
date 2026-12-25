@@ -15,6 +15,10 @@ export interface OldSetting<T> {
 }
 
 export interface AppConfig {
+  /** The version of the code, such as `0.2.0`. */
+  version: string;
+  /** Whether this is a published image. Anything else was built from source, and may differ from that version. */
+  isRelease: boolean;
   port: number;
   production: boolean;
   dataDir: string;

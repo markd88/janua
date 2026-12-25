@@ -18,11 +18,19 @@ export type AdminSettings = {
     runtime: {
         conversationCleanupEnabled: boolean;
         databaseConfigured: boolean;
+        /**
+         * Whether this is a published image. If not, it was built from source, and may differ from that version.
+         */
+        isRelease: boolean;
         nodeEnv: 'production' | 'development';
         publicBaseUrl: string;
         rateLimitEnabled: boolean;
         securityHeadersEnabled: boolean;
         trustProxy: boolean;
+        /**
+         * The version of Janua, such as `0.2.0`.
+         */
+        version: string;
     };
     /**
      * Always empty: secrets are never returned.

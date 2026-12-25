@@ -1,5 +1,5 @@
-import { readFileSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
+import { readVersion } from "../../common/config/version.js";
 import { logFailure } from "../../common/error/log-failure.js";
 import {
   createSafeFetch,
@@ -85,11 +85,9 @@ export interface CrawlerOptions {
 
 type Fetch = (url: string, signal: AbortSignal) => Promise<SafeFetchResponse>;
 
-/** How the crawler introduces itself, with the version of this package. */
+/** How the crawler introduces itself, with the version of Janua. */
 export function crawlerUserAgent(): string {
-  const file = new URL("../../../package.json", import.meta.url);
-  const { version } = JSON.parse(readFileSync(file, "utf8")) as { version: string };
-  return `JanuaBot/${version} (+https://github.com/markd88/janua)`;
+  return `JanuaBot/${readVersion()} (+https://github.com/markd88/janua)`;
 }
 
 /** Reads the pages of a website: those in its sitemap.xml, or else those that links from the start page lead to. */
