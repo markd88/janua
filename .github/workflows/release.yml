@@ -39,6 +39,14 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
+      # Also in a rehearsal. The commit is the one that is checked out: GitHub gives the commit of an annotated tag too,
+      # not the tag's own object, here and in GITHUB_SHA. Git asks `gh` to sign in only if the repository is private.
+      - name: Refuse a commit that is not on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git -c credential.helper='!gh auth git-credential' fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          node scripts/release-info.ts "$TAG" --check-branch
       - name: Check the tag against the code and the changelog
         id: info
         run: node scripts/release-info.ts "$TAG" >> "$GITHUB_OUTPUT"

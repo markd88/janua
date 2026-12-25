@@ -249,7 +249,7 @@ describe("the command", () => {
       git("-c", "commit.gpgsign=false", "commit", "--quiet", "--allow-empty", "--message", tag);
       git("-c", "tag.gpgsign=false", "tag", tag);
     }
-    return { folder, repo };
+    return { folder, repo, git };
   }
 
   const run = (repo: string, ...args: string[]) =>
@@ -277,6 +277,36 @@ describe("the command", () => {
     execFileSync("git", ["clone", "--quiet", "--depth", "1", `file://${repo}`, shallow]);
 
     expect(run(shallow, "v0.2.0")).toMatchObject({ status: 1, stderr: expect.stringContaining("fetch-depth: 0") });
+  });
+
+  describe("--check-branch", () => {
+    /** Puts `origin/main` where a fetch would, and checks out an annotated tag, as the workflow does. */
+    function checkBranch(main: string | undefined, tag: string) {
+      const { repo, git } = createRepository();
+      if (main) git("update-ref", "refs/remotes/origin/main", main);
+      git("-c", "tag.gpgsign=false", "tag", "--annotate", "--message", "Janua", "annotated", tag);
+      git("checkout", "--quiet", "--detach", "annotated");
+      return run(repo, tag, "--check-branch");
+    }
+
+    it.each(["v0.1.10", "v0.2.0"])("accepts %s, whose commit is on main, also if main has gone on", (tag) => {
+      expect(checkBranch("v0.2.0", tag)).toMatchObject({ status: 0, stdout: "", stderr: "" });
+    });
+
+    it("refuses a commit that is not on main, and says what to do", () => {
+      const { status, stdout, stderr } = checkBranch("v0.1.10", "v0.2.0");
+
+      expect({ status, stdout }).toEqual({ status: 1, stdout: "" });
+      expect(stderr).toMatch(/^The tag "v0\.2\.0" [^\n]*[0-9a-f]{40}[^\n]*not on main[^\n]*\n$/);
+    });
+
+    it("does not take a main that was not fetched for a commit that is not on it", () => {
+      const { status, stderr } = checkBranch(undefined, "v0.2.0");
+
+      expect(status).toBe(1);
+      expect(stderr).toContain("Fetch main");
+      expect(stderr).not.toContain("not on main");
+    });
   });
 
   describe("--check", () => {

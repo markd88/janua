@@ -11,9 +11,9 @@
 
 Live chat and support desks are made for teams that answer messages all day. Janua does one thing: it turns questions on your website into leads that you can call back.
 
-<!-- ![The widget on a website](./docs/images/widget-chat.png) -->
-<!-- ![The Lead Inbox](./docs/images/admin-lead-inbox.png) -->
-<!-- ![The first steps on a new installation](./docs/images/admin-first-steps.png) -->
+![The widget on a website](./docs/images/widget-chat.png)
+![The Lead Inbox](./docs/images/admin-lead-inbox.png)
+![The first steps on a new installation](./docs/images/admin-first-steps.png)
 
 ## Try it in 5 minutes
 
@@ -25,7 +25,7 @@ cd janua
 ./scripts/quickstart.sh
 ```
 
-The script asks a few questions, and Enter takes the suggested answer to each. Your part takes 5 minutes, but two things can take longer:
+The script asks a few questions, and Enter takes the suggested answer to each, or keeps what `.env` has if you had one before. Your part takes 5 minutes, but two things can take longer:
 
 - **Downloads:** Ollama, which runs the model, is several GB, and the model is 2 to 9 GB more, depending on which you choose.
 - **A build:** the script pulls the published image of Janua. If it cannot, it says so and builds Janua from the source in the folder, which takes a few minutes.
@@ -90,7 +90,7 @@ Three things have to fit together: an address of Janua that visitors can reach, 
 
 If the chat button appears but the chat does not answer, your website is not among the allowed ones. The step `Put the widget on your website` in the Admin lists those that are.
 
-**To try this on your own computer first,** leave `JANUA_PUBLIC_BASE_URL` as it is and set `JANUA_ALLOWED_ORIGINS=http://localhost:3000,http://localhost:8080`. Save a page with the code as `index.html` in an empty folder, and run this there:
+**To try this on your own computer first,** leave `JANUA_PUBLIC_BASE_URL` as it is and set `JANUA_ALLOWED_ORIGINS=http://localhost:3000,http://localhost:8080`. Then run `docker compose up -d` in the folder of Janua, or the chat does not answer. Save a page with the code as `index.html` in an empty folder, and run this there:
 
 ```bash
 python3 -m http.server 8080

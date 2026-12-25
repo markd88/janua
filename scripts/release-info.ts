@@ -1,7 +1,8 @@
 // What a release is called and says. `.github/workflows/release.yml` publishes what this prints.
 // Usage: node scripts/release-info.ts <tag> [--notes]
+//        node scripts/release-info.ts <tag> --check-branch
 //        node scripts/release-info.ts <tag> --check [<image> [<architecture>...]]
-// The second asks GitHub and the registry whether the version may be published. It needs `gh`, `docker` and GITHUB_SHA,
+// The second refuses a commit that is not on `main`, as far as it was fetched. The third asks GitHub and the registry whether the version may be published. It needs `gh`, `docker` and GITHUB_SHA,
 // and with an image a token that may read the package.
 // Node.js runs this file as it is and before anything is installed: no packages, and only types that can be stripped.
 
@@ -275,6 +276,25 @@ function check(tag: string, [image, ...architectures]: string[]): string {
   return releaseAction({ tag, sha, isReleased, name, images, packages });
 }
 
+/** Throws an Error if the commit that is checked out is not on `main`. For an annotated tag, that is its commit. */
+function checkBranch(tag: string, git: (...args: string[]) => string): void {
+  const branch = "refs/remotes/origin/main";
+  if (!git("for-each-ref", branch)) throw new Error(`Cannot tell what is on main. Fetch main to ${branch}`);
+
+  const commit = git("rev-parse", "HEAD");
+  const { status, stderr } = spawnSync("git", ["merge-base", "--is-ancestor", commit, branch], {
+    cwd: ROOT,
+    encoding: "utf8",
+  });
+  if (status === 0) return;
+  // Anything but 1 is a failure of Git, not an answer.
+  if (status !== 1) throw new Error(`Could not find out whether ${commit} is on main: ${stderr.trim()}`);
+  throw new Error(
+    `The tag ${JSON.stringify(tag)} would release the commit ${commit}, which is not on main. ` +
+      "Bring it to main, wait for CI, and tag the commit that is there",
+  );
+}
+
 function main([tag = "", option, ...rest]: string[]): void {
   if (option === "--check") {
     console.log(`action=${check(tag, rest)}`);
@@ -286,6 +306,8 @@ function main([tag = "", option, ...rest]: string[]): void {
   if (git("rev-parse", "--is-shallow-repository") === "true") {
     throw new Error("This clone may lack tags. Check the repository out with fetch-depth: 0");
   }
+
+  if (option === "--check-branch") return checkBranch(tag, git);
 
   const { version, aliases, notes } = releaseInfo({
     tag,

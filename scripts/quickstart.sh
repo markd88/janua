@@ -23,6 +23,9 @@ ENV_FILE="${ENV_FILE:-.env}"
 # The same image as in docker-compose.yml. A fork that publishes its own changes both.
 IMAGE_NAME="ghcr.io/markd88/janua"
 BUILD_FROM_SOURCE=false
+ENV_FILE_IS_NEW=false
+# `name=` for each name that Compose would warn about: see hide_parts_of_secrets.
+BLANK_VARIABLES=()
 WRITTEN_ENV=()
 COMPOSE_AVAILABLE=false
 APP_RESPONDED=false
@@ -191,10 +194,11 @@ fail() {
 }
 
 compose() {
+  # Bash 3.2 takes an empty array for an unset variable.
   if docker compose version >/dev/null 2>&1; then
-    docker compose "$@"
+    env ${BLANK_VARIABLES[@]+"${BLANK_VARIABLES[@]}"} docker compose "$@"
   elif command -v docker-compose >/dev/null 2>&1; then
-    docker-compose "$@"
+    env ${BLANK_VARIABLES[@]+"${BLANK_VARIABLES[@]}"} docker-compose "$@"
   else
     fail "Docker Compose is required. Install Docker Desktop or the Docker Compose plugin."
   fi
@@ -203,6 +207,20 @@ compose() {
 compose_service_running() {
   local service="$1"
   compose --profile ollama ps --status running --services 2>/dev/null | grep -qx "$service"
+}
+
+# Compose takes what follows a $ in the env file for the name of a variable, and warns with that name each time it runs.
+# In a password, the name is a part of the secret. This says so once without the name. The later commands get the
+# variable as the blank that Compose takes it for anyway, so they do not warn, and all else they say stays visible.
+hide_parts_of_secrets() {
+  local warnings="$1" name
+  while read -r name; do
+    # A name that is only in a Compose file is no secret, and that warning is for whoever wrote the file.
+    if [[ -n "$name" ]] && grep -Eq "[$][{]?$name" "$ENV_FILE"; then BLANK_VARIABLES+=("$name="); fi
+  done <<<"$(sed -n 's/.*The [\\]*"\([A-Za-z_][A-Za-z0-9_]*\)[\\]*" variable is not set.*/\1/p' "$warnings" | sort -u)"
+  if (( ${#BLANK_VARIABLES[@]} )); then
+    warn "A value in $ENV_FILE contains a \$, and Docker Compose takes what follows it for the name of a variable, so Janua gets another value than you wrote. Put that value in single quotes, and run this script again."
+  fi
 }
 
 # Sets JANUA_VERSION to the version that Docker Compose uses, and exports it, so that Compose starts what is pulled here.
@@ -218,6 +236,7 @@ read_wanted_version() {
     [[ "$ENV_FILE" == ".env" ]] || command="docker compose --env-file $ENV_FILE config --quiet"
     fail "Docker Compose cannot read docker-compose.yml with $ENV_FILE${line:+ (near line $line of $ENV_FILE)}, so the version to run is unknown. To see the reason, run: $command. It can show a part of a password or key, so do not share it unread."
   fi
+  hide_parts_of_secrets "$errors"
   rm -f "$errors"
   JANUA_VERSION=$(sed -n "s|^ *image: *[\"']\{0,1\}$IMAGE_NAME:\([^\"']*\).*|\1|p" <<<"$config" | head -n 1)
   if [[ -z "$JANUA_VERSION" && "$BUILD_FROM_SOURCE" == "true" ]]; then
@@ -422,8 +441,9 @@ suggest_docker_memory_upgrade() {
 }
 
 choose_model() {
-  local recommendation="$1" choice custom existing default_model
-  existing=$(_existing OLLAMA_MODEL || true)
+  local recommendation="$1" choice custom existing="" default_model
+  # In an env file that this run has made, the model is the one of .env.example, not a choice.
+  [[ "$ENV_FILE_IS_NEW" == "true" ]] || existing=$(_existing OLLAMA_MODEL || true)
   default_model="${existing:-$recommendation}"
   if [[ -n "$existing" ]]; then
     say "Existing model in $ENV_FILE: $existing"
@@ -433,7 +453,7 @@ choose_model() {
   say "2) qwen2.5:7b   - better local demo quality, good for 8GB+ Docker memory"
   say "3) qwen2.5:14b  - best local demo quality, good for 24GB+ Docker memory"
   say "4) Custom model name"
-  printf '  Choose a model [Enter keeps %s]: ' "$default_model"
+  printf '  Choose a model [Enter %s %s]: ' "$([[ -n "$existing" ]] && echo keeps || echo takes)" "$default_model"
   read -r choice || true
   case "$choice" in
     1) OLLAMA_MODEL="llama3.2:3b" ;;
@@ -560,6 +580,7 @@ stage "Create local env"
 if [[ ! -f "$ENV_FILE" ]]; then
   step "Creating $ENV_FILE from .env.example."
   cp .env.example "$ENV_FILE"
+  ENV_FILE_IS_NEW=true
 else
   step "$ENV_FILE already exists; this wizard will only update the values it needs."
 fi

@@ -18,6 +18,12 @@ const LATEST = "ghcr.io/markd88/janua:latest";
 
 const FAKES = {
   docker: `echo "$*" >> "$FAKE_LOG"
+# Compose reads .env for each command, and warns each time about a name in it that has no value.
+if [[ "$*" == "compose --"* ]]; then
+  for name in \${FAKE_UNSET:-}; do
+    printenv "$name" >/dev/null || echo "level=warning msg=\\"The \\\\\\"$name\\\\\\" variable is not set.\\"" >&2
+  done
+fi
 case "$*" in
   "pull "*)
     # What Ctrl-C does: the script gets the signal too, and docker ends by itself with an ordinary failure.
@@ -36,12 +42,15 @@ case "$*" in
     [[ "$*" != *" -f - "* ]] || file=/dev/stdin
     sed "s/[$]{JANUA_VERSION[^}]*}/\${version:-latest}/" "$file"
     ;;
+  "compose "*" up "*) echo "Container janua-app-1 Started" >&2 ;;
   "info --format"*) echo 8589934592 ;;
   *"exec -T app node"*) echo "0.2.0" ;;
 esac`,
   // No request leaves the test, also not to a Janua that runs on this machine.
   curl: "printf 200",
   git: "exit 1",
+  // 16 GB of memory, and Docker has 8 of them.
+  sysctl: "echo 17179869184",
   sleep: "exit 0",
 };
 
@@ -59,6 +68,8 @@ type Options = {
   /** Lets the real Docker Compose read `.env`. The rest of `docker` stays fake. */
   realConfig?: boolean;
   composeFile?: (text: string) => string;
+  /** The variables without a value that Compose warns about. */
+  unset?: string;
 };
 
 /** Runs a copy of the script in a folder of its own and presses Enter at each question. */
@@ -70,6 +81,7 @@ function runQuickstart({
   shellVersion,
   realConfig = false,
   composeFile = (text) => text,
+  unset = "",
 }: Options = {}) {
   const folder = mkdtempSync(join(tmpdir(), "janua-quickstart-"));
   onTestFinished(() => rmSync(folder, { recursive: true, force: true }));
@@ -96,6 +108,7 @@ function runQuickstart({
       FAKE_LOG: log,
       FAKE_PULL: pull,
       FAKE_IMAGE: image,
+      FAKE_UNSET: unset,
       ...(realConfig ? { FAKE_REAL_DOCKER: realDocker, FAKE_REAL_HOME: process.env.HOME } : {}),
       ...(shellVersion === undefined ? {} : { JANUA_VERSION: shellVersion }),
     },
@@ -104,6 +117,7 @@ function runQuickstart({
   return {
     status,
     output: stdout + stderr,
+    dotEnv: existsSync(join(folder, ".env")) ? readFileSync(join(folder, ".env"), "utf8") : "",
     pulls: commands.filter((command) => command.startsWith("pull ")),
     starts: commands.filter((command) => command.includes(" up ")),
   };
@@ -259,6 +273,43 @@ describe("scripts/quickstart.sh", () => {
 
     expect(status).toBe(0);
     expect(output).toContain("This pulls ghcr.io/markd88/janua:0.2.0 and runs");
+  });
+
+  it("takes the recommended model on Enter when it has just created .env", () => {
+    const { output, dotEnv } = runQuickstart();
+
+    expect(output).toContain("[Enter takes qwen2.5:7b]");
+    expect(output).not.toContain("Existing model");
+    expect(dotEnv).toMatch(/^OLLAMA_MODEL=qwen2\.5:7b$/m);
+  });
+
+  it("keeps the model of an .env that was there on Enter", () => {
+    const { output, dotEnv } = runQuickstart({ dotEnv: "OLLAMA_MODEL=llama3.2:3b\n" });
+
+    expect(output).toContain("[Enter keeps llama3.2:3b]");
+    expect(dotEnv).toMatch(/^OLLAMA_MODEL=llama3\.2:3b$/m);
+  });
+
+  it.each(["pa$ecretword", "pa${ecretword}"])("does not show the part of a secret after a $: %s", (password) => {
+    const { status, starts, output } = runQuickstart({
+      dotEnv: `JANUA_ADMIN_PASSWORD=${password}\n`,
+      unset: "ecretword",
+      realConfig: hasCompose,
+    });
+
+    expect(status).toBe(0);
+    expect(starts).toEqual([`${UP} --no-build`]);
+    expect(output).not.toContain("ecretword");
+    expect(output.match(/WARNING: .*\.env.*single quotes/g)).toHaveLength(1);
+    // What else Compose says stays visible.
+    expect(output).toContain("Container janua-app-1 Started");
+  });
+
+  it("leaves the warning about a variable that is not in .env to Compose", () => {
+    const { output } = runQuickstart({ unset: "OF_AN_OVERRIDE" });
+
+    expect(output).toContain("OF_AN_OVERRIDE");
+    expect(output).not.toContain("single quotes");
   });
 
   it("refuses an option that it does not know", () => {

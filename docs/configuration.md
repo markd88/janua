@@ -60,13 +60,7 @@ docker compose logs app
 - **`openai`**: OpenAI, or another service that speaks its API. It needs `OPENAI_API_KEY`.
 - **`fake`**: a canned reply, only meant for development. It is the default.
 
-For OpenAI, in `.env`:
-
-```bash
-JANUA_LLM_PROVIDER=openai
-OPENAI_API_KEY=sk-...
-OPENAI_MODEL=gpt-4o-mini
-```
+The README has the [lines for OpenAI](../README.md#with-openai-instead-of-a-local-model).
 
 For another service, also set `OPENAI_BASE_URL` to the address of its API, such as `https://llm.example.com/v1`, and `OPENAI_MODEL` to one of its models. If it has a model for embeddings, name it in `JANUA_EMBEDDING_MODEL`, for the [search by meaning](#search-by-meaning).
 

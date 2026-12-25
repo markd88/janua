@@ -47,6 +47,15 @@ describe("the workflows", () => {
     expect(release).toMatch(/\n {2}publish:\n {4}if: github\.event_name == 'push'\n/);
   });
 
+  it("refuse a commit that is not on main, also in a rehearsal, before anything is built", () => {
+    const release = read(".github/workflows/release.yml");
+    const job = release.slice(release.indexOf("\n  version:"), release.indexOf("\n  checks:"));
+
+    expect(job).toMatch(/fetch .*refs\/heads\/main:refs\/remotes\/origin\/main\n.*--check-branch/);
+    expect(job).not.toMatch(/^\s+if:/m);
+    expect(release).toContain("needs: [version, checks]");
+  });
+
   it("say in each published image which commit it is from", () => {
     const release = read(".github/workflows/release.yml");
 
