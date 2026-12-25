@@ -100,7 +100,7 @@ The build and the published image have the same name on your machine. So `docker
 
 ## Before 0.2.0
 
-**Upgrading from a version before 0.2.0:** the changelog has much to check, because many settings have moved. A database from before the first migration cannot be opened. Janua says at the start that it `was created by an earlier version of Janua and cannot be upgraded`, and what to do.
+**Upgrading from a version before 0.2.0:** [the changelog](../CHANGELOG.md#020-2026-12-24) has much to check, because many settings have moved. These versions may have no page `Backup`: then [back up by hand](backup-and-restore.md#back-up-by-hand). A database from before the first migration cannot be opened. Janua says at the start that it `was created by an earlier version of Janua and cannot be upgraded`, and what to do.
 
 **Going back to one:** there are no published images from before 0.2.0. You need the commit that you ran then, and a backup from it:
 

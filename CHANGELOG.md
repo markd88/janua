@@ -1,8 +1,30 @@
 # Changelog
 
+Each version begins with "What you must do". When you upgrade, read that part of every version after yours, and follow [Upgrading](./docs/upgrading.md). The rest says what else has changed. Janua has no compatibility guarantees yet, so a new version can change any of it.
+
 ## Unreleased
 
-Janua has no compatibility guarantees yet. Check these before upgrading.
+## 0.2.0 (2026-12-24)
+
+This is the first published version. Every copy from before it has the number 0.1.0.
+
+### What you must do
+
+For a new installation, nothing: follow the [README](./README.md). If you upgrade from 0.1.0:
+
+- **Make a backup first.** The first start changes the database, and there is no way back without a copy. If your Admin has no page `Backup`, [copy the files by hand](./docs/backup-and-restore.md#back-up-by-hand).
+- **A database from before the first migration cannot be opened.** Janua then says so and stops. Move `data/janua.db*` to another folder and keep them, because your old leads are only there. Janua starts with a new database: enter your business details and FAQs again, and copy the code for your website again, because its token is new. The password is `admin-key` again, unless `.env` or `agent-config.json` sets one.
+- **Rename `ADMIN_API_KEY` to `JANUA_ADMIN_API_KEY`** in `.env` if your scripts use the Admin API, and give it a long random value. There is no default key any more. If `JANUA_ADMIN_API_KEY` is there already as `admin-key`, replace or remove it: everyone knows it.
+- **Correct your configuration if Janua does not start.** Unknown keys in `agent-config.json` and wrong values there or in `.env` now stop the start, and the log names each: `docker compose logs app`.
+- **Leave the address for leads, the prompts and the trigger words where they are until Janua has started once.** It copies them into the database a single time. From then on, change them in the Admin, and remove the old ones. An address in `LEAD_WEBHOOK_URL`, the oldest name, is not copied: set it in the Admin, in `Lead Inbox` under `Notifications`.
+- **Check the daily limit.** The assistant now answers at most 500 messages a day. Set another limit, or none, on the page `Assistant`.
+- **Behind a reverse proxy**, set `JANUA_TRUST_PROXY=true`, and `JANUA_PUBLIC_BASE_URL` to the address that people open: see [Running behind a reverse proxy](./docs/going-live.md#running-behind-a-reverse-proxy).
+- **Docker Compose now runs the published image**, `ghcr.io/markd88/janua`. If you changed the code, start Janua with `docker compose up -d --build`, or your changes are not in it.
+- **If Docker Compose runs Ollama for you**, run `docker compose --profile ollama up -d --no-build` once, after you have the new image. This closes Ollama's port to other machines.
+- **If you run Janua without Docker**, you need Node.js 26.
+- **If a program of yours reads the API**, adapt it: lists are now `{ "items", "pagination" }`, the fields of the business info are camelCase, some requests answer 201 or 204, and every error is `{ "error": { "code", "message" } }`. If one receives your leads, look at the entries about the lead webhook: the JSON has fewer fields.
+
+From this version on, **going back needs a backup**: an older version refuses a database that a newer one has used. Versions before 0.2.0 do not notice, and can damage it. See [Go back](./docs/upgrading.md#go-back).
 
 ### Changed
 
@@ -15,7 +37,7 @@ Janua has no compatibility guarantees yet. Check these before upgrading.
   - **Leave them where they are until Janua has started once**, then look at the log. Each start logs a line `config.moved_to_admin` for each old place that still has a value, without the value. Its `result` is `copied`, `ignored` (there was a setting already, or the other place won) or `invalid`.
   - **What is `invalid` is not copied.** Janua starts anyway, without an address for leads, with the default prompt or with the default trigger words. A single prompt is logged by its name, such as `agent-config.json: prompts.prompt.system`, and the others are copied. Set the value in the Admin then: correcting it in its old place has no effect.
   - Take the settings out of their old places afterwards. The database now holds the address for leads, so keep a backup of it as secret as `.env`.
-  - `LEAD_WEBHOOK_URL`, the name of the variable in still earlier versions, is not copied. If you used it, set the address in the Admin.
+  - `LEAD_WEBHOOK_URL`, the first name of the variable, is not copied. If you used it, set the address in the Admin.
 - A lead webhook URL that cannot be used no longer stops the startup. The Admin API refuses it with 400 `REQUEST_INVALID`, and says why without repeating it.
 - **Prompts are now checked.** A prompt with an unknown placeholder, such as `{{busines_name}}`, is refused; before, it became an empty text in every answer. So is one with a `{{` that does not open a placeholder, such as `{{business_name}`, one with a placeholder that lacks its opening braces, such as `{business_name}}`, and the prompt that brings in your knowledge if it lacks `{{knowledge_context}}`. A prompt has at most 4,000 characters. There can be at most 50 trigger words, of at most 80 characters, and none of them twice.
 - **The assistant now answers at most 500 messages a day**, also after an upgrade. The day is in UTC. After that, visitors are asked for their contact details and get the lead form at once, without a request to the model. Set another limit, from 1 to 1,000,000, or none on the page `Assistant` of the Admin, or as `dailyAnswerLimit` with `PUT /api/admin/assistant-settings`, where `null` is no limit. It takes effect with the next message.
@@ -34,9 +56,10 @@ Janua has no compatibility guarantees yet. Check these before upgrading.
 - `POST /api/lead` no longer returns internal error messages in a 500 response.
 - Storage failures in `GET /api/widget-config`, `POST /api/conversation/restore`, `POST /api/chat` and `POST /api/lead` are no longer reported as 401 `SITE_TOKEN_INVALID`; they return 500 `SERVER_ERROR`.
 - The Docker image now holds only the server's production dependencies, so development tools such as `drizzle-kit` are no longer available inside the container.
+- Running Janua without Docker now needs Node.js 26.
 - The default migrations directory is now `packages/api/src/db/migrations`.
 - In `GET /api/admin/settings`, `runtime.nodeEnv` is now `production` or `development`, `runtime.publicBaseUrl` has no trailing slash, and `runtime.databaseConfigured` is always `true`.
-- The database schema is now created only by a new initial migration. A database from an earlier version cannot be opened: delete `data/janua.db` (or the file at `JANUA_DB_PATH`) before upgrading. Starting with such a database prints what to do and exits.
+- The database schema is now created only by a new initial migration. A database from before this migration cannot be opened: move `data/janua.db` (or the file at `JANUA_DB_PATH`) away, together with the files beside it whose names begin the same. Starting with such a database prints what to do and exits.
 - A conversation has at most one lead. Submitting the form again in the same conversation updates that lead, and contact details left out of the new submission are kept. The same email within 24 hours still updates the earlier lead.
 - Leads now outlive their conversation: `leads.conversation_id` references `conversations` and becomes `null` when the conversation expires, so `conversationId` in the leads API can be `null`.
 - `leads.email` is now nullable. The leads API leaves out `email` when the visitor gave none, instead of returning an empty string.
@@ -52,7 +75,7 @@ Janua has no compatibility guarantees yet. Check these before upgrading.
 - `PUT /api/admin/knowledge/:id` for an unknown FAQ now returns 404 `NOT_FOUND` instead of creating it.
 - `GET /api/widget-config` without a `siteToken` now returns 400 `REQUEST_INVALID` instead of 401 `SITE_TOKEN_INVALID`. A wrong token is still a 401.
 - A request body must now be sent with `Content-Type: application/json`. Any other type returns 400 `REQUEST_INVALID`.
-- The startup log no longer prints the Admin API key source, and reports the Admin password source as `password` or `password-hash`.
+- The startup log no longer prints the Admin API key source, and reports the Admin password source as `password`, `password-hash`, `existing` (from the database) or `default`.
 - The `error` event of `POST /api/chat` now has a fixed message instead of the model provider's error text.
 - The demo FAQ is now added once, to a new installation. It no longer comes back after a restart when every FAQ is deleted.
 - `POST /api/lead` now answers as soon as the lead is stored and sends it to the lead webhook in the background. Before, a slow receiver made the visitor wait for up to 5 seconds. The answer no longer has `notificationStatus`.
@@ -78,7 +101,7 @@ Janua has no compatibility guarantees yet. Check these before upgrading.
 - **There is no default Admin API key any more.** Before, `admin-key` was accepted as an API key even after the password was changed. Now no API key is accepted unless one is set with `JANUA_ADMIN_API_KEY` or the key file. If your scripts use `admin-key`, set a long random key before upgrading. The default Admin password is still `admin-key`.
 - Starting with a different Admin password (`JANUA_ADMIN_PASSWORD`, `JANUA_ADMIN_PASSWORD_HASH` or `admin.password`) now ends every Admin session. Before, sessions from before the change stayed valid for up to 7 days.
 - Request bodies over 100 KB on `/api/*` now return 413 with the new error code `REQUEST_TOO_LARGE`.
-- Docker Compose now publishes Ollama's port on `127.0.0.1` only, because the Ollama API has no authentication. Janua itself is not affected. If you use this Ollama from another machine, change the port in `docker-compose.yml` back to `"11434:11434"` and use a firewall to limit who can reach it.
+- Docker Compose now publishes Ollama's port on `127.0.0.1` only, because the Ollama API has no authentication. Janua itself is not affected. An Ollama that is running keeps its old port until `docker compose --profile ollama up -d`. If you use this Ollama from another machine, change the port in `docker-compose.yml` back to `"11434:11434"` and use a firewall to limit who can reach it.
 - `scripts/quickstart.sh` now shows the default Admin password at the end only if it is still in effect. To find out, it signs in with it once. If that gives no clear answer, it goes by whether `.env` sets a password.
 - `.env.example` no longer has example values for `JANUA_ADMIN_API_KEY` and `JANUA_ADMIN_PASSWORD`. They worked if uncommented as they were, and everyone can read them. If your `.env` uses one, replace it.
 - Docker Compose now uses the `json-file` log driver for both services and keeps at most 50 MB of container logs each (five files of 10 MB). Before, the Docker daemon's setting applied, which has no limit by default. If you collect logs with another driver, change `x-logging` in `docker-compose.yml`.
@@ -91,9 +114,7 @@ Janua has no compatibility guarantees yet. Check these before upgrading.
 - Text on a colour you chose yourself is now white or dark, whichever is easier to read. Before, it was always white.
 - The widget resets margins, letter spacing and link weight inside itself, so the rules of the page it sits on change it less.
 - The server now serves every file of the Admin build under `/admin/`, not only `admin.js`, and browsers keep files with a hash in their name for a year. A path with a file extension that is not in the build now returns 404 instead of the Admin page. If a proxy in front of Janua only lets `/admin/admin.js` through, allow `/admin/*`.
-
 - The lead webhook URL is now also refused for these addresses: `100.64.0.0/10`, `192.0.0.0/24`, `198.18.0.0/15`, all of `fe80::/10`, `fec0::/10`, IPv6 multicast, Teredo (`2001::/32`), and IPv6 addresses that contain a private IPv4 address, such as `::ffff:10.0.0.1`. Such a URL cannot be saved, unless `JANUA_LEAD_WEBHOOK_ALLOW_PRIVATE_NETWORK` is on. Redirects of the webhook to any local or private address are now refused too, unless that setting is on. As before, only an address written in the URL is checked, not what a host name resolves to.
-
 - The Lead Inbox no longer sorts by phone or email. The server now sorts all leads, by name, date or status; before, the Admin sorted only the page on screen.
 
 ### Added
@@ -145,7 +166,7 @@ Janua has no compatibility guarantees yet. Check these before upgrading.
 - An OpenAPI 3.1 contract of the JSON API in `packages/api/openapi.json`, generated from the route schemas with `pnpm gen:openapi`.
 - A startup warning (`admin.default_credentials`, and a plain-text line in the startup banner) while the password in effect is the default one or the configured API key is `admin-key`.
 - A startup warning (`admin.short_api_key`) for an Admin API key with fewer than 16 characters.
-- Docker Compose now passes `JANUA_ADMIN_PASSWORD` and `JANUA_ADMIN_PASSWORD_HASH` to the app.
+- Docker Compose now passes `JANUA_ADMIN_PASSWORD` and `JANUA_ADMIN_PASSWORD_HASH` to the app. Before, setting them in `.env` had no effect.
 - Docker Compose now passes `JANUA_ADMIN_RATE_LIMIT_MAX`, `JANUA_SECURITY_HEADERS_ENABLED`, `JANUA_CONVERSATION_CLEANUP_ENABLED` and `JANUA_CONVERSATION_CLEANUP_INTERVAL_MS` to the app.
 - `JANUA_BIND_ADDRESS` sets the address on which Docker Compose publishes Janua's port. When unset, the port is published on all interfaces, as before. Set it to `127.0.0.1` when a reverse proxy runs on the same machine: see [Running behind a reverse proxy](./docs/going-live.md#running-behind-a-reverse-proxy).
 - Docker Compose now passes `JANUA_CHAT_RATE_LIMIT_WINDOW_MS`, `JANUA_CHAT_RATE_LIMIT_MAX` and `JANUA_AGENT_TRACE_PATH` to the app.
