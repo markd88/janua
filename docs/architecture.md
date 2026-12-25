@@ -119,6 +119,7 @@ What the crawler does:
 | `lead_form_shown`      | the server tells the widget to show the form                                                                                                  |
 | `model_failure`        | a call to the model fails: for an answer, for one of the two checks around it, or for vectors, also when these take too long                  |
 
+- **There can be more answers than messages.** When the same message arrives twice while its first answer is still being written, it is saved once, but both answers are.
 - **`lead_form_shown` is only what the server knows.** The widget does not show the form to a visitor who has already submitted it, and shows it by itself when the chat is unavailable. So there can be more leads than forms.
 - **Model failures** are counted in one place, `clients/llm/report-model-failures.ts`, which `app.ts` puts around the model client. A request that Janua gave up itself, because it stops or a source was deleted, is not a failure. A message that finds the model down can count more than once, because the check of the topic and the answer are two calls.
 - **Counting never gets in the way.** It happens after the write that it counts, not in the same transaction. If it fails, that is logged as `daily_count.failed`, and the visitor notices nothing.
