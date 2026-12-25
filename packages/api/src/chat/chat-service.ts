@@ -152,14 +152,19 @@ export function createChatService({
 
   async function* replayAnswer({ input, trace }: Turn, answer: ConversationMessage): AsyncGenerator<ChatEvent> {
     const sources = answer.sources ?? [];
+    // Known by its text, which is all that is stored of it. It asks for contact details, so the form belongs to it.
+    const isRefusal = answer.content === ANSWER_LIMIT_MESSAGE;
     yield { type: "token", content: answer.content };
     yield { type: "sources", sources };
+    // Not counted: the form was already counted with the refusal.
+    if (isRefusal) yield { type: "lead", shouldCapture: true, reason: "answer_limit" };
     yield { type: "done", ok: true, deduplicated: true };
     trace.event("chat.done", {
       inputChars: input.message.length,
       outputChars: answer.content.length,
       chunkCount: 1,
       sourcesCount: sources.length,
+      leadTriggered: isRefusal,
       deduplicated: true,
     });
   }

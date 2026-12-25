@@ -57,12 +57,19 @@ export const DEFAULT_PROMPTS: Prompts = {
   ].join("\n"),
 };
 
-// Anything between the braces, so that a misspelled name such as {{business-name}} is found too.
-const PLACEHOLDER = /\{\{(.*?)\}\}/gs;
+// Anything but braces between the braces, so that a misspelled name such as {{business-name}} is found too, and one that
+// is not closed does not reach into the next.
+const PLACEHOLDER = /\{\{([^{}]*)\}\}/g;
 
 /** The names between double braces, also those that are no placeholder. Each once. */
 export function findPlaceholders(prompt: string): string[] {
   return [...new Set([...prompt.matchAll(PLACEHOLDER)].map(([, name]) => name.trim()))];
+}
+
+/** Whether there are double braces that belong to no placeholder. The model would get them as they are. */
+export function hasStrayBraces(prompt: string): boolean {
+  // A space, so that what is left on both sides does not become a pair.
+  return /\{\{|\}\}/.test(prompt.replace(PLACEHOLDER, " "));
 }
 
 /** Takes a prompt that was checked. */

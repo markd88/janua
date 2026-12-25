@@ -84,6 +84,25 @@ describe("the limit of answers per day", () => {
     expect(countOf(db, "answer_limit_reached")).toBe(2);
   });
 
+  it("shows the form again with the replay of a refusal, but not of an answer", async () => {
+    const llm = new CountingLlm();
+    const { app, db } = createTestApp({ llm, assistantSettings: { dailyAnswerLimit: 1 } });
+    await chat(app, "Where are you?");
+    expect((await chat(app, "Where are you?")).events).toEqual(["token", "sources", "done"]);
+    await chat(app, "What do you sell?");
+    const callsBefore = llm.calls;
+
+    const replay = await chat(app, "What do you sell?");
+
+    expect(replay.events).toEqual(["token", "sources", "lead", "done"]);
+    expect(replay.text).toContain(REFUSAL);
+    expect(replay.text).toContain('"reason":"answer_limit"');
+    expect(replay.text).toContain("deduplicated");
+    expect(llm.calls).toBe(callsBefore);
+    const counts = ["visitor_message", "answer", "answer_limit_reached", "lead_form_shown"];
+    expect(counts.map((metric) => countOf(db, metric))).toEqual([2, 1, 1, 1]);
+  });
+
   it("counts a refused message once when it arrives twice at the same moment", async () => {
     const { app, db } = createTestApp({ llm: new CountingLlm(), assistantSettings: { dailyAnswerLimit: 1 } });
     await chat(app, "Where are you?");

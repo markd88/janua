@@ -2,29 +2,46 @@ import { z } from "zod";
 import {
   DEFAULT_PROMPTS,
   findPlaceholders,
+  hasStrayBraces,
   PROMPT_PLACEHOLDERS,
   REQUIRED_PLACEHOLDERS,
   type PromptName,
 } from "./prompt-templates.js";
 
+/** How many unknown placeholders an error names. */
+const MAX_NAMED_PLACEHOLDERS = 5;
+
 function promptSchema(name: PromptName, description: string) {
   const required = REQUIRED_PLACEHOLDERS[name];
-  return z
-    .string()
-    .trim()
-    .min(1)
-    .max(4_000)
-    .superRefine((prompt, context) => {
-      const used = findPlaceholders(prompt);
-      if (required && !used.includes(required)) {
-        context.addIssue({ code: "custom", message: `Keep {{${required}}} in this prompt` });
-      }
-      for (const placeholder of used) {
-        if (PROMPT_PLACEHOLDERS.some((known) => known === placeholder)) continue;
-        context.addIssue({ code: "custom", message: `Unknown placeholder {{${placeholder}}}` });
-      }
-    })
-    .meta({ description });
+  return (
+    z
+      .string()
+      .trim()
+      .min(1)
+      // Ends the check, so that the placeholders of a text of any length are not looked at.
+      .max(4_000, { abort: true })
+      .superRefine((prompt, context) => {
+        const addIssue = (message: string) => context.addIssue({ code: "custom", message });
+        const used = findPlaceholders(prompt);
+        if (required && !used.includes(required)) {
+          addIssue(`Keep {{${required}}} in this prompt`);
+        }
+        const unknown = used.filter((placeholder) => !PROMPT_PLACEHOLDERS.some((known) => known === placeholder));
+        for (const placeholder of unknown.slice(0, MAX_NAMED_PLACEHOLDERS)) {
+          addIssue(`Unknown placeholder {{${placeholder}}}`);
+        }
+        if (unknown.length > MAX_NAMED_PLACEHOLDERS) {
+          addIssue(`${unknown.length - MAX_NAMED_PLACEHOLDERS} more placeholders are unknown`);
+        }
+        if (hasStrayBraces(prompt)) {
+          addIssue(
+            "A {{ or }} is without its other half. Write a placeholder like {{business_name}}, and put a space between " +
+              "two braces that are only text",
+          );
+        }
+      })
+      .meta({ description })
+  );
 }
 
 /** What the merchant chooses about how the assistant behaves. */

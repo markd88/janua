@@ -92,6 +92,18 @@ describe("the assistant's settings", () => {
     expect((await response.json()).error.message).toMatch(/^dailyAnswerLimit: /);
   });
 
+  it("are the same after a restart", async () => {
+    const db = openDatabase(":memory:");
+    const settings: AssistantSettings = {
+      ...withPrompt({ system: "Concierge of {{business_name}}." }),
+      triggerWords: ["sauna"],
+      dailyAnswerLimit: 50,
+    };
+    expect((await save(createTestApp({ db }).app, settings)).status).toBe(200);
+
+    expect((await read(createTestApp({ db }).app)).settings).toEqual(settings);
+  });
+
   it("may have no trigger word", async () => {
     const { app } = createTestApp();
 
@@ -115,6 +127,21 @@ describe("the assistant's settings", () => {
       { system: "Work for {{business-name}}." },
       "prompts.system: Unknown placeholder {{business-name}}",
     ],
+    [
+      "has a placeholder that is not closed",
+      { system: "Hi {{business_name}" },
+      "prompts.system: A {{ or }} is without its other half",
+    ],
+    [
+      "has a placeholder that is not closed before one that is",
+      { knowledgeInjection: "For {{business_name}, know {{knowledge_context}}" },
+      "prompts.knowledgeInjection: A {{ or }} is without its other half",
+    ],
+    [
+      "has a placeholder that is not opened",
+      { handoff: "Hi business_name}}" },
+      "prompts.handoff: A {{ or }} is without its other half",
+    ],
     ["is blank", { handoff: "  " }, "prompts.handoff: "],
     ["is too long", { handoff: "a".repeat(4_001) }, "prompts.handoff: "],
   ])("refuses a prompt that %s", async (_case, changes, message) => {
@@ -128,6 +155,38 @@ describe("the assistant's settings", () => {
       message: expect.stringContaining(message),
     });
     expect((await read(app)).settings).toEqual(DEFAULTS);
+  });
+
+  it.each([
+    ["opening braces", "{{".repeat(48_000)],
+    ["made-up placeholders", Array.from({ length: 9_000 }, (_, index) => `{{${index}}}`).join("")],
+  ])("refuses a prompt of far too many %s by its length alone", async (_case, handoff) => {
+    const { app } = createTestApp();
+
+    const response = await save(app, withPrompt({ handoff }));
+
+    expect(response.status).toBe(400);
+    const { message } = (await response.json()).error;
+    expect(message).toMatch(/^prompts\.handoff: Too big[^;]*$/);
+  });
+
+  it("names only the first of many unknown placeholders", async () => {
+    const { app } = createTestApp();
+    const handoff = Array.from({ length: 400 }, (_, index) => `{{p${index}}}`).join("");
+
+    const { message } = (await (await save(app, withPrompt({ handoff }))).json()).error;
+
+    expect(message.split("; ")).toEqual([
+      ...[0, 1, 2, 3, 4].map((index) => `prompts.handoff: Unknown placeholder {{p${index}}}`),
+      "prompts.handoff: 395 more placeholders are unknown",
+    ]);
+  });
+
+  it("accepts single braces", async () => {
+    const { app } = createTestApp();
+
+    const system = 'Answer {{{business_name}}} like {"tone": "warm"}.';
+    expect((await save(app, withPrompt({ system }))).status).toBe(200);
   });
 
   it("accepts a placeholder with spaces in it", async () => {
