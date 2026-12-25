@@ -37,6 +37,7 @@ export function readAssistantSettingsAnswer(answer: AssistantSettingsAnswer): As
 
 // As in the API: anything but braces, so that a misspelled name is found too.
 const PLACEHOLDER = /\{\{([^{}]*)\}\}/g;
+const UNOPENED_PLACEHOLDER = new RegExp(`\\b(${PLACEHOLDERS.join("|")})\\s*\\}\\}`);
 
 function promptSchema(required?: string) {
   return z
@@ -51,10 +52,18 @@ function promptSchema(required?: string) {
       if (prompt && required && !used.includes(required)) addIssue(`Keep {{${required}}} in this prompt`);
       const unknown = used.find((name) => !PLACEHOLDERS.includes(name));
       if (unknown !== undefined) addIssue(`Unknown placeholder {{${unknown}}}`);
-      if (prompt.replace(PLACEHOLDER, " ").includes("{{")) {
+      const rest = prompt.replace(PLACEHOLDER, ".");
+      if (rest.includes("{{")) {
         addIssue(
           "A {{ does not open a placeholder. Write one like {{business_name}}, and put a space between two braces that " +
             "are only text",
+        );
+      }
+      const unopened = UNOPENED_PLACEHOLDER.exec(rest)?.[1];
+      if (unopened) {
+        addIssue(
+          `The }} after ${unopened} closes no placeholder. Write {{${unopened}}}, or put a space between two braces ` +
+            "that are only text",
         );
       }
     });

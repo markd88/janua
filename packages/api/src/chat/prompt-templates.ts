@@ -66,13 +66,24 @@ export function findPlaceholders(prompt: string): string[] {
   return [...new Set([...prompt.matchAll(PLACEHOLDER)].map(([, name]) => name.trim()))];
 }
 
-/**
- * Whether a `{{` opens nothing that is closed, as in `{{business_name}`. The model would get it as it is. A `}}` alone is
- * ordinary text: an example in JSON can end in it.
- */
+/** Whether a `{{` opens nothing that is closed, as in `{{business_name}`. The model would get it as it is. */
 export function hasUnclosedPlaceholder(prompt: string): boolean {
-  // A space, so that what is left on both sides does not become a pair.
-  return prompt.replace(PLACEHOLDER, " ").includes("{{");
+  return withoutPlaceholders(prompt).includes("{{");
+}
+
+const UNOPENED_PLACEHOLDER = new RegExp(`\\b(${PROMPT_PLACEHOLDERS.join("|")})\\s*\\}\\}`);
+
+/**
+ * The first name of a placeholder that is closed but not opened, as in `{business_name}}`. The model would get it as it
+ * is. A `}}` after anything else is ordinary text: an example in JSON can end in it.
+ */
+export function findUnopenedPlaceholder(prompt: string): string | undefined {
+  return UNOPENED_PLACEHOLDER.exec(withoutPlaceholders(prompt))?.[1];
+}
+
+/** With a dot for each, so that what is left on both sides is not read as one. */
+function withoutPlaceholders(prompt: string): string {
+  return prompt.replace(PLACEHOLDER, ".");
 }
 
 /** Takes a prompt that was checked. */

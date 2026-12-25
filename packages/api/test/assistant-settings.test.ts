@@ -137,6 +137,22 @@ describe("the assistant's settings", () => {
       { knowledgeInjection: "For {{business_name}, know {{knowledge_context}}" },
       "prompts.knowledgeInjection: A {{ does not open a placeholder",
     ],
+    [
+      "has a placeholder with one opening brace",
+      { system: "Work for {business_name}}." },
+      "prompts.system: The }} after business_name closes no placeholder. Write {{business_name}}",
+    ],
+    [
+      "has a placeholder without opening braces",
+      { handoff: "Ask {{business_name}} about user_message }}." },
+      "prompts.handoff: The }} after user_message closes no placeholder. Write {{user_message}}",
+    ],
+    [
+      "has a placeholder with a space between its opening braces",
+      { system: "Work for { {business_name}}." },
+      "prompts.system: The }} after business_name closes no placeholder. Write {{business_name}}",
+    ],
+    ["has another text that is not closed", { system: "Think of {{a}." }, "prompts.system: A {{ does not open"],
     ["is blank", { handoff: "  " }, "prompts.handoff: "],
     ["is too long", { handoff: "a".repeat(4_001) }, "prompts.handoff: "],
   ])("refuses a prompt that %s", async (_case, changes, message) => {
@@ -184,6 +200,12 @@ describe("the assistant's settings", () => {
       'Work for {{business_name}}. Think of {"a":{"b":1}}.',
       'Work for Janua Spa. Think of {"a":{"b":1}}.',
     ],
+    [
+      "a placeholder as the last value of such an example",
+      'Think of {"a":{"b":{{business_name}}}} and {"a":{"b":"business_name"}}.',
+      'Think of {"a":{"b":Janua Spa}} and {"a":{"b":"business_name"}}.',
+    ],
+    ["the end of a longer name", 'Think of {"a":{"b":my_business_name}}.', 'Think of {"a":{"b":my_business_name}}.'],
   ])("accepts %s, and the model gets them as they are", async (_case, system, sent) => {
     const llm = new RecordingLlm();
     const { app } = createTestApp({ llm });

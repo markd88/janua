@@ -203,6 +203,23 @@ describe("the Assistant page", () => {
     expect(saves()).toHaveLength(0);
   });
 
+  it.each(["{business_name}}", "business_name}}", "{ {business_name}}"])(
+    "does not send %s, which the model would get as it is",
+    async (text) => {
+      const { user, saves } = await openPage();
+
+      await user.clear(field("Role and tone"));
+      await user.click(field("Role and tone"));
+      await user.paste(`Work for ${text}.`);
+      await user.click(button("Save"));
+
+      expect(
+        await screen.findByText(/^The }} after business_name closes no placeholder\. Write {{business_name}}/),
+      ).toBeVisible();
+      expect(saves()).toHaveLength(0);
+    },
+  );
+
   it.each([
     ["Role and tone", "", "Enter a text, or reset it to the default"],
     ["Handing over to a person", "a".repeat(4_001), "A prompt can be at most 4,000 characters"],

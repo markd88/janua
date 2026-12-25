@@ -202,7 +202,10 @@ function prompt(value: unknown, name: keyof AssistantSettings["prompts"], issues
   for (const unknown of used.filter((found) => !PROMPT_PLACEHOLDERS.includes(found))) {
     issues.push(`${path}: Unknown placeholder {{${unknown}}}`);
   }
-  if (result.replace(placeholder, " ").includes("{{")) issues.push(`${path}: A {{ does not open a placeholder`);
+  const rest = result.replace(placeholder, ".");
+  if (rest.includes("{{")) issues.push(`${path}: A {{ does not open a placeholder`);
+  const unopened = new RegExp(`\\b(${PROMPT_PLACEHOLDERS.join("|")})\\s*\\}\\}`).exec(rest)?.[1];
+  if (unopened) issues.push(`${path}: The }} after ${unopened} closes no placeholder`);
   return result;
 }
 

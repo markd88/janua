@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   DEFAULT_PROMPTS,
   findPlaceholders,
+  findUnopenedPlaceholder,
   hasUnclosedPlaceholder,
   PROMPT_PLACEHOLDERS,
   REQUIRED_PLACEHOLDERS,
@@ -37,6 +38,13 @@ function promptSchema(name: PromptName, description: string) {
           addIssue(
             "A {{ does not open a placeholder. Write one like {{business_name}}, and put a space between two braces that " +
               "are only text",
+          );
+        }
+        const unopened = findUnopenedPlaceholder(prompt);
+        if (unopened) {
+          addIssue(
+            `The }} after ${unopened} closes no placeholder. Write {{${unopened}}}, or put a space between two braces ` +
+              "that are only text",
           );
         }
       })
