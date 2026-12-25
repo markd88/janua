@@ -397,7 +397,7 @@ export const deleteLead = <ThrowOnError extends boolean = true>(options: Options
 /**
  * Send a lead's notification again
  *
- * Waits for the delivery. The lead's `notificationStatus` and `lastNotifyError` hold the result, also when it failed. Answers 409 when no lead webhook is configured, and while the lead is being sent or waits to be tried again, which its `notificationStatus` `pending` says.
+ * Waits for the delivery. The lead's `notificationStatus` and `lastNotifyError` hold the result, also when it failed. If the visitor submits the lead again meanwhile and that is sent first, they hold the result of that instead. Answers 409 when no lead webhook is configured, and while the lead is being sent or waits to be tried again, which its `notificationStatus` `pending` says.
  */
 export const notifyLead = <ThrowOnError extends boolean = true>(options: Options<NotifyLeadData, ThrowOnError>): RequestResult<NotifyLeadResponses, NotifyLeadErrors, ThrowOnError, 'data'> => (options.client ?? client).post<NotifyLeadResponses, NotifyLeadErrors, ThrowOnError, 'data'>({
     responseStyle: 'data',

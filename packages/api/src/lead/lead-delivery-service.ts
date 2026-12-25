@@ -1,4 +1,4 @@
-import { logFailure } from "../common/error/log-failure.js";
+import { failureDetails, logFailure } from "../common/error/log-failure.js";
 import type { LeadDao } from "./lead-dao.js";
 import type { LeadDeliveryDao, QueuedDelivery } from "./lead-delivery-dao.js";
 import type { LeadNotificationService, SendResult } from "./lead-notification-service.js";
@@ -96,8 +96,6 @@ export function createLeadDeliveryService({
       }
     } catch (error) {
       logFailure("lead.delivery_interrupted", error, { leadId: current?.delivery.leadId });
-      // Without a result there is nothing to store, and the lead can be deleted during the pause.
-      if (!current?.result) current = undefined;
       if (!isStopped) {
         isPaused = true;
         sleep(PAUSE_AFTER_ERROR_MS);
@@ -111,16 +109,29 @@ export function createLeadDeliveryService({
     const delivery = leadDeliveryDao.next();
     if (!delivery) return undefined;
     const waitMs = Date.parse(delivery.nextAttemptAt) - clock.now();
-    if (waitMs <= 0) return { delivery, isOutdated: false };
-    sleep(waitMs);
-    return undefined;
+    if (waitMs > 0) {
+      sleep(waitMs);
+      return undefined;
+    }
+    // Also when the time cannot be read: the attempt replaces it.
+    return { delivery, isOutdated: false };
   }
 
-  /** Sends the lead as it is stored now, which can be newer than the delivery. */
-  function send({ leadId }: QueuedDelivery): Promise<SendResult> {
-    const lead = leadDao.get(leadId);
-    if (!lead) throw new Error("The lead of a delivery does not exist");
-    return leadNotificationService.send(lead);
+  /**
+   * Sends the lead as it is stored now, which can be newer than the delivery. Never rejects: an error of Janua's own
+   * counts as a failed attempt, so that a lead that always causes one does not hold up the others.
+   */
+  async function send({ leadId }: QueuedDelivery): Promise<SendResult> {
+    try {
+      const lead = leadDao.get(leadId);
+      // Deleted by a program that does not enforce foreign keys. A final result takes the delivery out of the queue.
+      if (!lead) return { isSent: false, isTemporary: false, error: "The lead does not exist" };
+      return await leadNotificationService.send(lead);
+    } catch (error) {
+      logFailure("lead.delivery_interrupted", error, { leadId });
+      const { code, errorType } = failureDetails(error);
+      return { isSent: false, isTemporary: true, error: `Webhook delivery failed: ${code ?? errorType}` };
+    }
   }
 
   /** Changes nothing when the lead was deleted in the meantime: its delivery went with it. */
@@ -129,15 +140,16 @@ export function createLeadDeliveryService({
     const retryWaitMs = !result.isSent && result.isTemporary ? RETRY_WAITS_MS[attempts] : undefined;
     const error = result.isSent ? undefined : result.error;
     leadDao.inTransaction(() => {
-      if (retryWaitMs !== undefined) {
+      if (isOutdated) {
+        // The newer details are owed a delivery of their own, with all its attempts.
+        leadDeliveryDao.reschedule(id, { attempts: 0, nextAttemptAt: isoTime(clock.now()) });
+        leadDao.updateNotification(leadId, "pending", error);
+      } else if (retryWaitMs !== undefined) {
         leadDeliveryDao.reschedule(id, {
           attempts: attempts + 1,
           nextAttemptAt: isoTime(clock.now() + retryWaitMs),
         });
         leadDao.updateNotification(leadId, "pending", error);
-      } else if (isOutdated) {
-        // This delivery is over, but the newer details are owed one of their own.
-        leadDeliveryDao.reschedule(id, { attempts: 0, nextAttemptAt: isoTime(clock.now()) });
       } else {
         leadDeliveryDao.delete(id);
         leadDao.updateNotification(leadId, result.isSent ? "sent" : "failed", error);
@@ -145,11 +157,19 @@ export function createLeadDeliveryService({
     });
   }
 
-  /** The leads that were waiting when the merchant took the webhook away. */
-  function giveUpAll(): void {
+  /**
+   * Makes the queue and the leads agree at the start. A lead can be pending without a delivery after someone changed the
+   * database by hand, for example. Without a webhook, which the merchant may have taken away, nothing is owed any more.
+   */
+  function repairQueue({ hasWebhook }: { hasWebhook: boolean }): void {
     try {
+      if (hasWebhook) {
+        leadDeliveryDao.addMissing(isoTime(clock.now()));
+        return;
+      }
       leadDao.inTransaction(() => {
-        for (const leadId of leadDeliveryDao.deleteAll()) leadDao.updateNotification(leadId, "not_configured");
+        leadDeliveryDao.deleteAll();
+        leadDao.giveUpPendingNotifications();
       });
     } catch (error) {
       logFailure("lead.delivery_interrupted", error);
@@ -163,7 +183,8 @@ export function createLeadDeliveryService({
 
   return {
     /**
-     * Queues the lead for a delivery. One that is in the queue already will be sent with its newest details.
+     * Queues the lead for a delivery that is due at once. One that is in the queue already starts over, because its
+     * details are new. During an attempt, the lead is sent once more after it.
      * Call it in the transaction that stores the lead, and `wake` after that.
      */
     enqueue(leadId: string): void {
@@ -181,10 +202,9 @@ export function createLeadDeliveryService({
 
     /** Call once the server is ready. Never throws: the server can do without the worker until its next start. */
     start(): void {
-      if (leadNotificationService.kind === "none") {
-        giveUpAll();
-        return;
-      }
+      const hasWebhook = leadNotificationService.kind !== "none";
+      repairQueue({ hasWebhook });
+      if (!hasWebhook) return;
       isStarted = true;
       wake();
     },

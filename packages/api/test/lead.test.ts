@@ -5,7 +5,7 @@ import { WebhookResponseError } from "../src/clients/webhook/webhook-client.js";
 import { createConversationDao } from "../src/conversation/conversation-dao.js";
 import { openDatabase, type Database } from "../src/db/database.js";
 import { createLeadDao } from "../src/lead/lead-dao.js";
-import type { LeadFormRules, LeadNotifier, LeadRecord } from "../src/lead/lead-types.js";
+import type { LeadCapturedEvent, LeadFormRules, LeadNotifier, LeadRecord } from "../src/lead/lead-types.js";
 import { leadRecord, submitLead } from "./lead-fixtures.js";
 import { listen } from "./public-network.js";
 import { adminHeaders, createTestApp } from "./test-app.js";
@@ -267,10 +267,28 @@ describe("Lead API", () => {
         message: "Call me",
         source: "janua-widget",
         status: "new",
-        notificationStatus: "pending",
         createdAt: expect.any(String),
       },
     });
+  });
+
+  it("keeps the state of the notification out of what a receiver gets", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const notify = vi.fn<LeadNotifier>().mockRejectedValueOnce(new WebhookResponseError(404)).mockResolvedValue();
+    const { app, services } = createTestApp({ env: { JANUA_LEAD_WEBHOOK_URL: "https://hooks.example/leads" }, notify });
+    const post = (path: string) => app.request(path, { method: "POST", headers: adminHeaders() });
+    const { leadId } = await submitLead(app, { conversationId: "conv_state", name: "Ada", message: "Call me" });
+    await services.leadDeliveryService.whenIdle();
+
+    await post(`/api/admin/leads/${leadId}/notify`);
+    await post("/api/admin/lead-notifications/test");
+
+    const sent = notify.mock.calls.map(([, payload]) => (payload as LeadCapturedEvent).lead);
+    expect(sent.map((lead) => lead.name)).toEqual(["Ada", "Ada", "Test lead"]);
+    for (const lead of sent) {
+      expect(lead).not.toHaveProperty("notificationStatus");
+      expect(lead).not.toHaveProperty("lastNotifyError");
+    }
   });
 
   it("records and logs failed lead webhook delivery errors", async () => {

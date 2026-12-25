@@ -210,13 +210,12 @@ Janua has one address for leads, so they then go to that service instead of Slac
     "message": "Can someone call me?",
     "source": "janua-widget",
     "status": "new",
-    "notificationStatus": "pending",
     "createdAt": "2026-01-01T09:00:00.000Z"
   }
 }
 ```
 
-`email`, `phone` and `company` are missing when the visitor did not give them. `notificationStatus` is the state before this delivery: `pending`, or the last result when you send a lead again. After a failed attempt, `lastNotifyError` says why it failed. A test also has `"test": true`. For a service on your own machine or network, see [Configuration](#configuration).
+`email`, `phone` and `company` are missing when the visitor did not give them. A test also has `"test": true`. For a service on your own machine or network, see [Configuration](#configuration).
 
 ## Work Through Your Leads
 
@@ -226,7 +225,7 @@ Janua has one address for leads, so they then go to that service instead of Slac
 - **Export CSV:** downloads all leads that the filter and the search show, not only the page on screen. The file opens in Excel, Numbers and Google Sheets.
 - **Delete:** removes one lead for good, after asking. Its conversation is kept until it expires.
 
-In the export, a value that starts with `=`, `+`, `-` or `@` gets an apostrophe in front, so that a spreadsheet cannot run what a visitor typed as a formula. A phone number written with a `+`, such as `+1 555 0100`, is left as the visitor wrote it. If you open the file in Excel, such a number can lose its `+` or show as a sum: import the Phone column as text.
+In the export, a value that starts with `=`, `+`, `-` or `@` gets an apostrophe in front, so that a spreadsheet cannot run what a visitor typed as a formula. A phone number written with a `+`, such as `+1 555 0100`, is left as the visitor wrote it. If you open the file in a spreadsheet, such a number can lose its `+` or show as a sum: import the Phone column as text.
 
 ## Before You Go Live
 

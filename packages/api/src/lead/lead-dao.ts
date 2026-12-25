@@ -74,10 +74,12 @@ export function createLeadDao(db: Database) {
 
     /**
      * Updates the visitor's existing lead, or creates one when there is none.
-     * An update keeps the id, status, creation time and any contact detail the new submission leaves out.
+     * An update keeps the id, status, creation time and any contact detail the new submission leaves out. While the
+     * lead is pending, it also keeps the error of the last attempt, which stays true until the next one ends.
      */
     upsert(lead: LeadRecord): { id: string; isUpdate: boolean } {
       const existing = findExisting(lead);
+      const pendingError = existing?.notificationStatus === "pending" ? existing.lastNotifyError : null;
       const submitted = {
         conversationId: lead.conversationId,
         name: lead.name,
@@ -86,7 +88,7 @@ export function createLeadDao(db: Database) {
         company: lead.company || existing?.company || null,
         message: lead.message,
         notificationStatus: lead.notificationStatus,
-        lastNotifyError: lead.lastNotifyError ?? null,
+        lastNotifyError: lead.lastNotifyError ?? pendingError,
       };
       if (existing) {
         db.update(leads).set(submitted).where(eq(leads.id, existing.id)).run();
@@ -144,6 +146,14 @@ export function createLeadDao(db: Database) {
         .returning()
         .get();
       return row && toLeadRecord(row);
+    },
+
+    /** For when no webhook is configured any more: no lead stays pending. */
+    giveUpPendingNotifications(): void {
+      db.update(leads)
+        .set({ notificationStatus: "not_configured", lastNotifyError: null })
+        .where(eq(leads.notificationStatus, "pending"))
+        .run();
     },
   };
 }

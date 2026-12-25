@@ -3137,7 +3137,7 @@
     },
     "/api/admin/leads/{id}/notify": {
       "post": {
-        "description": "Waits for the delivery. The lead's `notificationStatus` and `lastNotifyError` hold the result, also when it failed. Answers 409 when no lead webhook is configured, and while the lead is being sent or waits to be tried again, which its `notificationStatus` `pending` says.",
+        "description": "Waits for the delivery. The lead's `notificationStatus` and `lastNotifyError` hold the result, also when it failed. If the visitor submits the lead again meanwhile and that is sent first, they hold the result of that instead. Answers 409 when no lead webhook is configured, and while the lead is being sent or waits to be tried again, which its `notificationStatus` `pending` says.",
         "operationId": "notifyLead",
         "parameters": [
           {

@@ -31,6 +31,12 @@ export interface LeadServiceDependencies {
   leadDeliveryService: LeadDeliveryService;
 }
 
+interface Resend {
+  leadId: string;
+  /** The visitor submitted the lead again after this began, so the result of that delivery is the one that counts. */
+  isOutdated: boolean;
+}
+
 export type LeadService = ReturnType<typeof createLeadService>;
 
 export function createLeadService({
@@ -41,6 +47,8 @@ export function createLeadService({
   leadDeliveryService,
 }: LeadServiceDependencies) {
   const { kind } = leadNotificationService;
+  /** The leads that the merchant is sending again right now. */
+  const resends = new Set<Resend>();
 
   function capture(input: LeadFormInput): LeadCaptureResult {
     const hasWebhook = kind !== "none";
@@ -62,6 +70,7 @@ export function createLeadService({
       if (hasWebhook) leadDeliveryService.enqueue(stored.id);
       return stored;
     });
+    for (const resend of resends) if (resend.leadId === result.id) resend.isOutdated = true;
     if (hasWebhook) leadDeliveryService.wake();
     return result;
   }
@@ -135,8 +144,9 @@ export function createLeadService({
     },
 
     /**
-     * Sends the stored lead again and records the result on it. Throws ConflictError when no webhook is configured, or
-     * while the lead has a delivery in the queue.
+     * Sends the stored lead again and records the result on it, unless the visitor submitted it again in the meantime:
+     * then the lead keeps the result of that delivery. Throws ConflictError when no webhook is configured, or while the
+     * lead has a delivery in the queue.
      */
     async resendNotification(id: string): Promise<LeadRecord> {
       const lead = leadDao.get(id);
@@ -144,10 +154,12 @@ export function createLeadService({
       if (kind === "none") throw new ConflictError("Lead notifications are not set up");
       assertNotQueued(id);
 
-      const { status, error } = await sendNow(lead);
-      // The visitor submitted again in the meantime. The result of that delivery is the one that counts.
+      const resend: Resend = { leadId: id, isOutdated: false };
+      resends.add(resend);
+      const { status, error } = await sendNow(lead).finally(() => resends.delete(resend));
+      // The delivery of a newer submission has not ended yet.
       assertNotQueued(id);
-      const updated = leadDao.updateNotification(id, status, error);
+      const updated = resend.isOutdated ? leadDao.get(id) : leadDao.updateNotification(id, status, error);
       // Deleted in the meantime.
       if (!updated) throw new NotFoundError("Lead not found");
       return updated;

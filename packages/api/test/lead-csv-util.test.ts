@@ -55,12 +55,19 @@ describe("toCsv", () => {
     },
   );
 
-  it.each(["+1 555 0100 ext 2", "+SUM(A1)", "+1+A1", "-1 555 0100", "=15550100"])(
-    "still guards the phone value %j",
-    (phone) => {
-      expect(csvOf({ phone })).toContain(`,"'${phone}",`);
-    },
-  );
+  it.each([
+    "+1 555 0100 ext 2",
+    "+SUM(A1)",
+    "+1+A1",
+    "-1 555 0100",
+    "=15550100",
+    "+1\t555",
+    "+1\n555",
+    "+1\u00A0555",
+    "\t+1555",
+  ])("still guards the phone value %j", (phone) => {
+    expect(csvOf({ phone })).toContain(`,"'${phone}",`);
+  });
 
   it("guards a phone number in another column", () => {
     expect(csvOf({ name: "+1 555 0100" })).toContain(`,"'+1 555 0100",`);

@@ -111,7 +111,8 @@ export interface LeadCapturedEvent {
   /** Only in the test that the merchant sends. */
   test?: true;
   occurredAt: string;
-  lead: LeadRecord;
+  /** Without the state of the notification, which is Janua's own. */
+  lead: Omit<LeadRecord, "notificationStatus" | "lastNotifyError">;
 }
 
 export type LeadFormFieldKey = "name" | "email" | "phone" | "company";

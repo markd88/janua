@@ -4,8 +4,8 @@ import type { LeadRecord } from "./lead-types.js";
 const BYTE_ORDER_MARK = "\uFEFF";
 /** Also after whitespace, which a spreadsheet may drop. */
 const FORMULA_START = /^\s*[=+\-@\t\r]/;
-/** Starts with `+` and holds nothing a formula could name a cell or a function with. */
-const PHONE_NUMBER = /^\s*\+[\d\s().-]*$/;
+/** Starts with `+` and holds nothing a formula could name a cell or a function with. No whitespace but plain spaces. */
+const PHONE_NUMBER = /^ *\+[\d ().-]*$/;
 
 const COLUMNS: [title: string, value: (lead: LeadRecord) => string | undefined][] = [
   ["Created", (lead) => lead.createdAt],

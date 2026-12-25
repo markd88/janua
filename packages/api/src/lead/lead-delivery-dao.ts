@@ -1,6 +1,6 @@
-import { asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, notInArray, sql } from "drizzle-orm";
 import type { Database } from "../db/database.js";
-import { leadDeliveries } from "../db/schema.js";
+import { leadDeliveries, leads } from "../db/schema.js";
 
 export type QueuedDelivery = typeof leadDeliveries.$inferSelect;
 
@@ -9,11 +9,31 @@ export type LeadDeliveryDao = ReturnType<typeof createLeadDeliveryDao>;
 /** The queue of the leads that still have to reach the webhook. A lead takes its delivery with it when it is deleted. */
 export function createLeadDeliveryDao(db: Database) {
   return {
-    /** Adds a delivery that is due at once. Does nothing when the lead has one already. */
+    /** Adds a delivery that is due at once. One that the lead has already starts over: due at once, with no attempts. */
     add({ leadId, now }: { leadId: string; now: string }): void {
       db.insert(leadDeliveries)
         .values({ id: crypto.randomUUID(), leadId, nextAttemptAt: now, createdAt: now })
-        .onConflictDoNothing({ target: leadDeliveries.leadId })
+        .onConflictDoUpdate({ target: leadDeliveries.leadId, set: { attempts: 0, nextAttemptAt: now } })
+        .run();
+    },
+
+    /** Adds a delivery that is due at once for every lead that is pending without one, oldest lead first. */
+    addMissing(now: string): void {
+      const queued = db.select({ leadId: leadDeliveries.leadId }).from(leadDeliveries);
+      db.insert(leadDeliveries)
+        .select(
+          db
+            .select({
+              id: sql<string>`lower(hex(randomblob(16)))`.as("id"),
+              leadId: leads.id,
+              attempts: sql<number>`0`.as("attempts"),
+              nextAttemptAt: sql<string>`${now}`.as("next_attempt_at"),
+              createdAt: sql<string>`${now}`.as("created_at"),
+            })
+            .from(leads)
+            .where(and(eq(leads.notificationStatus, "pending"), notInArray(leads.id, queued)))
+            .orderBy(asc(leads.createdAt)),
+        )
         .run();
     },
 
@@ -39,10 +59,8 @@ export function createLeadDeliveryDao(db: Database) {
       db.delete(leadDeliveries).where(eq(leadDeliveries.id, id)).run();
     },
 
-    /** Empties the queue, and returns the ids of the leads that were in it. */
-    deleteAll(): string[] {
-      const rows = db.delete(leadDeliveries).returning({ leadId: leadDeliveries.leadId }).all();
-      return rows.map(({ leadId }) => leadId);
+    deleteAll(): void {
+      db.delete(leadDeliveries).run();
     },
   };
 }

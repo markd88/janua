@@ -4,6 +4,8 @@ import { UnsafeWebhookUrlError, WebhookResponseError } from "../src/clients/webh
 import { closeDatabase, openDatabase, type Database } from "../src/db/database.js";
 import { createLeadDao } from "../src/lead/lead-dao.js";
 import { createLeadDeliveryDao } from "../src/lead/lead-delivery-dao.js";
+import { createLeadDeliveryService } from "../src/lead/lead-delivery-service.js";
+import { createLeadNotificationService } from "../src/lead/lead-notification-service.js";
 import type { LeadNotifier, LeadRecord } from "../src/lead/lead-types.js";
 import { createFakeDeliveryClock } from "./fake-delivery-clock.js";
 import { leadRecord, submitLead } from "./lead-fixtures.js";
@@ -71,15 +73,17 @@ describe("LeadDeliveryDao", () => {
     return { leadDao: createLeadDao(db), dao: createLeadDeliveryDao(db) };
   }
 
-  it("holds one delivery per lead, and keeps the one that is there", () => {
+  it("holds one delivery per lead, and starts it over when the lead is added again", () => {
     const { dao } = createDaos("lead_1");
     dao.add({ leadId: "lead_1", now: at(0) });
     const first = dao.next();
     expect(first).toMatchObject({ leadId: "lead_1", attempts: 0, nextAttemptAt: at(0), createdAt: at(0) });
 
+    dao.reschedule(first!.id, { attempts: 2, nextAttemptAt: at(60) });
+
     dao.add({ leadId: "lead_1", now: at(5) });
 
-    expect(dao.next()).toEqual(first);
+    expect(dao.next()).toEqual({ ...first, nextAttemptAt: at(5) });
     dao.delete(first!.id);
     expect(dao.next()).toBeUndefined();
   });
@@ -276,27 +280,54 @@ describe("Lead delivery queue", () => {
     expect(sentLead(notify, 2).name).toBe("Ada");
   });
 
-  it("sends the newest details when the visitor submits again before the next attempt", async () => {
+  it("sends newer details at once, with all their attempts, when they come before the next attempt", async () => {
     muteErrorLog();
-    const notify = failWith(http(503));
+    const { deliveries, notify } = holdDeliveries();
     const { app, time, worker, leads, queue } = createDeliveryApp(notify);
     const { leadId } = await submitLead(app, form);
+    deliveries[0].reject(http(503));
+    await worker.whenIdle();
+    await time.advance(10 * SECOND);
+    deliveries[1].reject(http(503));
+    await worker.whenIdle();
+    expect(queue()).toEqual([{ leadId, attempts: 2 }]);
+
+    await submitLead(app, { ...form, message: "Call me tomorrow" });
+    await nextTurn();
+    // Until the new attempt ends, the last failure is still what the merchant has to know.
+    expect(leads()).toMatchObject([
+      { notificationStatus: "pending", lastNotifyError: "Webhook delivery failed: HTTP 503" },
+    ]);
+    expect(deliveries.map(({ lead }) => lead.message)).toEqual(["Call me", "Call me", "Call me tomorrow"]);
+    expect(queue()).toEqual([{ leadId, attempts: 0 }]);
+
+    deliveries[2].reject(http(500));
+    await worker.whenIdle();
+    expect(queue()).toEqual([{ leadId, attempts: 1 }]);
+    expect(leads()).toMatchObject([
+      { notificationStatus: "pending", lastNotifyError: "Webhook delivery failed: HTTP 500" },
+    ]);
+    await time.advance(10 * SECOND);
+    expect(deliveries).toHaveLength(4);
+  });
+
+  it("clears the error of a delivery that is over when the visitor submits again", async () => {
+    muteErrorLog();
+    const { deliveries, notify } = holdDeliveries();
+    const { app, worker, leads } = createDeliveryApp(notify);
+    await submitLead(app, form);
+    deliveries[0].reject(http(404));
     await worker.whenIdle();
 
     await submitLead(app, { ...form, message: "Call me tomorrow" });
-    await worker.whenIdle();
-    expect(queue()).toEqual([{ leadId, attempts: 1 }]);
-    expect(leads()[0]).toMatchObject({ notificationStatus: "pending" });
-    expect(leads()[0].lastNotifyError).toBeUndefined();
-    expect(notify).toHaveBeenCalledTimes(1);
 
-    await time.advance(10 * SECOND);
-    expect(notify).toHaveBeenCalledTimes(2);
-    expect(sentLead(notify, 1).message).toBe("Call me tomorrow");
+    expect(leads()).toMatchObject([{ notificationStatus: "pending" }]);
+    expect(leads()[0].lastNotifyError).toBeUndefined();
   });
 
   it.each([
     ["succeeds", undefined],
+    ["may be tried again", http(503)],
     ["fails for good", http(404)],
   ])("sends the newer details too when they come during an attempt that %s", async (_name, error) => {
     muteErrorLog();
@@ -310,6 +341,7 @@ describe("Lead delivery queue", () => {
     await nextTurn();
     expect(deliveries.map(({ lead }) => lead.message)).toEqual(["Call me", "Call me tomorrow"]);
     expect(leads()).toMatchObject([{ notificationStatus: "pending" }]);
+    expect(leads()[0].lastNotifyError).toBe(error && `Webhook delivery failed: HTTP ${error.status}`);
     expect(queue()).toEqual([{ leadId, attempts: 0 }]);
 
     deliveries[1].resolve();
@@ -364,6 +396,87 @@ describe("Lead delivery queue", () => {
     expect(leads().map((lead) => lead.notificationStatus)).toEqual(["sent", "sent"]);
     expect(queue()).toEqual([]);
     expect(notify.mock.calls.map((_, call) => sentLead(notify, call).name)).toEqual(["Ada", "Ben"]);
+  });
+
+  it("drops a delivery whose lead is gone, and sends the next one", async () => {
+    const errorLog = muteErrorLog();
+    const notify = failWith(http(503));
+    const { app, db, time, worker, leads, queue } = createDeliveryApp(notify);
+    const { leadId } = await submitLead(app, form);
+    await worker.whenIdle();
+    errorLog.mockClear();
+    // As the sqlite3 command does it, which leaves the delivery.
+    db.$client.exec("PRAGMA foreign_keys = OFF");
+    createLeadDao(db).delete(leadId);
+    db.$client.exec("PRAGMA foreign_keys = ON");
+    expect(queue()).toHaveLength(1);
+    await time.advance(10 * SECOND);
+
+    await submitLead(app, { ...form, name: "Ben", conversationId: "conv_2" });
+    await worker.whenIdle();
+
+    expect(leads()).toMatchObject([{ name: "Ben", notificationStatus: "sent" }]);
+    expect(queue()).toEqual([]);
+    expect(errorLog).not.toHaveBeenCalled();
+  });
+
+  it("tries a lead that cannot be read again as after a failed attempt, and sends the others meanwhile", async () => {
+    const errorLog = muteErrorLog();
+    const db = openDatabase(":memory:");
+    const time = createFakeDeliveryClock();
+    const leadDao = createLeadDao(db);
+    const notify = failWith();
+    const worker = createLeadDeliveryService({
+      leadDao: {
+        ...leadDao,
+        get(id) {
+          if (id === "lead_1") throw new RangeError("Unreadable");
+          return leadDao.get(id);
+        },
+      },
+      leadDeliveryDao: createLeadDeliveryDao(db),
+      leadNotificationService: createLeadNotificationService({
+        notify,
+        webhookUrl: env.JANUA_LEAD_WEBHOOK_URL,
+        publicBaseUrl: "",
+      }),
+      clock: time.clock,
+    });
+    for (const id of ["lead_1", "lead_2"]) {
+      leadDao.upsert(leadRecord({ id, conversationId: null, notificationStatus: "pending" }));
+      worker.enqueue(id);
+    }
+
+    worker.start();
+    await worker.whenIdle();
+    expect(leadDao.get("lead_2")).toMatchObject({ notificationStatus: "sent" });
+    expect(leadDao.get("lead_1")).toMatchObject({
+      notificationStatus: "pending",
+      lastNotifyError: "Webhook delivery failed: RangeError",
+    });
+    expect(JSON.parse(errorLog.mock.calls[0][0])).toMatchObject({
+      event: "lead.delivery_interrupted",
+      leadId: "lead_1",
+    });
+
+    await time.advance(60 * MINUTE);
+    expect(errorLog).toHaveBeenCalledTimes(5);
+    expect(leadDao.get("lead_1")).toMatchObject({ notificationStatus: "failed" });
+    expect(notify).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends a lead whose next attempt has an unreadable time", async () => {
+    muteErrorLog();
+    const notify = failWith(http(503));
+    const { app, db, worker, leads } = createDeliveryApp(notify);
+    await submitLead(app, form);
+    await worker.whenIdle();
+    db.$client.exec("UPDATE lead_deliveries SET next_attempt_at = ''");
+
+    worker.wake();
+    await worker.whenIdle();
+
+    expect(leads()).toMatchObject([{ notificationStatus: "sent" }]);
   });
 
   it("goes on with the other leads when one is deleted after it could not be read", async () => {
@@ -427,6 +540,43 @@ describe("Lead delivery at startup and shutdown", () => {
     expect(second.leads()[0].lastNotifyError).toBeUndefined();
     expect(second.queue()).toEqual([]);
     expect(notify).not.toHaveBeenCalled();
+  });
+
+  it("sends the pending leads that have no delivery, oldest first, and no others", async () => {
+    const db = openDatabase(":memory:");
+    const lead = (id: string, fields: Partial<LeadRecord>) =>
+      createLeadDao(db).upsert(leadRecord({ id, name: id, conversationId: null, ...fields }));
+    lead("newer", { notificationStatus: "pending", createdAt: "2026-01-02T00:00:00.000Z" });
+    lead("older", { notificationStatus: "pending", createdAt: "2026-01-01T00:00:00.000Z" });
+    lead("queued", { notificationStatus: "pending" });
+    lead("failed", { notificationStatus: "failed" });
+    lead("not configured", { notificationStatus: "not_configured" });
+    createLeadDeliveryDao(db).add({ leadId: "queued", now: "2026-01-01T00:00:10.000Z" });
+    const notify = failWith();
+
+    const { time, worker, leads, queue } = createDeliveryApp(notify, { db });
+    await worker.whenIdle();
+    expect(notify.mock.calls.map((_, call) => sentLead(notify, call).name)).toEqual(["older", "newer"]);
+    await time.advance(10 * SECOND);
+
+    expect(notify).toHaveBeenCalledTimes(3);
+    expect(queue()).toEqual([]);
+    expect(Object.fromEntries(leads().map((lead) => [lead.name, lead.notificationStatus]))).toEqual({
+      older: "sent",
+      newer: "sent",
+      queued: "sent",
+      failed: "failed",
+      "not configured": "not_configured",
+    });
+  });
+
+  it("leaves no lead pending without a webhook, also one that has no delivery", () => {
+    const db = openDatabase(":memory:");
+    createLeadDao(db).upsert(leadRecord({ notificationStatus: "pending", conversationId: null }));
+
+    const { leads } = createDeliveryApp(failWith(), { db, env: {} });
+
+    expect(leads()).toMatchObject([{ notificationStatus: "not_configured" }]);
   });
 
   it.each([env, {}])("logs a database error at the start, and does not throw (%o)", async (env) => {
@@ -513,5 +663,28 @@ describe("Sending a lead again by hand", () => {
     deliveries[2].resolve();
     await worker.whenIdle();
     expect(leads()).toMatchObject([{ message: "Call me tomorrow", notificationStatus: "sent" }]);
+  });
+
+  it("does not replace the result of a newer delivery", async () => {
+    muteErrorLog();
+    const { deliveries, notify } = holdDeliveries();
+    const { app, worker, leads } = createDeliveryApp(notify);
+    const { leadId } = await submitLead(app, form);
+    deliveries[0].resolve();
+    await worker.whenIdle();
+
+    const response = resend(app, leadId);
+    await nextTurn();
+    // The same details as before: nothing on the lead tells the two submissions apart.
+    await submitLead(app, form);
+    deliveries[2].resolve();
+    await worker.whenIdle();
+    deliveries[1].reject(new DOMException("Too late", "TimeoutError"));
+
+    const answer = await response;
+    expect(answer.status).toBe(200);
+    await expect(answer.json()).resolves.toMatchObject({ lead: { id: leadId, notificationStatus: "sent" } });
+    expect(leads()).toMatchObject([{ notificationStatus: "sent" }]);
+    expect(leads()[0].lastNotifyError).toBeUndefined();
   });
 });

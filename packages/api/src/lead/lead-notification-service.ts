@@ -51,5 +51,11 @@ export function createLeadNotificationService({
 }
 
 function leadCapturedEvent(lead: LeadRecord, { isTest }: { isTest?: boolean }): LeadCapturedEvent {
-  return { event: "lead.captured", ...(isTest && { test: true }), occurredAt: new Date().toISOString(), lead };
+  const { id, conversationId, name, email, phone, company, message, source, status, createdAt } = lead;
+  return {
+    event: "lead.captured",
+    ...(isTest && { test: true }),
+    occurredAt: new Date().toISOString(),
+    lead: { id, conversationId, name, email, phone, company, message, source, status, createdAt },
+  };
 }
