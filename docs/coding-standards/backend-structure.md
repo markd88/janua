@@ -107,7 +107,7 @@ For work that must survive a restart or be tried again. [Background work](../arc
    - `onStop` is `wait` if cutting the work off would do harm, and only for short work, because the shutdown waits for it. Otherwise it is `abort`, and `run` has to respect its signal.
 3. **Queue.** Call `enqueue` in the transaction that causes the work. The job starts after it.
 4. **Cancel.** Call `cancel` in the transaction that deletes the subject. No foreign key does that.
-5. **`prepare`.** At the start, make the queue and the domain agree: add the jobs that are missing, and clear the queue if the configuration no longer allows the work.
+5. **`prepare`.** At the start, make the queue and the domain agree: add the jobs that are missing, and clear the queue if the settings no longer allow the work.
 6. **Tests.** Pass a `jobClock` that the test moves (`fake-job-clock.ts`). Cover a failure that is tried again, a restart, a deletion while the job runs, and a shutdown.
 7. **Docs.** Add the kind to the table in the architecture overview, and describe the change in [`CHANGELOG.md`](../../CHANGELOG.md).
 

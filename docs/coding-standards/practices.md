@@ -23,11 +23,12 @@ Conventions for code in this repository. Examples are from `packages/api/src` un
 
 ## Configuration
 
+- **Decide first where a setting belongs.** What is technical, such as a port or a key of the model provider, goes into the configuration. What the merchant decides about the business goes into the database and is set in the Admin, without a restart: see [Configuration](../architecture.md#configuration) in the architecture overview. No setting is in both.
 - **Read settings from `AppConfig`, never from `process.env`.** `server.ts` passes the environment to `loadConfig` once. Tests pass their own, so they do not depend on the machine.
 - **Invalid values stop startup.** A typo in `JANUA_RATE_LIMIT_MAX` should not silently become a default.
 - **An empty variable counts as unset**, because Docker Compose passes empty strings for variables that have no value.
 
-To add a setting: extend `envSchema` and the result of `loadConfig` in `common/config/config.ts`, add the field to `AppConfig` in `common/config/config-types.ts`, then add the variable to `.env.example` and `docker-compose.yml`. A variable missing from `docker-compose.yml` never reaches the container.
+To add a technical setting: extend `envSchema` and the result of `loadConfig` in `common/config/config.ts`, add the field to `AppConfig` in `common/config/config-types.ts`, then add the variable to `.env.example` and `docker-compose.yml`. A variable missing from `docker-compose.yml` never reaches the container.
 
 `packages/api/drizzle.config.ts` reads `process.env` because it configures a command-line tool, not the server.
 

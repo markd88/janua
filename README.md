@@ -135,11 +135,11 @@ Limits:
 
 In Admin, open `Assistant`. You can set:
 
-- **Daily limit:** how many messages the assistant answers on a day, 500 unless you change it. After that, visitors see the lead form instead of an answer, until the count starts again at 00:00 UTC. The page shows how many were answered today. Leave the field empty for no limit.
+- **Daily limit:** how many messages the assistant answers on a day, 500 unless you change it. After that, visitors are asked for their contact details and see the lead form, until the count starts again at 00:00 UTC. A visitor who has already sent the form sees only the text. The page shows how many were answered today. Leave the field empty for no limit. See also [what the limit does not stop](#before-you-go-live).
 - **Words that bring up the lead form:** up to 50. The form also appears when the assistant sees that a visitor wants to be contacted.
 - **Prompts:** the five texts that tell the assistant who it is, what it must not make up, and when to ask for contact details. Janua replaces placeholders such as `{{business_name}}`. `Reset to default` brings back the original text of a prompt.
 
-Changes apply from the next message on, after you click `Save`. What the assistant knows about your business is not here but in `Business Knowledge`.
+Changes apply from the next message on, after you click `Save`. One exception: a visitor who was refused at the daily limit and repeats the same message within 30 seconds is refused again, also if you have raised the limit. What the assistant knows about your business is not here but in `Business Knowledge`.
 
 ## Add Janua To Your Website
 
@@ -237,8 +237,8 @@ Before exposing Janua publicly:
 - Keep Ollama private: its API has no authentication, so Docker Compose publishes port 11434 only on `127.0.0.1`.
 - Set `JANUA_ALLOWED_ORIGINS` to the website origins that are allowed to use the widget.
 - Keep rate limiting on, especially for public chat requests.
-- Set the daily limit of answers in Admin under `Assistant` to what you are ready to pay for on a busy day.
-- Before upgrades, read the [changelog](./CHANGELOG.md), stop Janua, and back up the `data` folder and `config/agent-config.json`.
+- Set the [daily limit of answers](#change-how-the-assistant-behaves) in Admin under `Assistant` to suit a busy day, and a spending limit with your model provider if it bills you.
+- Before upgrades, read the [changelog](./CHANGELOG.md), stop Janua, and back up the `data` folder, `.env` and `config/agent-config.json`. The database holds your leads, the conversations and the address that leads are sent to, so keep a backup as secret as `.env`.
 - Test the full lead flow from widget question to `Lead Inbox`.
 
 The widget `data-token` is public and can be copied, so anyone can send chat requests to your server. Allowed origins only stop browsers on other websites. What slows down a script is the rate limits, which count per minute by default:
@@ -258,11 +258,13 @@ To check, run `curl -si <your Janua URL>/api/widget-config` from two different n
 
 The limits slow abuse down but do not stop it:
 
-- **One address can keep going all day** at the rates above: by default 60 chat messages and 60 lead forms every minute. One chat message can cause up to three model requests.
+- **One address can keep going all day** at the rates above: by default 60 chat messages and 60 lead forms every minute. One chat message can cause up to three requests to the chat model, and one to the model for the search by meaning.
+- **A script can use up the daily limit of answers.** From one address, that takes about 9 minutes with the default of 500. Then every visitor gets only the lead form until 00:00 UTC. Only the limit per address slows this down.
+- **The daily limit counts answers, not cost.** An answer that breaks off because the model fails does not count, but your provider may still bill for it.
 - **Every accepted lead form calls your webhook**, if you have set one, so fake leads reach whatever is behind it.
 - **The webhook does not go to local and private addresses** written in its URL or in a redirect, unless you set `JANUA_LEAD_WEBHOOK_ALLOW_PRIVATE_NETWORK=true`. Only turn this on when the webhook target is a service you run.
 - **The database grows with anonymous requests.** They create conversations, messages and leads. By default, conversations are deleted 30 days after their last activity. Leads stay until you delete them. Watch the free disk space.
-- **Someone with many addresses** is limited only by what your server can handle. Use a strong Admin password, keep a [daily limit of answers](#change-how-the-assistant-behaves), and set a spending limit with your model provider.
+- **Someone with many addresses** is not held back by the limits per address. Use a strong Admin password, and keep the daily limit and your provider's spending limit.
 
 Docker Compose keeps at most 50 MB of container logs per service, in five files of 10 MB; older lines are deleted.
 
@@ -320,6 +322,13 @@ server {
 
 ## Configuration
 
+A setting is either in the Admin or on the server, never in both:
+
+- **In the Admin** is what you decide about your business: what the assistant knows (`Business Knowledge`), how it behaves (`Assistant`), how the widget looks (`Website Widget`), and where leads are sent (`Lead Inbox` → `Notifications`). Changes need no restart.
+- **On the server**, in `.env` or `config/agent-config.json`, is what is technical: the model provider, the Admin password, addresses, ports and rate limits. Janua reads these at startup.
+
+**After an upgrade** from a version that had the address for leads, the trigger words or the prompts on the server, the first start copies them into the Admin. After that, the old places are ignored. The [changelog](./CHANGELOG.md) says what to check.
+
 The quickstart script sets Janua up with local AI through Ollama. OpenAI is also available when you prefer a hosted model:
 
 ```bash
@@ -332,19 +341,19 @@ Janua finds FAQs and passages of your sources by the words of a question and, wi
 
 The settings for reading websites are described in [Teach the assistant from your website](#teach-the-assistant-from-your-website).
 
-Docker Compose reads environment variables from your shell and from `.env`. [`.env.example`](./.env.example) lists the common ones, including `JANUA_ADMIN_API_KEY` for the optional Admin API key and `JANUA_LEAD_WEBHOOK_URL` for [lead notifications](#get-told-about-new-leads). Keep `OPENAI_API_KEY` there: it is not read from `config/agent-config.json`.
+Docker Compose reads environment variables from your shell and from `.env`. [`.env.example`](./.env.example) lists the common ones, including `JANUA_ADMIN_API_KEY` for the optional Admin API key. Keep `OPENAI_API_KEY` there: it is not read from `config/agent-config.json`.
 
-If your CRM or automation tool runs on the same machine or private network, the webhook URL may have an address such as `http://192.168.1.10:5678/lead`. Janua refuses such a URL at startup until you also set `JANUA_LEAD_WEBHOOK_ALLOW_PRIVATE_NETWORK=true` (off by default). In Docker, `localhost` is Janua's own container: use `host.docker.internal` for the host with Docker Desktop, or the name of a service on the same Docker network. Those names work without the setting.
+If your CRM or automation tool runs on the same machine or private network, the [address for leads](#get-told-about-new-leads) may be one such as `http://192.168.1.10:5678/lead`. `Notifications` refuses to save it until you set `JANUA_LEAD_WEBHOOK_ALLOW_PRIVATE_NETWORK=true` on the server (off by default) and restart Janua. In Docker, `localhost` is Janua's own container: use `host.docker.internal` for the host with Docker Desktop, or the name of a service on the same Docker network. Those names work without the setting.
 
-Copy the example config only when you need server-side customization for provider settings or the Admin password. The prompts, the trigger words and the address for leads are set in the Admin:
+You can set the model provider and the Admin password in a file instead of `.env`. Only then, copy the example:
 
 ```bash
 cp config/agent-config.example.json config/agent-config.json
 ```
 
-The example sets every field that is in use, including `"provider": "fake"`. Values in the file take precedence over the matching environment variables, so delete the fields you do not want to change. The Admin password is the exception: `JANUA_ADMIN_PASSWORD` and `JANUA_ADMIN_PASSWORD_HASH` win over `admin.password`.
+The example has every field, including `"provider": "fake"`. Values in the file take precedence over the matching environment variables, so delete the fields you do not want to change. The Admin password is the exception: `JANUA_ADMIN_PASSWORD` and `JANUA_ADMIN_PASSWORD_HASH` win over `admin.password`.
 
-Janua reads its configuration at startup, so restart it after a change. If a variable or a field in the file is invalid, it prints every problem and exits.
+Restart Janua after a change. With Docker Compose, that is `docker compose restart app` for the file, and `docker compose up -d app` for `.env`, which a plain restart does not read again. If a variable or a field in the file is invalid, it prints every problem and exits.
 
 ## Development
 

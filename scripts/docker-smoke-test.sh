@@ -7,6 +7,7 @@ set -euo pipefail
 
 image="${1:?usage: docker-smoke-test.sh <image>}"
 name="janua-smoke-$$"
+marker="smoke-marker-$$"
 timeout_seconds=30
 
 cleanup() {
@@ -29,7 +30,8 @@ fail() {
 
 docker volume create "$name" >/dev/null
 docker run --detach --name "$name" --volume "$name:/app/data" --publish 127.0.0.1::3000 \
-  --env JANUA_ADMIN_API_KEY=smoke-test-admin-key --env JANUA_CRAWL_ALLOW_PRIVATE_NETWORK=true "$image" >/dev/null
+  --env JANUA_ADMIN_API_KEY=smoke-test-admin-key --env JANUA_CRAWL_ALLOW_PRIVATE_NETWORK=true \
+  --env "JANUA_LEAD_WEBHOOK_URL=https://hooks.example/$marker" "$image" >/dev/null
 address=$(docker port "$name" 3000/tcp)
 base_url="http://$address"
 
@@ -65,3 +67,13 @@ until list=$(curl --silent --max-time 10 --header "X-API-Key: smoke-test-admin-k
   sleep 1
 done
 echo "OK reading a website"
+
+# An address from before the upgrade is copied into the database, and shown to nobody. No lead is submitted, so nothing
+# is sent to it.
+notifications=$(curl --silent --fail --max-time 10 --header "X-API-Key: smoke-test-admin-key" "$base_url/api/admin/lead-notifications" || true)
+[[ "$notifications" == *'"kind":"webhook"'* ]] || fail "the old webhook address was not copied: $notifications"
+[[ "$notifications" != *"$marker"* ]] || fail "the Admin API returned the webhook address"
+logs=$(docker logs "$name" 2>&1)
+[[ "$logs" == *'"event":"config.moved_to_admin"'* ]] || fail "the copy was not logged"
+[[ "$logs" != *"$marker"* ]] || fail "the log contains the webhook address"
+echo "OK copying the webhook address"

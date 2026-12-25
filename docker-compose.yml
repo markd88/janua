@@ -36,10 +36,9 @@ services:
       JANUA_SECURITY_HEADERS_ENABLED: "${JANUA_SECURITY_HEADERS_ENABLED:-}"
       JANUA_CONVERSATION_CLEANUP_ENABLED: "${JANUA_CONVERSATION_CLEANUP_ENABLED:-}"
       JANUA_CONVERSATION_CLEANUP_INTERVAL_MS: "${JANUA_CONVERSATION_CLEANUP_INTERVAL_MS:-}"
-      # Only read once, to copy it into the database after an upgrade. Set it in the Admin.
-      JANUA_LEAD_WEBHOOK_URL: "${JANUA_LEAD_WEBHOOK_URL:-}"
       JANUA_LEAD_WEBHOOK_ALLOW_PRIVATE_NETWORK: "${JANUA_LEAD_WEBHOOK_ALLOW_PRIVATE_NETWORK:-}"
-      # Only read once, to copy it into the database after an upgrade. Set it in the Admin.
+      # Both are set in the Admin now. They are only here so that the first start after an upgrade can copy old values.
+      JANUA_LEAD_WEBHOOK_URL: "${JANUA_LEAD_WEBHOOK_URL:-}"
       JANUA_INTENT_TRIGGER_WORDS: "${JANUA_INTENT_TRIGGER_WORDS:-}"
       JANUA_LLM_PROVIDER: "${JANUA_LLM_PROVIDER:-fake}"
       JANUA_OLLAMA_PREWARM: "${JANUA_OLLAMA_PREWARM:-true}"

@@ -15,7 +15,7 @@ Source paths below are relative to `packages/api/src` unless they start with `pa
 ```text
 widget ── POST /api/chat ──> chat-api ──> chat-service
                                             1. check the site token, open the conversation
-                                            2. save the message
+                                            2. save the message; is the day's limit reached? ── yes ──> ask for contact details, done
                                             3. collect approved knowledge
                                             4. is it about this business? ── no ──> redirect, done
                                             5. stream the model's answer
@@ -91,6 +91,9 @@ The merchant can send a lead again with `POST /api/admin/leads/{id}/notify`, unl
 - **What the visitor gets.** A fixed text that asks for contact details, as a `token` event, then no `sources`, a `lead` event with the reason `answer_limit`, and `done`. It is not an `error` event, because the widget meets one with more attempts, seconds apart, before it shows its form. The text is saved in the conversation. A repeated message gets it as a replay, also with the `lead` event, because the connection may have broken before the form was there. Other replays have no `lead` event.
 - **It can be passed by a few.** An answer counts when it is saved, and not when it begins. Messages that are being answered at the moment when the limit is reached are still answered, so it is passed by at most their number. An answer counts for the day on which it is saved.
 - **If the count cannot be read**, that is logged as `daily_count.failed`, and visitors get answers.
+- **It does not cap the cost.** Only saved answers count. One that breaks off because the model fails does not, and the provider may still bill for it.
+- **It does not stop a script from using it up.** One address is answered at most 60 times a minute (`JANUA_RATE_LIMIT_MAX`), so it can use up the default of 500 in about 9 minutes. Then every visitor gets only the form until 00:00 UTC. Nothing but the limit per address bounds this.
+- **Known limits.** A visitor who has already submitted the form gets the text without a form. For 30 seconds, a repeated message gets the refusal again as a replay, also when the limit was raised or the day has changed meanwhile.
 
 ## Search by meaning
 
@@ -150,7 +153,7 @@ What the crawler does:
 
 ## Startup
 
-`server.ts` loads the configuration, opens the database and applies pending migrations, creates the services, sets up the Admin account and the site token, warns about default credentials, starts the cleanup timer and listens. Then it starts the [background work](#background-work), which sends leads, reads websites and makes vectors, also what the last run did not finish. On `SIGINT` and `SIGTERM` it accepts no more connections, stops the background work, waits for the lead that is being sent, at most a few seconds, and ends. In Docker Compose, `init: true` makes that work: as the first process of a container, Node.js would not end on the signal that it sends to itself. `app.ts` creates every DAO and service and mounts each domain's routes; tests use it without `server.ts`.
+`server.ts` loads the configuration, opens the database and applies pending migrations, creates the services, sets up the Admin account and the site token, copies [old settings](#configuration) into the database, warns about default credentials, starts the cleanup timer and listens. Then it starts the [background work](#background-work), which sends leads, reads websites and makes vectors, also what the last run did not finish. On `SIGINT` and `SIGTERM` it accepts no more connections, stops the background work, waits for the lead that is being sent, at most a few seconds, and ends. In Docker Compose, `init: true` makes that work: as the first process of a container, Node.js would not end on the signal that it sends to itself. `app.ts` creates every DAO and service and mounts each domain's routes; tests use it without `server.ts`.
 
 If the configured Admin password differs from the stored one, it is saved and every Admin session ends. Otherwise sessions survive a restart.
 
@@ -209,16 +212,27 @@ The Lead Inbox keeps its status filter, search, order and page in the address an
 
 ## Configuration
 
+**Each setting has one home.** `.env` and `agent-config.json` hold what is technical, and the server reads them at startup. The Admin holds what the merchant decides about the business. That is in the database and takes effect without a restart.
+
 `loadConfig` in `common/config/config.ts` builds one `AppConfig` at startup from:
 
-1. **`config/agent-config.json`**, if it exists: model provider, Admin password.
+1. **`config/agent-config.json`**, if it exists: model provider, Admin password. It also accepts the old settings below.
 2. **Environment variables.** [`.env.example`](../.env.example) lists the common ones.
 3. **The Admin key file**, for the Admin API key only: `admin-key` in the data directory, or the file at `JANUA_ADMIN_KEY_FILE`. `JANUA_ADMIN_API_KEY` wins over it. Without either, no API key is accepted.
 4. **Defaults.**
 
 The file wins over the environment, except for the Admin password, where `JANUA_ADMIN_PASSWORD_HASH` and then `JANUA_ADMIN_PASSWORD` win over the file. If anything is invalid, including an unknown key in the file, the server prints every problem and exits.
 
-**What the merchant decides is not configuration.** The address for leads, the prompts, the trigger words and the limit of answers per day are set in the Admin, are in the database, and take effect without a restart. All but the limit have old places:
+The merchant's settings are rows in the table `settings`:
+
+| Row                  | Holds                                                   | Set on the Admin page       |
+| -------------------- | ------------------------------------------------------- | --------------------------- |
+| `business_info`      | Business info                                           | Business Knowledge          |
+| `widget.settings`    | Look, texts and lead form of the widget                 | Website Widget              |
+| `lead.notifications` | The address for leads                                   | Lead Inbox, `Notifications` |
+| `assistant.settings` | Prompts, trigger words and the limit of answers per day | Assistant                   |
+
+Earlier versions had some of them in the configuration:
 
 | Old place                                                            | Row in `settings`    |
 | -------------------------------------------------------------------- | -------------------- |
@@ -226,7 +240,7 @@ The file wins over the environment, except for the Admin password, where `JANUA_
 | `JANUA_INTENT_TRIGGER_WORDS`, `leadCapture.triggerWords` in the file | `assistant.settings` |
 | `prompts` in the file                                                | `assistant.settings` |
 
-`loadConfig` still reads these into `oldSettings`, without checking them against the rules of the Admin, and `createApp` copies them before the background work starts, if the database does not have the row yet. It writes the row in any case, also an empty one, so this happens once: what the merchant saved is never replaced, and an address that was removed does not come back. Each start logs one line `config.moved_to_admin` for each old place that has a value, with the place and `copied`, `ignored` or `invalid`, and never the value. If both the file and the environment have one, only the file's can be copied. A prompt that breaks a rule is left out, with a line of its own, and the others are copied.
+**The copy after an upgrade.** `loadConfig` still reads these into `oldSettings`, without checking them against the rules of the Admin, and `createApp` copies them before the background work starts, if the database does not have the row yet. It writes the row in any case, also an empty one, so this happens once: what the merchant saved is never replaced, and an address that was removed does not come back. Each start logs one line `config.moved_to_admin` for each old place that has a value, with the place and `copied`, `ignored` or `invalid`, and never the value. If both the file and the environment have one, only the file's can be copied. A prompt that breaks a rule is left out, with a line of its own, and the others are copied.
 
 The default model provider is `fake`. It returns a canned reply, so development and tests need no model.
 
