@@ -1,7 +1,7 @@
 import { normalizeUrl } from "../clients/crawler/normalize-url.js";
 import { BadRequestError, NotFoundError } from "../common/error/app-error.js";
-import { logFailure } from "../common/error/log-failure.js";
 import { cutTitle } from "../common/text/cut-title.js";
+import type { JobService } from "../job/job-service.js";
 import { chunkText, sectionsFromPlainText } from "./chunk-text.js";
 import {
   MAX_PASSAGES_IN_TOTAL,
@@ -23,14 +23,16 @@ export function createSourceService({
   sourceDao,
   passageDao,
   retrievalService,
+  jobService,
   crawler,
 }: {
   sourceDao: SourceDao;
   passageDao: PassageDao;
   retrievalService: RetrievalService;
+  jobService: JobService;
   crawler: Crawler;
 }) {
-  const job = createSourceJobService({ sourceDao, passageDao, retrievalService, crawler });
+  const sourceJobService = createSourceJobService({ sourceDao, passageDao, retrievalService, jobService, crawler });
 
   /** Cuts a text into passages. Throws BadRequestError if there are none, or more than there is room for. */
   function passagesOfText({ name, text }: TextSourceInput, replacedCount: number): PassageDraft[] {
@@ -70,9 +72,11 @@ export function createSourceService({
     }
     const isAdded = sourceDao.list().some((source) => source.url && isSameWebsite(new URL(source.url), url));
     if (isAdded) throw new BadRequestError("This website is already a source");
-    const source = sourceDao.create({ type: "website", name: cutTitle(url.host), url: url.href, status: "waiting" });
-    job.enqueue(source.id);
-    return source;
+    return sourceDao.inTransaction(() => {
+      const source = sourceDao.create({ type: "website", name: cutTitle(url.host), url: url.href, status: "waiting" });
+      sourceJobService.enqueue(source.id);
+      return source;
+    });
   }
 
   return {
@@ -113,35 +117,19 @@ export function createSourceService({
     /** Reads a website again. Its passages stay in use until that has succeeded. */
     recrawl(id: string): ContentSource {
       if (get(id).type !== "website") throw new BadRequestError("Only a website can be read again");
-      if (job.isPending(id)) return get(id);
-      job.enqueue(id);
-      // As it was before its turn, which has already come if no other website is being read.
-      return { ...get(id), status: "waiting" };
-    },
-
-    /**
-     * Call at startup: reads the websites that the last run of the server did not finish, from the beginning. Never
-     * throws: the server can do without them until its next start.
-     */
-    resumeUnfinished(): void {
-      try {
-        for (const id of sourceDao.listUnfinishedIds()) job.enqueue(id);
-      } catch (error) {
-        logFailure("knowledge.resume_failed", error);
-      }
-    },
-
-    /** Ends the reading of websites. */
-    stop(): void {
-      job.stop();
+      if (sourceJobService.isPending(id)) return get(id);
+      return sourceDao.inTransaction(() => {
+        sourceJobService.enqueue(id);
+        return get(id);
+      });
     },
 
     delete(id: string): void {
       sourceDao.inTransaction(() => {
         if (!sourceDao.delete(id)) throw new NotFoundError("Source not found");
+        sourceJobService.cancel(id);
         retrievalService.cancelSource(id);
       });
-      job.cancel(id);
     },
   };
 }

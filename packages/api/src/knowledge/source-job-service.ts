@@ -1,14 +1,31 @@
 import { setImmediate as nextTurn } from "node:timers/promises";
-import { CrawlError, type createCrawler, type CrawledPage } from "../clients/crawler/crawler-client.js";
+import {
+  CrawlError,
+  type createCrawler,
+  type CrawledPage,
+  type CrawlResult,
+} from "../clients/crawler/crawler-client.js";
 import { logFailure } from "../common/error/log-failure.js";
+import type { JobService } from "../job/job-service.js";
+import type { JobKind, JobResult } from "../job/job-types.js";
 import { chunkText } from "./chunk-text.js";
-import { MAX_PASSAGES_IN_TOTAL, MAX_PASSAGES_PER_SOURCE, type PassageDraft } from "./knowledge-types.js";
+import {
+  MAX_PASSAGES_IN_TOTAL,
+  MAX_PASSAGES_PER_SOURCE,
+  type ContentSource,
+  type PassageDraft,
+} from "./knowledge-types.js";
 import type { PassageDao } from "./passage-dao.js";
 import type { RetrievalService } from "./retrieval-service.js";
 import type { SourceDao } from "./source-dao.js";
 
+const KIND = "source_read" satisfies JobKind;
+
 const PROGRESS_INTERVAL_MS = 1_000;
 const RECRAWL_FAILED_WARNING = "The last re-crawl failed: ";
+
+/** What a source is before its turn. */
+const WAITING = { status: "waiting", error: null, pagesFound: 0, pagesRead: 0 } as const;
 
 /** The numbers of a source that say how far its reading has come. */
 interface Progress {
@@ -23,75 +40,54 @@ class UnusablePagesError extends Error {
   override name = "UnusablePagesError";
 }
 
-/** Reads websites one at a time, in the order they were added, and turns their pages into passages. */
+/** What reading a website has given, ready to be stored. */
+interface Reading {
+  passages: PassageDraft[];
+  warnings: string[];
+}
+
+/**
+ * Reads the websites in the queue, one at a time, in the order they were added, and turns their pages into passages.
+ * The key of a job is the ID of the source.
+ */
 export function createSourceJobService({
   sourceDao,
   passageDao,
   retrievalService,
+  jobService,
   crawler,
 }: {
   sourceDao: SourceDao;
   passageDao: PassageDao;
   retrievalService: RetrievalService;
+  jobService: JobService;
   crawler: Crawler;
 }) {
-  /** The IDs of the sources that wait for their turn. */
-  const queue: string[] = [];
-  /** The source that is being read. */
-  let current: { id: string; abort: AbortController } | undefined;
-  let isRunning = false;
-  let isStopped = false;
+  /** Reads the source once. A failure is a result too: it is recorded in the source, and only the merchant tries again. */
+  async function read(id: string, signal: AbortSignal): Promise<JobResult> {
+    // Outside of the `try`: a source that cannot be loaded cannot be given a failure either.
+    const source = sourceDao.get(id);
+    // Deleted by a program that knows nothing of the queue.
+    if (!source) return { mayRetry: false };
 
-  function isPending(id: string): boolean {
-    return current?.id === id || queue.includes(id);
-  }
-
-  /** Never rejects. */
-  async function run(): Promise<void> {
-    if (isRunning) return;
-    isRunning = true;
-    while (!isStopped && queue.length > 0) {
-      const id = queue.shift()!;
-      try {
-        await read(id);
-      } catch (error) {
-        // Not even the failure could be stored. The source is read again at the next start.
-        logFailure("knowledge.crawl_failed", error, { sourceId: id });
-      }
-    }
-    isRunning = false;
-  }
-
-  /** Gives the source new passages. A failure is recorded in the source, unless the reading was aborted. */
-  async function read(id: string): Promise<void> {
-    const abort = new AbortController();
-    current = { id, abort };
     const progress: Progress = { pagesFound: 0, pagesRead: 0 };
     try {
-      await replacePassages(id, abort.signal, progress);
+      const reading = await readPassages(source, signal, progress);
+      return { mayRetry: false, store: () => storeReading(id, reading, progress) };
     } catch (error) {
-      if (!abort.signal.aborted) recordFailure(id, error, progress);
-    } finally {
-      current = undefined;
+      // An aborted reading has no result, and nothing went wrong.
+      if (signal.aborted) return { mayRetry: false };
+      logFailure("knowledge.crawl_failed", error, { sourceId: id });
+      return { mayRetry: false, store: () => recordFailure(id, error, progress) };
     }
   }
 
   /** Keeps `progress` up to date, also when it fails. */
-  async function replacePassages(id: string, signal: AbortSignal, progress: Progress): Promise<void> {
-    const url = sourceDao.get(id)?.url;
+  async function readPassages({ id, url }: ContentSource, signal: AbortSignal, progress: Progress): Promise<Reading> {
     if (!url) throw new Error("The source to read has no address");
     sourceDao.setState(id, { status: "reading" });
 
-    const writeProgress = createProgressWriter(id, signal, progress);
-    let isCrawling = true;
-    const { pages, pagesFound, ...result } = await crawler.crawl(url, {
-      signal,
-      // A page can still arrive after a crawl has ended at its time limit.
-      onProgress: (found, read) => {
-        if (isCrawling) writeProgress(found, read);
-      },
-    });
-    isCrawling = false;
+    const { pages, pagesFound, ...result } = await crawl(id, url, signal, progress);
     signal.throwIfAborted();
     Object.assign(progress, { pagesFound, pagesRead: pages.length });
     const { passages, isCutOff } = await passagesOf(pages, signal);
@@ -102,30 +98,57 @@ export function createSourceJobService({
     }
     const limit = MAX_PASSAGES_PER_SOURCE.toLocaleString("en-US");
     const cutOffWarnings = isCutOff ? [`Only the first ${limit} passages of this website are used`] : [];
-    const warnings = [...cutOffWarnings, ...result.warnings];
+    return { passages, warnings: [...cutOffWarnings, ...result.warnings] };
+  }
 
-    // Nothing was awaited since the last check of the signal, so the source still exists.
-    sourceDao.inTransaction(() => {
-      const replacedCount = sourceDao.get(id)?.passageCount ?? 0;
-      if (passageDao.countAll() - replacedCount + passages.length > MAX_PASSAGES_IN_TOTAL) {
-        const limit = MAX_PASSAGES_IN_TOTAL.toLocaleString("en-US");
-        throw new UnusablePagesError(
-          `All sources together can hold at most ${limit} passages, and this website would pass that limit`,
-        );
-      }
-      passageDao.replaceForSource(id, passages);
-      sourceDao.update(id, { status: "ready", warnings, ...progress });
-      retrievalService.requestSource(id);
-    });
+  async function crawl(id: string, url: string, signal: AbortSignal, progress: Progress): Promise<CrawlResult> {
+    const writeProgress = createProgressWriter(id, progress);
+    let isCrawling = true;
+    try {
+      return await crawler.crawl(url, {
+        signal,
+        // A page can still arrive after a crawl has ended at its time limit, has failed or was aborted.
+        onProgress: (found, read) => {
+          if (isCrawling && !signal.aborted) writeProgress(found, read);
+        },
+      });
+    } finally {
+      isCrawling = false;
+    }
+  }
+
+  /**
+   * Gives the source its new passages. If that fails, nothing of it is stored but the failure. An error must not leave
+   * here while the failure can be stored: the job would never end, and no other website would be read.
+   */
+  function storeReading(id: string, reading: Reading, progress: Progress): void {
+    try {
+      sourceDao.inTransaction(() => replacePassages(id, reading, progress));
+    } catch (error) {
+      logFailure("knowledge.crawl_failed", error, { sourceId: id });
+      recordFailure(id, error, progress);
+    }
+  }
+
+  function replacePassages(id: string, { passages, warnings }: Reading, progress: Progress): void {
+    const replacedCount = sourceDao.get(id)?.passageCount ?? 0;
+    if (passageDao.countAll() - replacedCount + passages.length > MAX_PASSAGES_IN_TOTAL) {
+      const limit = MAX_PASSAGES_IN_TOTAL.toLocaleString("en-US");
+      throw new UnusablePagesError(
+        `All sources together can hold at most ${limit} passages, and this website would pass that limit`,
+      );
+    }
+    passageDao.replaceForSource(id, passages);
+    sourceDao.update(id, { status: "ready", error: null, warnings, ...progress });
+    // Last, because it also changes what is in memory, which a rollback does not undo.
+    retrievalService.requestSource(id);
   }
 
   /** Writes to the database at most once a second, however many pages are read. */
-  function createProgressWriter(id: string, signal: AbortSignal, progress: Progress) {
+  function createProgressWriter(id: string, progress: Progress) {
     let writtenAt = -Infinity;
     return (pagesFound: number, pagesRead: number): void => {
       const now = performance.now();
-      // The same goes for one that has failed or was aborted.
-      if (signal.aborted || current?.abort.signal !== signal) return;
       Object.assign(progress, { pagesFound, pagesRead });
       if (now - writtenAt < PROGRESS_INTERVAL_MS) return;
       writtenAt = now;
@@ -135,7 +158,6 @@ export function createSourceJobService({
 
   /** A source that has passages from an earlier reading stays in use. */
   function recordFailure(id: string, error: unknown, progress: Progress): void {
-    logFailure("knowledge.crawl_failed", error, { sourceId: id });
     const source = sourceDao.get(id);
     if (!source) return;
     const reason = describeFailure(error);
@@ -154,29 +176,40 @@ export function createSourceJobService({
     });
   }
 
+  /**
+   * Makes the queue and the sources agree: what the last run of the server did not finish is read from the beginning.
+   * An unfinished source has no job when it comes from a version without the table of jobs.
+   */
+  function prepare(): void {
+    sourceDao.inTransaction(() => {
+      const ids = sourceDao.listUnfinishedIds();
+      for (const id of ids) sourceDao.setState(id, WAITING);
+      jobService.addMissing(KIND, ids);
+    });
+  }
+
+  jobService.register(KIND, {
+    run: ({ key }, signal) => read(key, signal),
+    retryWaitMs: () => undefined,
+    onStop: "abort",
+    prepare,
+  });
+
   return {
     /** Whether the source is waiting for its turn or being read. */
-    isPending,
+    isPending(id: string): boolean {
+      return jobService.has(KIND, id);
+    },
 
-    /** Marks the source as waiting and reads it when it is its turn. Does nothing if it is already pending. */
+    /** Marks the source as waiting and queues it. Call it in a transaction, and not for a source that is pending. */
     enqueue(id: string): void {
-      if (isPending(id)) return;
-      sourceDao.setState(id, { status: "waiting", error: null, pagesFound: 0, pagesRead: 0 });
-      queue.push(id);
-      void run();
+      sourceDao.setState(id, WAITING);
+      jobService.enqueue(KIND, id);
     },
 
-    /** Call after deleting a source. */
+    /** Call it in the transaction that deletes the source. */
     cancel(id: string): void {
-      const position = queue.indexOf(id);
-      if (position >= 0) queue.splice(position, 1);
-      if (current?.id === id) current.abort.abort();
-    },
-
-    /** Ends the reading for good. What is unfinished stays so in the database, to be read at the next start. */
-    stop(): void {
-      isStopped = true;
-      current?.abort.abort();
+      jobService.cancel(KIND, id);
     },
   };
 }

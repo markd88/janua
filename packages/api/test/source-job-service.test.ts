@@ -3,10 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CrawlError } from "../src/clients/crawler/crawler-client.js";
 import { htmlToText } from "../src/clients/crawler/html-to-text.js";
 import { closeDatabase, openDatabase } from "../src/db/database.js";
+import type { Job } from "../src/job/job-types.js";
 import { createPassageDao } from "../src/knowledge/passage-dao.js";
 import { createSourceDao } from "../src/knowledge/source-dao.js";
 import { FakeCrawler, fakePage } from "./fake-crawler.js";
 import { FakeEmbedder } from "./fake-embedder.js";
+import { createFakeJobClock } from "./fake-job-clock.js";
+import { submitLead } from "./lead-fixtures.js";
 import { createTestApp, type TestAppOverrides } from "./test-app.js";
 
 const URL = "https://spa.example/";
@@ -16,7 +19,7 @@ const SAUNA = fakePage("/sauna", "A sauna costs $20.");
 function setUp(overrides: TestAppOverrides = {}) {
   const crawler = new FakeCrawler();
   const { db, services } = createTestApp({ crawler, ...overrides });
-  const { sourceService, knowledgeService } = services;
+  const { jobService, sourceService, knowledgeService } = services;
   const sourceDao = createSourceDao(db);
   const passageDao = createPassageDao(db);
 
@@ -35,15 +38,21 @@ function setUp(overrides: TestAppOverrides = {}) {
     });
   /** A website that was read, with the given pages. */
   const addRead = async (pages = [MASSAGE], url = URL) => {
+    const index = crawler.crawls.length;
     const { id } = sourceService.addWebsite(url);
-    const started = await crawl(crawler.crawls.length - 1);
+    const started = await crawl(index);
     started.finish(pages);
     return settled(id);
   };
+  /** The websites that are still to be read. */
+  const jobs = () =>
+    db.$client.prepare("SELECT key, attempts FROM jobs WHERE kind = 'source_read' ORDER BY rowid").all() as Array<
+      Pick<Job, "key" | "attempts">
+    >;
   const find = (question: string) => passageDao.searchByWords(question, 20).map(({ passage }) => passage.content);
   return {
-    ...{ db, crawler, sourceService, knowledgeService, sourceDao, passageDao },
-    ...{ crawl, source, settled, addRead, find },
+    ...{ db, crawler, jobService, sourceService, knowledgeService, sourceDao, passageDao },
+    ...{ crawl, source, settled, jobs, addRead, find },
   };
 }
 
@@ -219,13 +228,12 @@ describe("reading a website", () => {
   });
 
   it("keeps the first 2,000 passages of a website, and says so", async () => {
-    const { addRead, sourceService } = setUp();
+    const { addRead } = setUp();
 
     const { status, passageCount, warnings } = await addRead([manyPassages(1_999), manyPassages(3, "More")]);
 
     expect({ status, passageCount }).toEqual({ status: "ready", passageCount: 2_000 });
     expect(warnings).toEqual(["Only the first 2,000 passages of this website are used"]);
-    sourceService.stop();
   });
 
   it("gives no such warning for exactly 2,000 passages", async () => {
@@ -305,7 +313,9 @@ describe("reading a website", () => {
 
   it("stores no passages when it cannot queue the making of their vectors", async () => {
     const { db, sourceService, crawl, settled, passageDao } = setUp({ llm: new FakeEmbedder() });
-    db.run(sql`CREATE TRIGGER fail BEFORE INSERT ON jobs BEGIN SELECT RAISE(ABORT, 'full'); END`);
+    db.run(
+      sql`CREATE TRIGGER fail BEFORE INSERT ON jobs WHEN NEW.kind = 'embedding' BEGIN SELECT RAISE(ABORT, 'full'); END`,
+    );
     const { id } = sourceService.addWebsite(URL);
 
     (await crawl(0)).finish([MASSAGE]);
@@ -327,6 +337,126 @@ describe("reading a website", () => {
     sourceService.recrawl(id);
     await crawl(1);
     expect(knowledgeService.demoLeftOut()).toBe(true);
+  });
+});
+
+describe("the job of a website", () => {
+  it("is there from the moment the website is added until it is read", async () => {
+    const { sourceService, crawl, settled, jobs } = setUp();
+
+    const { id } = sourceService.addWebsite(URL);
+    expect(jobs()).toEqual([{ key: id, attempts: 0 }]);
+    const { finish } = await crawl(0);
+    expect(jobs()).toEqual([{ key: id, attempts: 0 }]);
+    finish([MASSAGE]);
+    await settled(id);
+
+    expect(jobs()).toEqual([]);
+  });
+
+  it("ends when the website could not be read, so that Janua does not try again by itself", async () => {
+    const { sourceService, crawl, settled, jobs } = setUp();
+    const { id } = sourceService.addWebsite(URL);
+
+    (await crawl(0)).fail(new CrawlError("The site did not answer"));
+
+    expect((await settled(id)).status).toBe("failed");
+    expect(jobs()).toEqual([]);
+  });
+
+  it("is stored together with the website, or neither is", () => {
+    const { db, sourceService, sourceDao } = setUp();
+    db.run(sql`CREATE TRIGGER refuse BEFORE INSERT ON jobs BEGIN SELECT RAISE(ABORT, 'full'); END`);
+
+    expect(() => sourceService.addWebsite(URL)).toThrow();
+
+    expect(sourceDao.list()).toEqual([]);
+  });
+
+  it("is stored together with the new status when a website is read again, or neither is", async () => {
+    const { db, addRead, sourceService, source } = setUp();
+    const { id } = await addRead();
+    db.run(sql`CREATE TRIGGER refuse BEFORE INSERT ON jobs BEGIN SELECT RAISE(ABORT, 'full'); END`);
+
+    expect(() => sourceService.recrawl(id)).toThrow();
+
+    expect(source(id).status).toBe("ready");
+  });
+
+  it("is deleted together with the website", async () => {
+    const { sourceService, crawl, jobs } = setUp();
+    const ids = ["a", "b"].map((name) => sourceService.addWebsite(`https://${name}.example/`).id);
+    await crawl(0);
+
+    for (const id of ids) sourceService.delete(id);
+
+    expect(jobs()).toEqual([]);
+  });
+
+  it("does not hold up a lead", async () => {
+    const notify = vi.fn(async () => undefined);
+    const crawler = new FakeCrawler();
+    const { app, services } = createTestApp({
+      crawler,
+      notify,
+      env: { JANUA_LEAD_WEBHOOK_URL: "https://hooks.example/leads" },
+    });
+    services.sourceService.addWebsite(URL);
+    await vi.waitFor(() => expect(crawler.crawls).toHaveLength(1));
+
+    await submitLead(app, { conversationId: "conv_1", name: "Ada", message: "Call me" });
+    await services.jobService.whenIdle("lead_delivery");
+
+    expect(notify).toHaveBeenCalledTimes(1);
+  });
+
+  it("stores the result later, without reading again, when neither it nor a failure can be stored at first", async () => {
+    const time = createFakeJobClock();
+    const { db, crawler, sourceService, crawl, source, settled, jobs } = setUp({ jobClock: time.clock });
+    const { id } = sourceService.addWebsite(URL);
+    const { finish } = await crawl(0);
+    db.run(sql`CREATE TRIGGER fail BEFORE UPDATE ON knowledge_sources BEGIN SELECT RAISE(ABORT, 'full'); END`);
+
+    finish([MASSAGE]);
+    await time.advance(9_999);
+    expect(source(id)).toMatchObject({ status: "reading", passageCount: 0 });
+    expect(jobs()).toEqual([{ key: id, attempts: 0 }]);
+
+    db.run(sql`DROP TRIGGER fail`);
+    await time.advance(1);
+    expect(await settled(id)).toMatchObject({ status: "ready", passageCount: 1 });
+    expect(crawler.crawls).toHaveLength(1);
+    expect(jobs()).toEqual([]);
+  });
+
+  it("waits without holding up the next website when the website cannot be loaded", async () => {
+    const { db, sourceService, crawl, settled, jobs } = setUp();
+    const [, broken, next] = ["a", "b", "c"].map((name) => sourceService.addWebsite(`https://${name}.example/`).id);
+    const { finish } = await crawl(0);
+    db.run(sql`UPDATE knowledge_sources SET warnings = 'not JSON' WHERE id = ${broken}`);
+
+    finish([MASSAGE]);
+    const { url, finish: finishNext } = await crawl(1);
+    expect(url).toBe("https://c.example/");
+    finishNext([SAUNA]);
+
+    expect((await settled(next)).status).toBe("ready");
+    expect(jobs()).toEqual([{ key: broken, attempts: 1 }]);
+  });
+
+  it("does not stop the next website when the website was deleted by another program", async () => {
+    const { db, sourceService, crawl, settled, jobs } = setUp();
+    const gone = sourceService.addWebsite("https://gone.example/");
+    db.run(sql`DELETE FROM knowledge_sources WHERE id = ${gone.id}`);
+    const next = sourceService.addWebsite("https://next.example/");
+
+    const { url, finish } = await crawl(0);
+    expect(url).toBe("https://next.example/");
+    finish([MASSAGE]);
+
+    expect((await settled(next.id)).status).toBe("ready");
+    expect(jobs()).toEqual([]);
+    expect(log).not.toHaveBeenCalled();
   });
 });
 
@@ -480,7 +610,7 @@ describe("stopping and starting the server", () => {
     const { signal, progress } = await before.crawl(0);
     progress(9, 4);
 
-    before.sourceService.stop();
+    void before.jobService.stop();
     expect(signal.aborted).toBe(true);
     await settle();
     expect(before.crawler.crawls).toHaveLength(1);
@@ -488,7 +618,6 @@ describe("stopping and starting the server", () => {
     expect(log).not.toHaveBeenCalled();
 
     const after = setUp({ db });
-    after.sourceService.resumeUnfinished();
     (await after.crawl(0)).finish([MASSAGE]);
     (await after.crawl(1)).finish([SAUNA]);
     await after.settled(second.id);
@@ -497,20 +626,21 @@ describe("stopping and starting the server", () => {
   });
 
   it("logs a database error when it looks for unfinished websites, and does not throw", () => {
-    const { db, sourceService } = setUp();
+    const { db, jobService } = setUp();
     closeDatabase(db);
 
-    expect(() => sourceService.resumeUnfinished()).not.toThrow();
+    expect(() => jobService.start()).not.toThrow();
 
-    expect(log.mock.calls.join()).toContain("knowledge.resume_failed");
+    const lines = log.mock.calls.map(([line]) => JSON.parse(String(line)) as object);
+    expect(lines).toContainEqual(expect.objectContaining({ event: "job.interrupted", kind: "source_read" }));
   });
 
   it("does not touch the database after it was stopped", async () => {
-    const { db, sourceService, crawl } = setUp();
+    const { db, jobService, sourceService, crawl } = setUp();
     sourceService.addWebsite(URL);
     const { progress } = await crawl(0);
 
-    sourceService.stop();
+    void jobService.stop();
     closeDatabase(db);
     progress(2, 1);
 
@@ -524,23 +654,42 @@ describe("stopping and starting the server", () => {
     const { id } = await before.addRead();
     before.sourceService.recrawl(id);
     (await before.crawl(1)).progress(9, 4);
-    before.sourceService.stop();
+    void before.jobService.stop();
 
     const after = setUp({ db });
     const other = after.sourceService.addWebsite("https://other.example/");
-    const { finish } = await after.crawl(0);
-    after.sourceService.resumeUnfinished();
     expect(after.source(id)).toMatchObject({ status: "waiting", pagesFound: 0, pagesRead: 0, passageCount: 1 });
     expect(after.find("massage")).toHaveLength(1);
 
-    finish([SAUNA]);
-    (await after.crawl(1)).fail(new CrawlError("It did not answer"));
+    (await after.crawl(0)).fail(new CrawlError("It did not answer"));
     expect(await after.settled(id)).toMatchObject({
       status: "ready",
       passageCount: 1,
       warnings: ["The last re-crawl failed: It did not answer"],
     });
-    expect(after.source(other.id).status).toBe("ready");
+    (await after.crawl(1)).finish([SAUNA]);
+    expect((await after.settled(other.id)).status).toBe("ready");
     expect(after.crawler.crawls).toHaveLength(2);
+  });
+
+  it("gives every unfinished website a job at the start, the one being read first", async () => {
+    const db = openDatabase(":memory:");
+    const sourceDao = createSourceDao(db);
+    // As a version without the table of jobs left them.
+    const add = (name: string, status: "waiting" | "reading" | "ready") =>
+      sourceDao.create({ type: "website", name, url: `https://${name}.example/`, status }).id;
+    const waiting = add("waiting", "waiting");
+    const reading = add("reading", "reading");
+    add("ready", "ready");
+    sourceDao.setState(reading, { pagesFound: 9, pagesRead: 4 });
+
+    const { crawl, crawler, source, settled } = setUp({ db });
+    (await crawl(0)).finish([MASSAGE]);
+    await settled(reading);
+    (await crawl(1)).finish([SAUNA]);
+    await settled(waiting);
+
+    expect(crawler.crawls.map(({ url }) => url)).toEqual(["https://reading.example/", "https://waiting.example/"]);
+    expect(source(reading)).toMatchObject({ status: "ready", pagesFound: 1, pagesRead: 1 });
   });
 });

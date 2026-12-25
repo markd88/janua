@@ -42,6 +42,10 @@ function setUp(
     ...{ knowledgeDao, passageDao, sourceDao, jobService },
     ...{ llm, minSimilarity },
   });
+  const sourceService = createSourceService({
+    ...{ sourceDao, passageDao, retrievalService, jobService },
+    crawler: new FakeCrawler(),
+  });
   if (isStarted) jobService.start();
   return {
     db,
@@ -55,7 +59,7 @@ function setUp(
     sourceDao,
     passageDao,
     retrievalService,
-    sourceService: createSourceService({ sourceDao, passageDao, retrievalService, crawler: new FakeCrawler() }),
+    sourceService,
     knowledgeService: createKnowledgeService({
       businessInfoDao: createBusinessInfoDao(db),
       knowledgeDao,

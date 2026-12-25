@@ -99,7 +99,7 @@ export function createServices({
     passageDao,
     retrievalService,
   });
-  const sourceService = createSourceService({ sourceDao, passageDao, retrievalService, crawler });
+  const sourceService = createSourceService({ sourceDao, passageDao, retrievalService, jobService, crawler });
   const siteService = createSiteService({ settingsDao: createSettingsDao(db), knowledgeService, config });
   const conversationService = createConversationService({ conversationDao: createConversationDao(db), siteService });
   const leadDao = createLeadDao(db);
