@@ -449,6 +449,47 @@ export type SaveAssistantSettingsResponses = {
 
 export type SaveAssistantSettingsResponse = SaveAssistantSettingsResponses[keyof SaveAssistantSettingsResponses];
 
+export type DownloadBackupData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/admin/backup';
+};
+
+export type DownloadBackupErrors = {
+    /**
+     * The site token, session, API key or password is missing or wrong.
+     */
+    401: Error;
+    /**
+     * The request comes from another origin.
+     */
+    403: Error;
+    /**
+     * The server cannot do this at the moment, or is not set up for it.
+     */
+    409: Error;
+    /**
+     * Too many requests. The X-RateLimit-Reset header says when to try again.
+     */
+    429: Error;
+    /**
+     * Unexpected server error.
+     */
+    500: Error;
+};
+
+export type DownloadBackupError = DownloadBackupErrors[keyof DownloadBackupErrors];
+
+export type DownloadBackupResponses = {
+    /**
+     * A SQLite database, as an attachment named janua-backup-YYYYMMDD-HHmmss.db (the time in UTC).
+     */
+    200: Blob | File;
+};
+
+export type DownloadBackupResponse = DownloadBackupResponses[keyof DownloadBackupResponses];
+
 export type GetBusinessInfoData = {
     body?: never;
     path?: never;
@@ -1462,7 +1503,7 @@ export type NotifyLeadErrors = {
      */
     404: Error;
     /**
-     * The server is not set up for this request.
+     * The server cannot do this at the moment, or is not set up for it.
      */
     409: Error;
     /**

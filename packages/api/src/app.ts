@@ -8,6 +8,9 @@ import {
 } from "./admin-auth/admin-auth-api.js";
 import { createAdminAuthDao } from "./admin-auth/admin-auth-dao.js";
 import { createAdminAuthService } from "./admin-auth/admin-auth-service.js";
+import { createBackupApi } from "./backup/backup-api.js";
+import { createBackupDao } from "./backup/backup-dao.js";
+import { createBackupService } from "./backup/backup-service.js";
 import { createAssistantSettingsApi } from "./chat/assistant-settings-api.js";
 import { createAssistantSettingsDao } from "./chat/assistant-settings-dao.js";
 import { createAssistantSettingsService } from "./chat/assistant-settings-service.js";
@@ -67,7 +70,7 @@ export interface AppDependencies {
   notify?: LeadNotifier;
   /** When background work runs, and is tried again. Tests replace it. */
   jobClock?: JobClock;
-  /** The time by which days are counted. Tests replace it. */
+  /** The time by which days are counted and backups are named. Tests replace it. */
   now?: () => Date;
   /** Reads the pages of websites. Tests replace it. */
   crawler?: Crawler;
@@ -160,6 +163,7 @@ export function createServices({
     config,
     trace,
   });
+  const backupService = createBackupService({ backupDao: createBackupDao(db), dataDir: config.dataDir, now });
   return {
     jobService,
     adminAuthService,
@@ -172,6 +176,7 @@ export function createServices({
     leadService,
     assistantSettingsService,
     chatService,
+    backupService,
   };
 }
 
@@ -181,7 +186,7 @@ export function createApp(dependencies: AppDependencies, services = createServic
   const { rateLimit, chatRateLimit, adminRateLimit, adminLoginRateLimit } = config;
   const { jobService, adminAuthService, knowledgeService, sourceService, siteService } = services;
   const { conversationService, leadSettingsService, leadService } = services;
-  const { assistantSettingsService, chatService } = services;
+  const { assistantSettingsService, chatService, backupService } = services;
   adminAuthService.ensureAccount();
   knowledgeService.ensureDemoContent();
   leadSettingsService.adoptOldWebhookUrl(config.oldSettings.webhookUrl);
@@ -190,6 +195,7 @@ export function createApp(dependencies: AppDependencies, services = createServic
   siteService.getWidgetSettings();
   leadSettingsService.getWebhookUrl();
   assistantSettingsService.get();
+  backupService.removeLeftovers();
 
   const app = createApiRouter();
   registerErrorHandler(app);
@@ -229,5 +235,6 @@ export function createApp(dependencies: AppDependencies, services = createServic
   app.route("/", createAssistantSettingsApi({ assistantSettingsService }));
   app.route("/", createChatApi({ chatService }));
   app.route("/", createJobApi({ jobService }));
+  app.route("/", createBackupApi({ backupService }));
   return app;
 }

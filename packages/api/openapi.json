@@ -1453,6 +1453,90 @@
         ]
       }
     },
+    "/api/admin/backup": {
+      "get": {
+        "description": "Holds secrets: visitors' details, the address that leads are sent to, and the Admin's password hash. The answer starts when the copy is complete. Answers 409 while another backup is being made or downloaded.",
+        "operationId": "downloadBackup",
+        "responses": {
+          "200": {
+            "content": {
+              "application/vnd.sqlite3": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "A SQLite database, as an attachment named janua-backup-YYYYMMDD-HHmmss.db (the time in UTC)."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The site token, session, API key or password is missing or wrong."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request comes from another origin."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The server cannot do this at the moment, or is not set up for it."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Too many requests. The X-RateLimit-Reset header says when to try again."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unexpected server error."
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "adminApiKey": []
+          },
+          {
+            "adminBearer": []
+          }
+        ],
+        "summary": "Download a copy of the database",
+        "tags": [
+          "Backup"
+        ]
+      }
+    },
     "/api/admin/business-info": {
       "get": {
         "operationId": "getBusinessInfo",
@@ -3741,7 +3825,7 @@
                 }
               }
             },
-            "description": "The server is not set up for this request."
+            "description": "The server cannot do this at the moment, or is not set up for it."
           },
           "429": {
             "content": {

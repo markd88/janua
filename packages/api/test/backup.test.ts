@@ -1,0 +1,251 @@
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import http, { type IncomingMessage } from "node:http";
+import type { AddressInfo } from "node:net";
+import { join } from "node:path";
+import { serve } from "@hono/node-server";
+import SqliteDatabase from "better-sqlite3";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
+import type { AppConfig } from "../src/common/config/config-types.js";
+import { openDatabase, type Database } from "../src/db/database.js";
+import { adminHeaders, createTestApp, testConfig, TEST_ADMIN_API_KEY } from "./test-app.js";
+
+const PATH = "/api/admin/backup";
+const init = { headers: adminHeaders() };
+
+/** A database in a file, as on a server, that takes many steps to copy. */
+function createServer() {
+  const config = testConfig({ JANUA_ADMIN_API_KEY: TEST_ADMIN_API_KEY });
+  const db = openDatabase(config.databasePath);
+  onTestFinished(() => void db.$client.close());
+  const insert = db.$client.prepare("INSERT INTO settings (key, value) VALUES (?, ?)");
+  db.$client.transaction(() => {
+    for (let index = 0; index < 1_000; index += 1) insert.run(`filler_${index}`, "x".repeat(4_000));
+  })();
+  return { ...createTestApp({ config, db }), config };
+}
+
+type Copy = Database["$client"]["backup"];
+type Progress = Parameters<NonNullable<NonNullable<Parameters<Copy>[1]>["progress"]>>[0];
+
+const HOLD = 0;
+
+/**
+ * Calls `onStep` after each step of the real copy. The next step copies as many pages as it returns, so `HOLD` keeps
+ * the copy where it is. What it throws makes the copy fail there.
+ */
+function watchCopy(db: Database, onStep: (progress: Progress) => number | void) {
+  const copy: Copy = db.$client.backup.bind(db.$client);
+  return vi.spyOn(db.$client, "backup").mockImplementation((path, options) =>
+    copy(path, {
+      progress: (progress) => {
+        const pages = options?.progress?.(progress) ?? 100;
+        return onStep(progress) ?? pages;
+      },
+    }),
+  );
+}
+
+const isHalfway = ({ totalPages, remainingPages }: Progress) => remainingPages < totalPages / 2;
+
+function temporaryFiles({ dataDir }: AppConfig): string[] {
+  return existsSync(join(dataDir, "tmp")) ? readdirSync(join(dataDir, "tmp")) : [];
+}
+
+function openCopy(content: ArrayBuffer | Buffer): SqliteDatabase.Database {
+  const { dataDir } = testConfig();
+  mkdirSync(dataDir, { recursive: true });
+  const file = join(dataDir, "copy.db");
+  writeFileSync(file, new Uint8Array(content));
+  const copy = new SqliteDatabase(file);
+  onTestFinished(() => void copy.close());
+  return copy;
+}
+
+function submitLead(app: ReturnType<typeof createTestApp>["app"], name: string) {
+  const ids = { conversationId: `conversation-${name}`, visitorId: `visitor-${name}` };
+  return app.request("/api/lead", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ siteToken: "dev-site-token", ...ids, name, email: `${name}@example.com`, message: "Hi" }),
+  });
+}
+
+function captureLog() {
+  const lines: string[] = [];
+  vi.spyOn(console, "error").mockImplementation((line: unknown) => void lines.push(String(line)));
+  onTestFinished(() => void vi.restoreAllMocks());
+  return lines;
+}
+
+async function listen(app: ReturnType<typeof createTestApp>["app"]): Promise<number> {
+  const server = serve({ port: 0, hostname: "127.0.0.1", fetch: app.fetch });
+  onTestFinished(() => void server.close());
+  await new Promise((resolve) => server.once("listening", resolve));
+  return (server.address() as AddressInfo).port;
+}
+
+describe("the backup", () => {
+  it("is a database with the data of this one, also when leads arrive while it is made", async () => {
+    const { app, db } = createServer();
+    expect((await submitLead(app, "before")).status).toBe(201);
+    const order: string[] = [];
+    let during: Promise<void> | undefined;
+    watchCopy(db, (progress) => {
+      if (!isHalfway(progress)) return;
+      during ??= submitLead(app, "during").then(({ status }) => void order.push(`lead ${status}`));
+      if (order.length === 0) return HOLD;
+    });
+
+    const response = await app.request(PATH, init);
+    order.push(`backup ${response.status}`);
+    const copy = openCopy(await response.arrayBuffer());
+
+    // The server went on answering.
+    expect(order).toEqual(["lead 201", "backup 200"]);
+    expect(copy.pragma("integrity_check", { simple: true })).toBe("ok");
+    expect(copy.prepare("SELECT count(*) FROM settings WHERE key LIKE 'filler_%'").pluck().get()).toBe(1_000);
+    expect(copy.prepare("SELECT name FROM leads ORDER BY name").pluck().all()).toEqual(["before", "during"]);
+  });
+
+  it("is sent as a file that is never cached, and says nothing about the server's folders", async () => {
+    const { app, config } = createTestApp({ now: () => new Date("2026-03-04T05:06:07.890Z") });
+
+    const response = await app.request(PATH, init);
+    const content = Buffer.from(await response.arrayBuffer());
+
+    expect(Object.fromEntries(response.headers)).toMatchObject({
+      "content-type": "application/vnd.sqlite3",
+      "content-disposition": 'attachment; filename="janua-backup-20260304-050607.db"',
+      "cache-control": "no-store",
+      "content-length": String(content.length),
+    });
+    expect(JSON.stringify([...response.headers])).not.toContain(config.dataDir);
+    expect(content.includes(config.dataDir)).toBe(false);
+    expect(temporaryFiles(config)).toEqual([]);
+  });
+
+  it("is refused without a login, and nothing is made", async () => {
+    const { app, db, config } = createTestApp();
+    const copy = watchCopy(db, () => {});
+
+    const response = await app.request(PATH);
+
+    expect(response.status).toBe(401);
+    expect((await response.json()).error.code).toBe("AUTH_INVALID");
+    expect(copy).not.toHaveBeenCalled();
+    expect(existsSync(join(config.dataDir, "tmp"))).toBe(false);
+  });
+
+  it("is not made for a request that wants only the headers", async () => {
+    const { app, db } = createTestApp();
+    const copy = watchCopy(db, () => {});
+
+    const response = await app.request(PATH, { ...init, method: "HEAD" });
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(copy).not.toHaveBeenCalled();
+    expect((await app.request(PATH, init)).status).toBe(200);
+  });
+});
+
+describe("a second request for a backup", () => {
+  it("gets a 409 while the first one is made", async () => {
+    const { app } = createServer();
+
+    const responses = await Promise.all([app.request(PATH, init), app.request(PATH, init)]);
+
+    expect(responses.map(({ status }) => status)).toEqual([200, 409]);
+    expect(await responses[1].json()).toEqual({
+      error: { code: "CONFLICT", message: "Another backup is being made or downloaded. Try again when it is done." },
+    });
+  });
+
+  it("gets a 409 while the first one is sent, and a file afterwards", async () => {
+    const { app, config } = createServer();
+    const first = await app.request(PATH, init);
+
+    expect((await app.request(PATH, init)).status).toBe(409);
+    expect(temporaryFiles(config)).toHaveLength(1);
+
+    await first.arrayBuffer();
+    expect((await app.request(PATH, init)).status).toBe(200);
+  });
+});
+
+describe("the temporary file of a backup", () => {
+  it("is removed when the client goes away in the middle of the download", async () => {
+    const { app, config } = createServer();
+    const port = await listen(app);
+    const request = http.get({ port, host: "127.0.0.1", path: PATH, headers: adminHeaders() });
+    const response = await new Promise<IncomingMessage>((resolve) => request.once("response", resolve));
+    expect(response.headers["content-length"]).toMatch(/^\d{7,}$/);
+    expect(temporaryFiles(config)).toHaveLength(1);
+
+    request.destroy();
+
+    await vi.waitFor(() => expect(temporaryFiles(config)).toEqual([]));
+    expect((await app.request(PATH, init)).status).toBe(200);
+  });
+
+  it("is removed when the client goes away while the backup is made, which ends the copy", async () => {
+    const { app, db, config } = createServer();
+    const log = captureLog();
+    const port = await listen(app);
+    // The copy never ends by itself.
+    watchCopy(db, (progress) => {
+      if (!isHalfway(progress)) return;
+      request.destroy();
+      return HOLD;
+    });
+    const request = http.get({ port, host: "127.0.0.1", path: PATH, headers: adminHeaders() });
+    request.on("error", () => {});
+    await new Promise((resolve) => request.once("close", resolve));
+
+    await vi.waitFor(() => expect(temporaryFiles(config)).toEqual([]));
+    vi.mocked(db.$client.backup).mockRestore();
+    expect((await app.request(PATH, init)).status).toBe(200);
+    expect(log).toEqual([]);
+  });
+
+  it("is removed when the copy fails, which the log says without a path", async () => {
+    const { app, db, config } = createServer();
+    const log = captureLog();
+    let filesHalfway: string[] = [];
+    watchCopy(db, (progress) => {
+      if (!isHalfway(progress)) return;
+      filesHalfway = temporaryFiles(config);
+      throw new SqliteDatabase.SqliteError(`database or disk is full: ${config.dataDir}`, "SQLITE_FULL");
+    });
+
+    const response = await app.request(PATH, init);
+
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({
+      error: {
+        code: "SERVER_ERROR",
+        message: "The backup could not be made. Check that the server's disk has enough free space, then try again.",
+      },
+    });
+    expect(filesHalfway).toHaveLength(1);
+    expect(temporaryFiles(config)).toEqual([]);
+    expect(log.map((line) => JSON.parse(line))).toEqual([
+      { ts: expect.any(String), level: "error", event: "backup.failed", errorType: "SqliteError", code: "SQLITE_FULL" },
+    ]);
+
+    vi.mocked(db.$client.backup).mockRestore();
+    expect((await app.request(PATH, init)).status).toBe(200);
+  });
+
+  it("is removed at startup when the last run left it, and nothing else is", async () => {
+    const config = testConfig();
+    const folder = join(config.dataDir, "tmp");
+    mkdirSync(join(folder, "janua-backup-a1b2c3"), { recursive: true });
+    writeFileSync(join(folder, "janua-backup-a1b2c3", "janua.db"), "half a copy");
+    writeFileSync(join(folder, "notes.txt"), "not Janua's");
+
+    createTestApp({ config });
+
+    expect(temporaryFiles(config)).toEqual(["notes.txt"]);
+  });
+});
