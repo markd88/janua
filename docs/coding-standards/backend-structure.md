@@ -119,4 +119,4 @@ The schema changes only through generated migrations, because the server applies
 2. Run `pnpm --filter @janua/api db:generate`.
 3. Read the generated SQL in `packages/api/src/db/migrations/`, and commit it with its `meta/` files.
 
-Do not edit a migration that has been pushed: databases that already ran it will not run it again. `openDatabase` applies pending migrations, so there is no separate migration step when developing or deploying.
+Do not edit a migration that has been pushed: databases that already ran it will not run it again. Do not change its `when` in `meta/_journal.json` either: by that, `openDatabase` recognises the migrations it knows, and it refuses a database with any other. `openDatabase` applies pending migrations, so there is no separate migration step when developing or deploying.

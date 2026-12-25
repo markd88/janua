@@ -9,6 +9,8 @@ import { Label } from "../../components/ui/label.js";
 import { z } from "../../lib/zod.js";
 import { useSaveLeadNotifications } from "./use-save-lead-notifications.js";
 
+const GUIDE_ADDRESS = "https://github.com/markd88/janua/blob/main/docs/using-janua.md#get-told-about-new-leads";
+
 const webhookSchema = z.object({ webhookUrl: z.string().trim().min(1, "Enter the address") });
 
 /** Sets or replaces the address for leads. The field never shows the one in use, which the server does not tell. */
@@ -50,9 +52,21 @@ export function WebhookForm({ hasWebhook, onSaved }: { hasWebhook: boolean; onSa
         />
         <FieldError id="webhook-address-error" message={fieldMessage} />
         <p id="webhook-address-help" className="text-sm text-muted-foreground">
-          {hasWebhook
-            ? "Paste a new address to replace the one in use."
-            : "Paste the webhook address from Slack, Discord or another service. The README has the steps."}
+          {hasWebhook ? (
+            "Paste a new address to replace the one in use."
+          ) : (
+            <>
+              Paste the webhook address from Slack, Discord or another service.{" "}
+              <a
+                className="underline underline-offset-3 hover:text-foreground"
+                href={GUIDE_ADDRESS}
+                target="_blank"
+                rel="noreferrer"
+              >
+                How to get one
+              </a>
+            </>
+          )}
         </p>
       </div>
       {error && !fieldMessage ? <ErrorMessage message={error.message} /> : null}

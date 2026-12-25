@@ -6,7 +6,7 @@ Janua stores everything in one SQLite database, `data/janua.db`: leads, conversa
 
 ## When to back up
 
-- Before every upgrade of Janua.
+- Before every [upgrade](upgrading.md) of Janua.
 - Regularly, as often as you can afford to lose what came in since the last one. Janua does not make backups by itself.
 - Keep a copy on another machine. A backup on the same disk is lost together with it.
 
@@ -207,7 +207,7 @@ What has come in since the restore is then not in Janua, but in the folder that 
 ### Restore into another version
 
 - **The same or a newer version of Janua** works. It updates the database when it starts. See the [changelog](../CHANGELOG.md) for exceptions. If you do not know which version made a backup, use the newest.
-- **An older version does not.** It does not know the changes that a newer one has made to the database. From 0.2.0 on, it says so in the log and stops, and leaves the database as it is. Versions before 0.2.0 may start all the same, and then fail later or store something wrong. To go back to an older version, use a backup from before the upgrade.
+- **An older version does not.** It does not know the changes that a newer one has made to the database. From 0.2.0 on, it says so in the log and stops, and leaves the database as it is. Versions before 0.2.0 may start all the same, and then fail later or store something wrong. [Going back to an older version](upgrading.md#go-back) takes a backup from before the upgrade.
 
 ## Without Docker Compose
 

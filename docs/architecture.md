@@ -283,4 +283,4 @@ The default model provider is `fake`. It returns a canned reply, so development 
 
 ## Where to go next
 
-[Backend structure](coding-standards/backend-structure.md) and [frontend structure](coding-standards/frontend-structure.md) say where code goes and what may import what. [Practices](coding-standards/practices.md) covers naming, errors, tests and dependencies.
+[Backend structure](coding-standards/backend-structure.md) and [frontend structure](coding-standards/frontend-structure.md) say where code goes and what may import what. [Practices](coding-standards/practices.md) covers naming, errors, tests and dependencies. For those who run Janua, the guides are [using Janua](using-janua.md), [going live](going-live.md), [configuration](configuration.md), [upgrading](upgrading.md) and [backup and restore](backup-and-restore.md).

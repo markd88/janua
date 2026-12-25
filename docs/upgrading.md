@@ -1,0 +1,112 @@
+# Upgrading
+
+Nothing upgrades by itself. You decide when, and you can go back if you made a backup first.
+
+- [Upgrade](#upgrade)
+- [Check the version](#check-the-version)
+- [Go back](#go-back)
+- [Janua says that the database is from a newer or different version](#janua-says-that-the-database-is-from-a-newer-or-different-version)
+- [From source](#from-source)
+- [Before 0.2.0](#before-020)
+
+Run the commands in the folder of Janua, on the machine that it runs on.
+
+## Upgrade
+
+1. **Read the [changelog](../CHANGELOG.md)**: `What you must do` of each version after yours.
+
+2. **Back up.** [Download a backup](backup-and-restore.md#download-a-backup), note the version that made it, and copy `.env` and the folder `config`. A new version can change the database when it starts, and that cannot be undone. The backup is the only way back.
+
+3. **Update the folder**, so that `docker-compose.yml` fits the new version:
+
+   ```bash
+   git pull --ff-only
+   ```
+
+4. **Get the new image and start it.** If `.env` has a `JANUA_VERSION`, change it to the version that you want first, or remove it to get the latest.
+
+   ```bash
+   docker compose pull && docker compose up -d --no-build
+   ```
+
+   If the pull fails, nothing has changed, and Janua goes on running as before. If it says `denied` or `not found`, there is no such image that you can get: check `JANUA_VERSION`, or [build from source](#from-source).
+
+5. [**Check the version**](#check-the-version), and look at your leads.
+
+Instead of steps 3 and 4, you can run `./scripts/quickstart.sh` again, if you installed Janua with it. It offers to update the folder, pulls the image, and keeps your settings. If it cannot pull, it says so and what it starts instead.
+
+## Check the version
+
+It is at the foot of the sidebar in the Admin, such as `Version 0.2.0`. If the sidebar is folded, unfold it. The log has it too, at each start:
+
+```bash
+docker compose logs app | grep "Janua .* is ready"
+```
+
+`(built from source)` after the number means that this is not a published image. Its code can differ from the version with that number.
+
+## Go back
+
+An older version does not know what a newer one has changed in the database. So you need the backup from before the upgrade, or an older one from the version that you go back to.
+
+**What came in since that backup is lost.** Open the `Lead Inbox` first and click `Export CSV`, to keep the leads.
+
+1. **Put the backup in place.** Do steps 1 to 3 of [Replace the database](backup-and-restore.md#replace-the-database), which stop Janua, move the current database away and copy the backup. Leave out step 4, because that would start the newer version.
+
+2. **Say which version you want**, in `.env`, without a `v`:
+
+   ```bash
+   JANUA_VERSION=0.2.0
+   ```
+
+3. **Get that version and start it**, with the same number in the command:
+
+   ```bash
+   docker pull ghcr.io/markd88/janua:0.2.0 && docker compose up -d --no-build
+   ```
+
+   Use this command as it is. After a pull that failed, `docker compose up -d` alone would build the code in this folder, which is the newer one, and give it the name of the old version. It would then update the database that you have just restored.
+
+4. [**Check the version**](#check-the-version).
+
+If the new version made you change `.env` or `config/agent-config.json`, put your copies of them back before step 2.
+
+The number in `.env` stays until you change it. To upgrade again later, change or remove it.
+
+## Janua says that the database is from a newer or different version
+
+Janua stops at the start, and `docker compose logs app` has a line such as this:
+
+```text
+Database error: The database /app/data/janua.db was made by a newer or different version of Janua. Start the version that last used it, or one that is based on it, or restore a backup from before the upgrade; see docs/upgrading.md. The database has 7 migrations, and Janua 0.2.0 knows 6.
+```
+
+It has not changed anything. This happens when you start an older version than before, or the original Janua after a fork with changes to the database of its own. It also happens when you ran the newest code from source and then pulled the last release. Do one of these:
+
+- **Go on with the newer version:** remove `JANUA_VERSION` from `.env`, or set it to the newer version, and do step 4 of [Upgrade](#upgrade). If you ran it from source, [build it again](#from-source).
+- **Stay with the older version:** [go back](#go-back) with a backup.
+
+## From source
+
+If you run your own changes, a fork or the newest code, build the image instead of pulling it. Upgrade as above, but with this in place of step 4:
+
+```bash
+docker compose up -d --build
+```
+
+Remove `JANUA_VERSION` from `.env` before, or the build gets the name of a version that it is not. For a fork, put its name into `docker-compose.yml` and `scripts/quickstart.sh`: the comments there say where.
+
+The build and the published image have the same name on your machine. So `docker compose pull` replaces your build, and the next `docker compose up -d` starts the published version. To change from source to the published image, that is all you have to do. If the code you ran was newer than the last release, that release can [refuse the database](#janua-says-that-the-database-is-from-a-newer-or-different-version).
+
+## Before 0.2.0
+
+**Upgrading from a version before 0.2.0:** the changelog has much to check, because many settings have moved. A database from before the first migration cannot be opened. Janua says at the start that it `was created by an earlier version of Janua and cannot be upgraded`, and what to do.
+
+**Going back to one:** there are no published images from before 0.2.0. You need the commit that you ran then, and a backup from it:
+
+```bash
+git checkout <commit>
+docker compose up -d --build
+```
+
+Put the backup in place first, as in step 1 of [Go back](#go-back). These versions do not notice a newer database: they start with it, and can then fail or store something wrong.
