@@ -8,7 +8,7 @@ import {
   UnsafeAddressError,
   type SafeFetchResponse,
 } from "../../common/net/safe-fetch.js";
-import { withTimeLimit } from "../../common/time/time-limit.js";
+import { isTimeout, withTimeLimit } from "../../common/time/time-limit.js";
 import { htmlToText, type PageText } from "./html-to-text.js";
 import { MarkupError, MarkupTimeoutError } from "./markup-util.js";
 import { isAtOrUnder, normalizeUrl, type CrawlScope } from "./normalize-url.js";
@@ -19,7 +19,8 @@ import { createWorkBudget } from "./work-budget.js";
 const MAX_DEPTH = 4;
 const MAX_PAGE_BYTES = 2 * 1024 * 1024;
 const PAGE_TIMEOUT_MS = 10_000;
-const CRAWL_TIMEOUT_MS = 5 * 60_000;
+/** After this long, a crawl returns what it has. */
+export const CRAWL_TIMEOUT_MS = 5 * 60_000;
 const MAX_CONCURRENT_REQUESTS = 2;
 const DEFAULT_REQUEST_INTERVAL_MS = 250;
 const MIN_PAGE_CHARACTERS = 200;
@@ -68,7 +69,7 @@ export class CrawlError extends Error {
   override name = "CrawlError";
 }
 
-interface CrawlerOptions {
+export interface CrawlerOptions {
   maxPages: number;
   allowPrivateNetwork: boolean;
   userAgent: string;
@@ -143,7 +144,7 @@ function createRun(start: URL, options: CrawlerOptions, hooks: CrawlHooks) {
       return;
     }
     // One level after the other, so that every page is reached on the shortest way.
-    let links = await followLinks(landed, page, signal);
+    let links = followLinks(landed, page);
     for (let depth = 1; depth <= MAX_DEPTH && links.length > 0; depth += 1) {
       links = await readPages(enqueue(links), depth < MAX_DEPTH, signal);
     }
@@ -169,7 +170,7 @@ function createRun(start: URL, options: CrawlerOptions, hooks: CrawlHooks) {
       seen.add(start.href).add(landed.href);
       queued = 1;
       reportProgress();
-      return { landed, page: await addPage(landed, 0, response.body, signal) };
+      return { landed, page: addPage(landed, 0, response.body) };
     } catch (error) {
       signal.throwIfAborted();
       if (error instanceof CrawlError) throw error;
@@ -201,17 +202,16 @@ function createRun(start: URL, options: CrawlerOptions, hooks: CrawlHooks) {
       if (!sitemap) continue;
 
       entriesLeft -= sitemap.pages.length + sitemap.sitemaps.length;
-      const pages = await findNewPages(sitemap.pages, undefined, signal);
+      const pages = findNewPages(sitemap.pages, undefined);
       for (const page of pages.found) listed.set(page.href, page);
       let isComplete = pages.isComplete;
 
-      const budget = createWorkBudget(signal, MAX_LINK_WORK_MS);
+      const budget = createWorkBudget(MAX_LINK_WORK_MS);
       for (const child of sitemap.sitemaps) {
         if (budget.isSpent()) {
           isComplete = false;
           break;
         }
-        if (budget.needsPause()) await budget.pause();
         const childUrl = normalizeUrl(child);
         if (childUrl?.host !== scope.host || sitemaps.has(childUrl.href)) continue;
         if (sitemaps.size >= MAX_SITEMAPS) {
@@ -233,7 +233,7 @@ function createRun(start: URL, options: CrawlerOptions, hooks: CrawlHooks) {
     async function readSitemap(url: URL, isRoot: boolean, signal: AbortSignal): Promise<Sitemap | undefined> {
       try {
         const response = await fetchPolitely(url.href, signal);
-        const sitemap = isSuccess(response.status) ? await parseSitemap(response.body, entriesLeft, signal) : undefined;
+        const sitemap = isSuccess(response.status) ? parseSitemap(response.body, entriesLeft) : undefined;
         // Most sites without a sitemap answer with an error or a page. One that an index lists should be there.
         if (sitemap || isRoot) return sitemap;
       } catch (error) {
@@ -251,17 +251,12 @@ function createRun(start: URL, options: CrawlerOptions, hooks: CrawlHooks) {
    * page limit, and when it has worked on them for too long: a website decides how many there are, and with its
    * robots.txt how long each takes.
    */
-  async function findNewPages(
-    addresses: string[],
-    base: string | undefined,
-    signal: AbortSignal,
-  ): Promise<{ found: URL[]; isComplete: boolean }> {
+  function findNewPages(addresses: string[], base: string | undefined): { found: URL[]; isComplete: boolean } {
     const found = new Map<string, URL>();
-    const budget = createWorkBudget(signal, MAX_LINK_WORK_MS);
+    const budget = createWorkBudget(MAX_LINK_WORK_MS);
     for (const address of addresses) {
       if (found.size > maxPages) break;
       if (budget.isSpent()) return { found: [...found.values()], isComplete: false };
-      if (budget.needsPause()) await budget.pause();
 
       const url = normalizeUrl(address, base);
       if (!url || seen.has(url.href) || found.has(url.href) || disallowed.has(url.href)) continue;
@@ -332,7 +327,7 @@ function createRun(start: URL, options: CrawlerOptions, hooks: CrawlHooks) {
       }
       const problem = problemOf(response);
       if (problem) return skip(url, problem);
-      page = await addPage(landed, position, response.body, signal);
+      page = addPage(landed, position, response.body);
     } catch (error) {
       signal.throwIfAborted();
       if (error instanceof MarkupTimeoutError) {
@@ -341,12 +336,12 @@ function createRun(start: URL, options: CrawlerOptions, hooks: CrawlHooks) {
       }
       return skip(url, describeFailure(error) ?? "it could not be read");
     }
-    return isFollowing ? followLinks(landed, page, signal) : [];
+    return isFollowing ? followLinks(landed, page) : [];
   }
 
   /** Keeps the page if it has enough text. */
-  async function addPage(url: URL, position: number, html: string, signal: AbortSignal): Promise<PageText> {
-    const page = await htmlToText(html, signal);
+  function addPage(url: URL, position: number, html: string): PageText {
+    const page = htmlToText(html);
     const { title, sections } = page;
     const characters = sections.reduce((sum, { heading, text }) => sum + heading.length + text.length, 0);
     if (characters < MIN_PAGE_CHARACTERS) {
@@ -360,12 +355,12 @@ function createRun(start: URL, options: CrawlerOptions, hooks: CrawlHooks) {
   }
 
   /** The new pages that a page links to. */
-  async function followLinks(url: URL, { links, baseHref }: PageText, signal: AbortSignal): Promise<URL[]> {
+  function followLinks(url: URL, { links, baseHref }: PageText): URL[] {
     if (links.length > MAX_LINKS_PER_PAGE) {
       addWarning(`Only the first ${MAX_LINKS_PER_PAGE} links of ${url.href} were looked at`);
     }
     const base = normalizeUrl(baseHref ?? "", url.href) ?? url;
-    const { found, isComplete } = await findNewPages(links.slice(0, MAX_LINKS_PER_PAGE), base.href, signal);
+    const { found, isComplete } = findNewPages(links.slice(0, MAX_LINKS_PER_PAGE), base.href);
     if (!isComplete) addWarning(`Not all links of ${url.href} were looked at, because that took too long`);
     return found;
   }
@@ -465,10 +460,6 @@ function describeFailure(error: unknown): string | undefined {
   if (code.startsWith("HPE_")) return "it did not answer with valid HTTP";
   logFailure("crawler.read_failed", error);
   return undefined;
-}
-
-function isTimeout(error: unknown): boolean {
-  return error instanceof DOMException && error.name === "TimeoutError";
 }
 
 function isSuccess(status: number): boolean {

@@ -23,3 +23,8 @@ export async function withTimeLimit<T>(
     clearTimeout(timer);
   }
 }
+
+/** Whether the error is that of a time limit, such as the one of `withTimeLimit`. */
+export function isTimeout(error: unknown): boolean {
+  return error instanceof DOMException && error.name === "TimeoutError";
+}

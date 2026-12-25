@@ -1,14 +1,5 @@
 import { cutTitle } from "../../common/text/cut-title.js";
-import {
-  isElement,
-  parseMarkup,
-  toOneLine,
-  visitAll,
-  walk,
-  type MarkupElement,
-  type MarkupNode,
-} from "./markup-util.js";
-import { createWorkBudget, type WorkBudget } from "./work-budget.js";
+import { isElement, parseMarkup, toOneLine, walk, type MarkupElement, type MarkupNode } from "./markup-util.js";
 
 /** The title and the headings are cut to 200 characters. */
 export interface PageText {
@@ -31,29 +22,26 @@ const CELLS = names("td th");
 
 /**
  * Takes the text out of a page and cuts it into sections at its headings, `h1` to `h4`. The time it takes must grow no
- * faster than the page: no step may look again at what is inside each element. Rejects like `parseMarkup`.
+ * faster than the page: no step may look again at what is inside each element. Throws like `parseMarkup`.
  */
-export async function htmlToText(html: string, signal: AbortSignal): Promise<PageText> {
-  const document = await parseMarkup(html, { isXml: false, signal });
-  const budget = createWorkBudget(signal);
-  const head = await readHead(document, budget);
-  return { ...head, sections: await readSections(await findContent(document, budget), budget) };
+export function htmlToText(html: string): PageText {
+  const document = parseMarkup(html, { isXml: false });
+  return { ...readHead(document), sections: readSections(findContent(document)) };
 }
 
-async function readHead(document: MarkupNode, budget: WorkBudget): Promise<Omit<PageText, "sections">> {
+function readHead(document: MarkupNode): Omit<PageText, "sections"> {
   const links: string[] = [];
   let baseHref: string | undefined;
   const title = createFirstText("title");
   const heading = createFirstText("h1");
-  const steps = walk(document, (element) => element.name === "svg");
-  await visitAll(steps, budget, (node, isEnd) => {
+  for (const { node, isEnd } of walk(document, (element) => element.name === "svg")) {
     title.visit(node, isEnd);
     heading.visit(node, isEnd);
-    if (isEnd || !isElement(node)) return;
+    if (isEnd || !isElement(node)) continue;
     const { href } = node.attribs;
     if (node.name === "a" && href !== undefined) links.push(href);
     if (node.name === "base") baseHref ??= href;
-  });
+  }
   return { title: title.result() || heading.result(), links, baseHref };
 }
 
@@ -79,7 +67,7 @@ function createFirstText(name: string) {
 }
 
 /** The `main` element, or else the articles, or else the whole page. */
-async function findContent(document: MarkupNode, budget: WorkBudget): Promise<MarkupNode[]> {
+function findContent(document: MarkupNode): MarkupNode[] {
   for (const name of ["main", "article"]) {
     const found: MarkupNode[] = [];
     const steps = walk(document, (element) => {
@@ -89,17 +77,18 @@ async function findContent(document: MarkupNode, budget: WorkBudget): Promise<Ma
       found.push(element);
       return true;
     });
-    await visitAll(steps, budget);
+    // Walks to the end. Only `found` is of interest.
+    while (!steps.next().done);
     if (found.length > 0) return found;
   }
   return [document];
 }
 
-async function readSections(roots: MarkupNode[], budget: WorkBudget): Promise<PageText["sections"]> {
+function readSections(roots: MarkupNode[]): PageText["sections"] {
   const sections = [{ heading: "", text: "" }];
   let isInHeading = false;
   for (const root of roots) {
-    await visitAll(walk(root, isDropped), budget, (node, isEnd) => {
+    for (const { node, isEnd } of walk(root, isDropped)) {
       const section = sections.at(-1)!;
       if (node.type === "text") {
         section[isInHeading ? "heading" : "text"] += node.data.replace(/\s+/g, " ");
@@ -111,10 +100,8 @@ async function readSections(roots: MarkupNode[], budget: WorkBudget): Promise<Pa
           section[isInHeading ? "heading" : "text"] += separatorOf(node, isEnd);
         }
       }
-    });
-    if (budget.needsPause()) await budget.pause();
+    }
   }
-  await budget.pause();
   return sections
     .map(({ heading, text }) => ({ heading: cutTitle(toOneLine(heading)), text: tidy(text) }))
     .filter(({ heading, text }) => heading || text);

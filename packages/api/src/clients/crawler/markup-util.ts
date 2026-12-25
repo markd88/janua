@@ -1,10 +1,10 @@
 import { DomHandler, Parser } from "htmlparser2";
-import { createWorkBudget, type WorkBudget } from "./work-budget.js";
+import { createWorkBudget } from "./work-budget.js";
 
 const CHUNK_CHARACTERS = 32 * 1024;
 /** About thirty times what the parser needs for an ordinary page of 2 MB on a developer's computer. */
 const MAX_PARSE_MS = 1_000;
-/** Twice as many as browsers accept. The parser gets slower with every open element, and the whole server waits. */
+/** Twice as many as browsers accept. The parser gets slower with every open element. */
 const MAX_DEPTH = 1_000;
 /** More than any real page has, and few enough for the list described at `LimitedDomHandler`. */
 const MAX_CONTEXT_SWITCHES = 20_000;
@@ -17,7 +17,7 @@ type MarkupDocument = DomHandler["root"];
 export type MarkupNode = MarkupDocument | MarkupDocument["children"][number];
 export type MarkupElement = Extract<MarkupNode, { attribs: unknown }>;
 
-/** The markup cannot be read, because it is made in a way that would hold up the server. */
+/** The markup cannot be read, because it is made in a way that would take the parser very long. */
 export class MarkupError extends Error {
   override name = "MarkupError";
 }
@@ -74,43 +74,20 @@ class LimitedParser extends Parser {
   }
 }
 
-/**
- * Parses HTML or XML from someone else's website, and lets the server do other work in between. Rejects with a
- * `MarkupError` for markup that is made to be slow, and with the reason of the signal once that is aborted.
- */
-export async function parseMarkup(
-  markup: string,
-  options: { isXml: boolean; signal: AbortSignal },
-): Promise<MarkupNode> {
-  const { isXml, signal } = options;
+/** Parses HTML or XML from someone else's website. Throws a `MarkupError` for markup that is made to be slow. */
+export function parseMarkup(markup: string, options: { isXml: boolean }): MarkupNode {
+  const { isXml } = options;
   const handler = new LimitedDomHandler(undefined, { xmlMode: isXml });
   const parser = new LimitedParser(handler, isXml);
-  const budget = createWorkBudget(signal, MAX_PARSE_MS);
+  const budget = createWorkBudget(MAX_PARSE_MS);
   for (let start = 0; start < markup.length; start += CHUNK_CHARACTERS) {
     parser.write(markup.slice(start, start + CHUNK_CHARACTERS));
     // What is parsed to its end is used, however long that took.
     const isLast = start + CHUNK_CHARACTERS >= markup.length;
     if (!isLast && budget.isSpent()) throw new MarkupTimeoutError("The markup took too long to parse");
-    if (budget.needsPause()) await budget.pause();
   }
   parser.end();
-  await budget.pause();
   return handler.root;
-}
-
-/** Calls `visit` for each step of `walk`, and lets the server do other work in between. */
-export async function visitAll(
-  steps: ReturnType<typeof walk>,
-  budget: WorkBudget,
-  visit: (node: MarkupNode, isEnd: boolean) => void = () => {},
-): Promise<void> {
-  let count = 0;
-  for (const { node, isEnd } of steps) {
-    visit(node, isEnd);
-    count += 1;
-    // Looking at the clock takes longer than most steps.
-    if (count % 1_000 === 0 && budget.needsPause()) await budget.pause();
-  }
 }
 
 /** Visits a node and everything in it in document order, elements a second time at their end. */

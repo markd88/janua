@@ -10,7 +10,8 @@ import { createAdminAuthDao } from "./admin-auth/admin-auth-dao.js";
 import { createAdminAuthService } from "./admin-auth/admin-auth-service.js";
 import { createChatApi, createChatRateLimitKeyResolver } from "./chat/chat-api.js";
 import { createChatService } from "./chat/chat-service.js";
-import { crawlerUserAgent, createCrawler } from "./clients/crawler/crawler-client.js";
+import { crawlerUserAgent } from "./clients/crawler/crawler-client.js";
+import { createThreadedCrawler } from "./clients/crawler/threaded-crawler.js";
 import type { LlmClient } from "./clients/llm/llm-types.js";
 import { deliverWebhook } from "./clients/webhook/webhook-client.js";
 import type { AppConfig } from "./common/config/config-types.js";
@@ -72,7 +73,7 @@ export function createServices({
   notify = (url, payload) =>
     deliverWebhook(url, payload, { allowPrivateNetwork: config.leadCapture.webhookAllowPrivateNetwork }),
   jobClock,
-  crawler = createCrawler({ ...config.crawl, userAgent: crawlerUserAgent() }),
+  crawler = createThreadedCrawler({ ...config.crawl, userAgent: crawlerUserAgent() }),
 }: AppDependencies) {
   const trace = new AgentTraceLogger({
     enabled: config.trace.enabled,

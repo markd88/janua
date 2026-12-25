@@ -10,29 +10,9 @@ import { fakeLookup, listen, PUBLIC_ADDRESS, redirectConnectionsHere } from "./p
 
 const TEXT = "Our shop sells sails and ropes for every boat. ".repeat(6).trim();
 
-/** How often the crawler let the server do other work. The tests count that, because time depends on the computer. */
-const pauses = vi.hoisted(() => ({ count: 0 }));
-
-vi.mock("../src/clients/crawler/work-budget.js", async (importOriginal) => {
-  const original = await importOriginal<typeof import("../src/clients/crawler/work-budget.js")>();
-  return {
-    createWorkBudget: (...options: Parameters<typeof original.createWorkBudget>) => {
-      const budget = original.createWorkBudget(...options);
-      return {
-        ...budget,
-        pause: () => {
-          pauses.count += 1;
-          return budget.pause();
-        },
-      };
-    },
-  };
-});
-
 const servers: http.Server[] = [];
 
 afterEach(() => {
-  pauses.count = 0;
   vi.useRealTimers();
   vi.restoreAllMocks();
   for (const server of servers.splice(0)) {
@@ -306,7 +286,7 @@ describe("crawler: pages it cannot use", () => {
     ]);
   });
 
-  it("does not hold up the server while it compares many links with many rules", async () => {
+  it("gives up on many links that it has to compare with many rules", async () => {
     const rules = `${`Disallow: /*${"a".repeat(480)}b\n`.repeat(999)}Disallow: /a`;
     const links = Array.from({ length: 300 }, (_, index) => `/${"a".repeat(1_900)}${index}`);
     const site = await startSite({ "/robots.txt": `User-agent: *\n${rules}`, "/": html("Home", ...links) });
@@ -317,11 +297,9 @@ describe("crawler: pages it cannot use", () => {
       `Not all links of ${site.url}/ were looked at, because that took too long`,
       expect.stringContaining("pages were skipped because the site's robots.txt does not allow reading them"),
     ]);
-    // It looked at them for 250 ms, with a pause after 50 ms or more. Without these, reading the page has two.
-    expect(pauses.count).toBeGreaterThanOrEqual(3);
   });
 
-  it("does not hold up the server for closing tags that match none of many open elements", async () => {
+  it("gives up on closing tags that match none of many open elements", async () => {
     const slow = "<bb>".repeat(990) + "</bx>".repeat(400_000);
     const site = await startSite({ "/": html("Home", "/slow"), "/slow": slow, "/sitemap.xml": slow });
 
@@ -337,7 +315,7 @@ describe("crawler: pages it cannot use", () => {
     expect(write.mock.calls.length).toBeLessThan(10);
   });
 
-  it("does not hold up the server for long host names, in links and in a sitemap", async () => {
+  it("is not slowed down by long host names, in links and in a sitemap", async () => {
     const name = String.fromCodePoint(...Array.from({ length: 1_900 }, (_, index) => 0x4e00 + index));
     const site = await startSite({
       "/": `<a href="http://${name}/"></a>`.repeat(340) + html("Home", "/a"),
@@ -368,8 +346,6 @@ describe("crawler: pages it cannot use", () => {
     expect((await crawl(site.url)).warnings).toEqual([
       `A page took too long to read and was skipped: ${site.url}/slow`,
     ]);
-    // One after each piece of 60 ms, up to the limit of 1 second: 16 on a machine that loses no time of its own.
-    expect(pauses.count).toBeGreaterThanOrEqual(8);
     await expect(crawl(`${site.url}/start`)).rejects.toThrow(
       new CrawlError(`${site.url}/start could not be read: it took too long to read`),
     );

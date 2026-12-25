@@ -28,7 +28,8 @@ fail() {
 }
 
 docker volume create "$name" >/dev/null
-docker run --detach --name "$name" --volume "$name:/app/data" --publish 127.0.0.1::3000 "$image" >/dev/null
+docker run --detach --name "$name" --volume "$name:/app/data" --publish 127.0.0.1::3000 \
+  --env JANUA_ADMIN_API_KEY=smoke-test-admin-key --env JANUA_CRAWL_ALLOW_PRIVATE_NETWORK=true "$image" >/dev/null
 address=$(docker port "$name" 3000/tcp)
 base_url="http://$address"
 
@@ -52,3 +53,15 @@ stylesheet=$(curl --silent --fail --max-time 10 "$base_url/admin" | grep -o '/ad
 result=$(curl --silent --output /dev/null --max-time 10 --write-out '%{http_code} %{content_type}' "$base_url$stylesheet" || true)
 [[ "$result" == "200 text/css"* ]] || fail "$stylesheet answered '$result' instead of 200 text/css"
 echo "OK $stylesheet"
+
+# Websites are read in a worker thread, whose file only the compiled server looks for in dist.
+sources="$base_url/api/admin/knowledge-sources"
+curl --silent --fail --output /dev/null --max-time 10 --header "X-API-Key: smoke-test-admin-key" \
+  --json '{"type":"website","url":"http://127.0.0.1:3000/demo"}' "$sources" || fail "the demo page was not accepted as a source"
+deadline=$((SECONDS + timeout_seconds))
+until list=$(curl --silent --max-time 10 --header "X-API-Key: smoke-test-admin-key" "$sources"); [[ "$list" == *'"status":"ready"'* ]]; do
+  [[ "$list" != *'"status":"failed"'* ]] || fail "reading a website failed: $list"
+  (( SECONDS < deadline )) || fail "a website was not read within ${timeout_seconds}s"
+  sleep 1
+done
+echo "OK reading a website"

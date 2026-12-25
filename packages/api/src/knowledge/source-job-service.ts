@@ -144,7 +144,10 @@ export function createSourceJobService({
     retrievalService.requestSource(id);
   }
 
-  /** Writes to the database at most once a second, however many pages are read. */
+  /**
+   * Writes to the database at most once a second, however many pages are read. Never throws: the reading does not need
+   * these numbers, and gives the final ones itself.
+   */
   function createProgressWriter(id: string, progress: Progress) {
     let writtenAt = -Infinity;
     return (pagesFound: number, pagesRead: number): void => {
@@ -152,7 +155,11 @@ export function createSourceJobService({
       Object.assign(progress, { pagesFound, pagesRead });
       if (now - writtenAt < PROGRESS_INTERVAL_MS) return;
       writtenAt = now;
-      sourceDao.setState(id, progress);
+      try {
+        sourceDao.setState(id, progress);
+      } catch (error) {
+        logFailure("knowledge.progress_failed", error, { sourceId: id });
+      }
     };
   }
 

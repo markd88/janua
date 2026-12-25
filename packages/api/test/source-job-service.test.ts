@@ -126,6 +126,20 @@ describe("reading a website", () => {
     expect(source(id).pagesRead).toBe(6);
   });
 
+  it("goes on reading when the progress cannot be written, and logs that", async () => {
+    const { db, sourceService, crawl, settled } = setUp();
+    const { id } = sourceService.addWebsite(URL);
+    const { progress, finish } = await crawl(0);
+    db.run(sql`CREATE TRIGGER fail BEFORE UPDATE ON knowledge_sources BEGIN SELECT RAISE(ABORT, 'full'); END`);
+
+    expect(() => progress(3, 1)).not.toThrow();
+
+    expect(log.mock.calls.join()).toContain("knowledge.progress_failed");
+    db.run(sql`DROP TRIGGER fail`);
+    finish([MASSAGE]);
+    expect(await settled(id)).toMatchObject({ status: "ready", passageCount: 1 });
+  });
+
   it("fails with the crawler's message", async () => {
     const { sourceService, crawl, settled } = setUp();
     const { id } = sourceService.addWebsite(URL);
@@ -269,7 +283,7 @@ describe("reading a website", () => {
       (_, index) => `Sentence number ${index} is about sails and ropes, and one of very many.`,
     );
     const html = `<title>${"t".repeat(500_000)}</title><h2>${"h ".repeat(150_000)}</h2><p>${text.join(" ")}</p>`;
-    const page = await htmlToText(html, new AbortController().signal);
+    const page = htmlToText(html);
 
     const { id, passageCount } = await addRead([{ ...SAUNA, title: page.title, sections: page.sections }]);
 
