@@ -4,16 +4,20 @@ Each version begins with "What you must do". When you upgrade, read that part of
 
 ## Unreleased
 
+## 0.3.0 (2026-12-25)
+
 Two new pages in the Admin show how the chat is used and whether everything behind it works.
 
 ### What you must do
 
 Nothing is required, and no setting has changed. But know this before you upgrade from 0.2.0:
 
-- **Make a backup first.** The first start changes the database, and 0.2.0 then refuses to open it. The backup is the only way back.
-- **From then on, Janua stores questions that your knowledge has no answer for, for 30 days**, without who asked. If your website has a privacy notice, check whether it covers this. [What Janua stores of a question](./docs/using-janua.md#what-janua-stores-of-a-question) has the details.
-- **If you use a service other than OpenAI through `OPENAI_BASE_URL`**, ask a question in the demo chat after the upgrade. An answer now has to end with `[DONE]` or a `finish_reason`, or it counts as failed: see [Every answer fails after the upgrade](./docs/upgrading.md#every-answer-fails-after-the-upgrade).
-- **If you ran Janua before 0.2.0 and sent leads to an address**, backups that you made before this upgrade can hold that address in the error of a failed delivery, also an address that you have replaced since. Delete them, or keep them as secret as `.env`. If such a backup has ever left your hands, make a new address in Slack or Discord and remove the old one there. The first start removes those errors, so new backups do not have them.
+- **Make a backup first.** The first start makes four changes to the structure of the database (migrations), and 0.2.0 then refuses to open it. The backup is the only way back.
+- **From then on, Janua stores questions that your knowledge has no answer for, for 30 days**, without who asked, and with most email addresses, long numbers and links hidden. If your website has a privacy notice, check whether it covers this. [What Janua stores of a question](./docs/using-janua.md#what-janua-stores-of-a-question) has the details.
+- **If you use a service other than OpenAI through `OPENAI_BASE_URL`**, ask a question in the demo chat after the upgrade. An answer now has to end with `[DONE]` or a `finish_reason`, and its events have to be separated by empty lines, or it counts as failed. If every answer fails, `System` shows "Another error" and the log has `LlmStreamError`: see [Every answer fails after the upgrade](./docs/upgrading.md#every-answer-fails-after-the-upgrade).
+- **If you ran Janua before 0.2.0 and sent leads to an address**, backups that you made before this upgrade can hold that address in the error of a failed delivery, also an address that you have replaced since. Delete them, or keep them as secret as `.env`. If such a backup has ever left your hands, make a new address in Slack or Discord and remove the old one there. The first start removes those errors once and then writes the database file anew, so new backups do not have them. That needs as much free disk space as the file has, and the start takes a little longer.
+- **The chat widget asks again in fewer cases.** If an answer fails after its first words, visitors now see at once that the assistant cannot answer, with the form. You do not have to change the code on your website.
+- **Deleted text is now overwritten in the database file, but not always at once.** Some can stay in the file, in `janua.db-wal` and in new backups for a while, and older backups keep everything. So keep backups as secret as before.
 
 ### Added
 

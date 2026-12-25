@@ -1766,7 +1766,7 @@
   "info": {
     "description": "The API behind the Janua chat widget and Admin. Operations under /api/admin only accept same-origin requests from browsers.",
     "title": "Janua API",
-    "version": "0.2.0"
+    "version": "0.3.0"
   },
   "openapi": "3.1.0",
   "paths": {
