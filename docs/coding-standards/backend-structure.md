@@ -6,7 +6,7 @@ How code in `packages/api/src` is organised, and where new code goes. For what t
 
 | Folder                 | Holds                                                                                                                                          |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `<domain>/`            | One business area: `chat`, `conversation`, `lead`, `knowledge`, `job`, `daily-count`, `admin-auth`, `site`, `backup`, `setup`                  |
+| `<domain>/`            | One business area: `chat`, `conversation`, `lead`, `knowledge`, `job`, `daily-count`, `insight`, `admin-auth`, `site`, `backup`, `setup`       |
 | `clients/`             | Code that talks to external systems: `clients/llm/`, `clients/webhook/`, `clients/crawler/`                                                    |
 | `common/`              | Code shared by every domain: `common/config/`, `common/error/`, `common/http/`, `common/net/`, `common/text/`, `common/time/`, `common/trace/` |
 | `db/`                  | `db/schema.ts`, opening the database, generated migrations                                                                                     |

@@ -36,6 +36,8 @@ import { createConversationService } from "./conversation/conversation-service.j
 import { createDailyCountDao } from "./daily-count/daily-count-dao.js";
 import { createDailyCountService } from "./daily-count/daily-count-service.js";
 import type { Database } from "./db/database.js";
+import { createAnswerTimeDao } from "./insight/answer-time-dao.js";
+import { createInsightService } from "./insight/insight-service.js";
 import { createJobApi } from "./job/job-api.js";
 import { createJobDao } from "./job/job-dao.js";
 import { createJobService } from "./job/job-service.js";
@@ -99,7 +101,10 @@ export function createServices({
     logPath: config.trace.path,
   });
   const dailyCountService = createDailyCountService({ dailyCountDao: createDailyCountDao(db), now });
-  const llm = reportModelFailures(llmClient, () => dailyCountService.count("model_failure"));
+  const llm = reportModelFailures(llmClient, (kind) => {
+    dailyCountService.count("model_failure");
+    dailyCountService.count(`model_failure_${kind}`);
+  });
   const jobService = createJobService({ jobDao: createJobDao(db), clock: jobClock });
   const adminAuthService = createAdminAuthService({ adminAuthDao: createAdminAuthDao(db), config });
   const knowledgeDao = createKnowledgeDao(db);
@@ -156,12 +161,14 @@ export function createServices({
     assistantSettingsDao: createAssistantSettingsDao(db),
     dailyCountService,
   });
+  const insightService = createInsightService({ answerTimeDao: createAnswerTimeDao(db), now });
   const chatService = createChatService({
     llm,
     siteService,
     knowledgeService,
     conversationService,
     dailyCountService,
+    insightService,
     assistantSettingsService,
     config,
     trace,
@@ -188,6 +195,7 @@ export function createServices({
     leadSettingsService,
     leadService,
     assistantSettingsService,
+    insightService,
     chatService,
     backupService,
     setupService,

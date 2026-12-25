@@ -5,6 +5,7 @@ import type { ChatChunk } from "../src/clients/llm/llm-types.js";
 import { createDailyCountDao } from "../src/daily-count/daily-count-dao.js";
 import { createDailyCountService } from "../src/daily-count/daily-count-service.js";
 import { openDatabase, type Database } from "../src/db/database.js";
+import { chat, post, QuickLlm } from "./chat-fixtures.js";
 import { FakeEmbedder } from "./fake-embedder.js";
 import { submitLead } from "./lead-fixtures.js";
 import { createTestApp } from "./test-app.js";
@@ -20,26 +21,6 @@ const rowsOf = (db: Database) =>
     count: number;
   }>;
 const countsOf = (db: Database) => Object.fromEntries(rowsOf(db).map(({ metric, count }) => [metric, count]));
-
-function post(app: ReturnType<typeof createTestApp>["app"], path: string, body: Record<string, string>) {
-  return app.request(path, {
-    method: "POST",
-    body: JSON.stringify({ visitorId: "visitor_1", siteToken: "dev-site-token", conversationId: "conv_1", ...body }),
-    headers: { "Content-Type": "application/json" },
-  });
-}
-
-/** Sends a message and reads the whole answer. */
-async function chat(app: ReturnType<typeof createTestApp>["app"], message: string): Promise<string> {
-  return (await post(app, "/api/chat", { message })).text();
-}
-
-/** Finds every message related, and answers at once. */
-class QuickLlm extends FakeLlmClient {
-  override async *chat(): AsyncIterable<ChatChunk> {
-    yield { content: JSON.stringify({ related: true, confidence: 1, reason: "Test" }), done: true };
-  }
-}
 
 class BrokenLlm extends FakeLlmClient {
   // eslint-disable-next-line require-yield
@@ -137,7 +118,12 @@ describe("daily counts", () => {
     // The check of the topic, and then the answer.
     expect(await chat(app, "What do you sell?")).toContain("event: error");
 
-    expect(countsOf(db)).toEqual({ conversation_started: 1, visitor_message: 1, model_failure: 2 });
+    expect(countsOf(db)).toEqual({
+      conversation_started: 1,
+      visitor_message: 1,
+      model_failure: 2,
+      model_failure_other: 2,
+    });
   });
 
   it("answers and stores leads when nothing can be counted", async () => {
@@ -165,7 +151,7 @@ describe("reportModelFailures", () => {
     expect(onFailure).toHaveBeenCalledTimes(1);
     const late = AbortSignal.abort(new DOMException("Too late", "TimeoutError"));
     await expect(embed!(["a"], "document", late)).rejects.toThrow();
-    expect(onFailure).toHaveBeenCalledTimes(2);
+    expect(onFailure.mock.calls).toEqual([["other"], ["timeout"]]);
   });
 
   it("does not report an answer that nobody reads to its end, and leaves out what the client does not have", async () => {

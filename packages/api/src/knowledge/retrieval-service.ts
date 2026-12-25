@@ -2,6 +2,7 @@ import { setImmediate as nextTurn } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 import { LlmRequestError, ModelUnavailableError, type LlmClient } from "../clients/llm/llm-types.js";
 import { failureDetails, logFailure } from "../common/error/log-failure.js";
+import { isNetworkErrorCode } from "../common/net/network-error.js";
 import { withTimeLimit } from "../common/time/time-limit.js";
 import type { JobService } from "../job/job-service.js";
 import type { JobKind, JobResult } from "../job/job-types.js";
@@ -378,9 +379,6 @@ function isRefusal(error: unknown): boolean {
   return error instanceof LlmRequestError && REFUSALS.has(error.status);
 }
 
-/** A network error of Node or of its fetch, such as ECONNREFUSED. */
-const NETWORK_ERROR = /^(E[A-Z]+$|EAI_|UND_ERR_)/;
-
 /** A reason to show the merchant. One of a few fixed texts, because the error's own can hold a password or a key. */
 function describeFailure(error: unknown): string {
   if (error instanceof ModelUnavailableError) return "the embedding model is not installed";
@@ -389,6 +387,6 @@ function describeFailure(error: unknown): string {
     return `the model service refused the request (${status}). Janua tries again after a restart or when you save a text or an FAQ`;
   }
   if (status) return `the model service refused the request (${status})`;
-  if (errorType === "TimeoutError" || (code && NETWORK_ERROR.test(code))) return "the model service did not answer";
+  if (errorType === "TimeoutError" || isNetworkErrorCode(code)) return "the model service did not answer";
   return "the request to the model service failed";
 }

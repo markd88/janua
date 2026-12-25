@@ -1,0 +1,23 @@
+import { failureDetails } from "../../common/error/log-failure.js";
+import { isNetworkErrorCode } from "../../common/net/network-error.js";
+import { isTimeout } from "../../common/time/time-limit.js";
+import { LlmRequestError, ModelUnavailableError } from "./llm-types.js";
+
+export type ModelFailureKind = "timeout" | "refused" | "unreachable" | "other";
+
+/** Why a request to the model failed. Only this may be stored: the text of a provider's error can quote a key. */
+export function modelFailureKind(error: unknown): ModelFailureKind {
+  if (error instanceof ModelUnavailableError) return "refused";
+  // Before the codes: that of a request error is the provider's own word.
+  if (error instanceof LlmRequestError) return kindOfStatus(error.status);
+  if (isTimeout(error) || (error instanceof Error && isTimeout(error.cause))) return "timeout";
+
+  const { code } = failureDetails(error);
+  if (!isNetworkErrorCode(code)) return "other";
+  return /TIMEOUT|TIMEDOUT/.test(code) ? "timeout" : "unreachable";
+}
+
+function kindOfStatus(status: number): ModelFailureKind {
+  if (status === 408 || status === 504) return "timeout";
+  return status >= 400 && status < 500 ? "refused" : "other";
+}

@@ -43,6 +43,13 @@
       "when": 1798171831478,
       "tag": "0005_ambiguous_true_believers",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1798183414421,
+      "tag": "0006_dapper_multiple_man",
+      "breakpoints": true
     }
   ]
 }

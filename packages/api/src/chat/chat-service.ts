@@ -6,6 +6,7 @@ import type { AgentTraceLogger, AgentTraceTurn } from "../common/trace/agent-tra
 import type { ConversationService } from "../conversation/conversation-service.js";
 import type { ConversationMessage } from "../conversation/conversation-types.js";
 import type { DailyCountService } from "../daily-count/daily-count-service.js";
+import type { InsightService } from "../insight/insight-service.js";
 import type { KnowledgeService } from "../knowledge/knowledge-service.js";
 import type { BusinessInfo, KnowledgeSource } from "../knowledge/knowledge-types.js";
 import type { SiteService } from "../site/site-service.js";
@@ -36,6 +37,7 @@ export interface ChatServiceDependencies {
   knowledgeService: KnowledgeService;
   conversationService: ConversationService;
   dailyCountService: DailyCountService;
+  insightService: InsightService;
   assistantSettingsService: AssistantSettingsService;
   config: AppConfig;
   trace: AgentTraceLogger;
@@ -46,6 +48,8 @@ export type ChatService = ReturnType<typeof createChatService>;
 interface Turn {
   input: ChatRequest;
   trace: AgentTraceTurn;
+  /** When the visitor's message arrived, in milliseconds. */
+  startedAt: number;
 }
 
 interface AnswerContext {
@@ -63,6 +67,7 @@ export function createChatService({
   knowledgeService,
   conversationService,
   dailyCountService,
+  insightService,
   assistantSettingsService,
   config,
   trace: traceLogger,
@@ -200,6 +205,7 @@ export function createChatService({
     let chunkCount = 0;
     let totalTokens: number | undefined;
     let firstTokenMs: number | undefined;
+    let firstTokenAt: number | undefined;
     const startedAt = Date.now();
     trace.event("llm.stream.start", { messageCount: prompt.messages.length });
 
@@ -208,7 +214,8 @@ export function createChatService({
         if (chunk.usage?.totalTokens !== undefined) totalTokens = chunk.usage.totalTokens;
         if (!chunk.content) continue;
         if (firstTokenMs === undefined) {
-          firstTokenMs = Date.now() - startedAt;
+          firstTokenAt = Date.now();
+          firstTokenMs = firstTokenAt - startedAt;
           trace.event("llm.first_token", { firstTokenMs });
         }
         chunkCount += 1;
@@ -237,6 +244,13 @@ export function createChatService({
         yield { type: "lead", ...decision };
       }
 
+      if (firstTokenAt !== undefined) {
+        // From the visitor's message, unlike the times in the trace. Not below 0, because a clock can be set back.
+        insightService.recordAnswerTimes({
+          firstTokenMs: Math.max(0, firstTokenAt - turn.startedAt),
+          completeMs: Math.max(0, Date.now() - turn.startedAt),
+        });
+      }
       yield { type: "done", ok: true };
       trace.event("chat.done", {
         inputChars: input.message.length,
@@ -265,6 +279,7 @@ export function createChatService({
      * Once it resolves, a failing model ends the events with an `error` event.
      */
     async runTurn(input: ChatRequest): Promise<AsyncIterable<ChatEvent>> {
+      const startedAt = Date.now();
       const { conversationId, visitorId, message } = input;
       const trace = traceLogger.startTurn({
         conversationId,
@@ -272,7 +287,7 @@ export function createChatService({
         provider: config.llm.provider,
         model: selectedModelName(config),
       });
-      const turn: Turn = { input, trace };
+      const turn: Turn = { input, trace, startedAt };
       const questionSignals = detectQuestionSignals(message);
       trace.event("chat.request", { inputChars: message.length, questionSignals }, { userMessage: message });
 

@@ -114,7 +114,7 @@ export const jobs = sqliteTable(
   (table) => [primaryKey({ columns: [table.kind, table.key] })],
 );
 
-/** How often something happened on a day. Nothing is deleted: there are at most seven rows a day. */
+/** How often something happened on a day. Nothing is deleted: there are at most eleven rows a day. */
 export const dailyCounts = sqliteTable(
   "daily_counts",
   {
@@ -128,12 +128,31 @@ export const dailyCounts = sqliteTable(
         "lead_captured",
         "lead_form_shown",
         "model_failure",
+        "model_failure_timeout",
+        "model_failure_refused",
+        "model_failure_unreachable",
+        "model_failure_other",
         "answer_limit_reached",
       ],
     }).notNull(),
     count: integer("count").notNull(),
   },
   (table) => [primaryKey({ columns: [table.day, table.metric] })],
+);
+
+/** How long answers took on a day, as sums and not a row for each answer. At most 20 rows a day, never deleted. */
+export const answerTimes = sqliteTable(
+  "answer_times",
+  {
+    /** `YYYY-MM-DD`, in UTC. */
+    day: text("day").notNull(),
+    measure: text("measure", { enum: ["first_token", "complete"] }).notNull(),
+    /** The upper edge of the bucket in milliseconds, or 0 for everything above the last edge. */
+    upToMs: integer("up_to_ms").notNull(),
+    count: integer("count").notNull(),
+    totalMs: integer("total_ms").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.day, table.measure, table.upToMs] })],
 );
 
 export const adminUsers = sqliteTable("admin_users", {

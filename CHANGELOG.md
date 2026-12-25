@@ -4,6 +4,12 @@ Each version begins with "What you must do". When you upgrade, read that part of
 
 ## Unreleased
 
+### Added
+
+- Janua now records why requests to the model fail: no answer in time, refused, not reachable, or another error. Only these four kinds are counted for each day, never the message of the provider.
+- Janua now records how long answers take, as sums for each day. There is no entry for each answer, and nothing about a visitor. No page shows either of these yet.
+- The database has a new table, `answer_times`. The first start after the upgrade creates it.
+
 ## 0.2.0 (2026-12-24)
 
 This is the first published version. Every copy from before it has the number 0.1.0.
