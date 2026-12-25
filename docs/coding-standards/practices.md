@@ -101,3 +101,8 @@ pnpm check:api-client  # after staging packages/admin/src/api-client, if openapi
 `pnpm check` does not run lint, so run both. `pnpm format` fixes formatting. CI has two independent jobs: one runs all four, the other builds the Docker image and smoke-tests it. Either can fail without stopping the other.
 
 Record every change to the HTTP API, environment variables, `agent-config.json` or the database schema in [`CHANGELOG.md`](../../CHANGELOG.md): people who host Janua read it before upgrading.
+
+**A version tag, such as `v0.2.0`, runs the same checks and then publishes.** `.github/workflows/release.yml` calls `ci.yml`, builds the image on a machine of each architecture, smoke-tests it, and only then gives it the names that people use and creates the release. What it decides is in `scripts/release-info.ts`, which has tests: a workflow can only be tried on GitHub. Started by hand under `Actions`, the workflow is a rehearsal and publishes nothing.
+
+- **Pin actions to a commit**, with the version in a comment: `actions/checkout@<40 characters> # v7.0.1`. A tag can be moved to other code, and the release may write packages. Take the commit from the action's own repository.
+- **Never write `${{ }}` in a `run` command.** Pass the value through `env`: the name of a tag could otherwise run as a command.

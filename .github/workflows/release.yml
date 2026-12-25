@@ -1,0 +1,136 @@
+name: Release
+
+# Publishes a version: push a tag such as v0.2.0. CONTRIBUTING.md has the steps.
+# Started by hand, it is a rehearsal: it checks, builds and smoke-tests the same, and publishes nothing.
+# In a fork, it publishes to the fork's own registry and releases: the token can write nowhere else.
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The tag to rehearse, such as v0.2.0. It need not exist.
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  # One release after the other. A rehearsal does not take the place of a release that waits.
+  group: release-${{ github.event_name }}
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+  IMAGE: ghcr.io/${{ github.repository }}
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.info.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # With all tags, to know whether this is the latest version.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - name: Check the tag against the code and the changelog
+        id: info
+        run: node scripts/release-info.ts "$TAG" >> "$GITHUB_OUTPUT"
+      - name: Show the notes of the release
+        run: node scripts/release-info.ts "$TAG" --notes >> "$GITHUB_STEP_SUMMARY"
+      - name: Refuse a version that is already released
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          released=$(gh release list --limit 1000 --json tagName --jq '.[].tagName')
+          if grep --quiet --line-regexp --fixed-strings "$TAG" <<< "$released"; then
+            echo "::error::$TAG is already released. Use a new version."
+            exit 1
+          fi
+
+  checks:
+    uses: ./.github/workflows/ci.yml
+
+  image:
+    needs: [version, checks]
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the image
+        run: docker build --build-arg JANUA_RELEASE=true -t "$IMAGE:$VERSION-$ARCH" .
+      - name: Smoke-test the container
+        run: ./scripts/docker-smoke-test.sh "$IMAGE:$VERSION-$ARCH" "$VERSION"
+      - name: Sign in to the registry
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      # Under a name of its own. The names that people use come last, when both images have passed.
+      - name: Push the image
+        if: github.event_name == 'push'
+        run: docker push "$IMAGE:$VERSION-$ARCH"
+
+  publish:
+    if: github.event_name == 'push'
+    needs: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      # Not taken from the job `version`: when this job alone is run again later, there may be a newer version.
+      - name: Work out the names
+        id: info
+        run: node scripts/release-info.ts "$TAG" >> "$GITHUB_OUTPUT"
+      - name: Sign in to the registry
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Give the images their names
+        env:
+          VERSION: ${{ steps.info.outputs.version }}
+          ALIASES: ${{ steps.info.outputs.aliases }}
+        run: |
+          names=(--tag "$IMAGE:$VERSION")
+          for alias in $ALIASES; do names+=(--tag "$IMAGE:$alias"); done
+          docker buildx imagetools create "${names[@]}" "$IMAGE:$VERSION-amd64" "$IMAGE:$VERSION-arm64"
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.info.outputs.version }}
+          ALIASES: ${{ steps.info.outputs.aliases }}
+        run: |
+          node scripts/release-info.ts "$TAG" --notes > "$RUNNER_TEMP/notes.md"
+          is_latest=false
+          [[ " $ALIASES " == *" latest "* ]] && is_latest=true
+          gh release create "$TAG" --verify-tag --title "Janua $VERSION" --notes-file "$RUNNER_TEMP/notes.md" --latest="$is_latest"
