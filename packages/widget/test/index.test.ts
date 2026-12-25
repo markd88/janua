@@ -248,6 +248,42 @@ describe("chat", () => {
       expect(find("sources")).toBeNull();
     });
 
+    it("keeps a complete answer when the connection breaks after its end", async () => {
+      const answer = chatAnswer(["token", { content: "We sell tea" }], sources, ["done", {}]);
+      const thenBreaks = () => {
+        const reader = answer().body!.getReader();
+        return new Response(
+          new ReadableStream({
+            async pull(controller) {
+              const { done, value } = await reader.read();
+              if (done) controller.error(new TypeError("network error"));
+              else controller.enqueue(value);
+            },
+          }),
+        );
+      };
+      await startWithConfig({ greeting: "Hi" }, { answers: { "/api/chat": thenBreaks } });
+      skipWaits();
+
+      typeMessage("What do you sell?");
+      await vi.waitFor(() => expect(find("input")!.disabled).toBe(false));
+
+      expect(requestsTo("/api/chat")).toHaveLength(1);
+      expect(bubbles("assistant")).toEqual(["Hi", "We sell tea"]);
+      expect(find("sources")).not.toBeNull();
+      expect(find("lead-form")).toBeNull();
+    });
+
+    it("reads nothing after the end of an answer", async () => {
+      const answer = chatAnswer(["token", { content: "We sell tea" }], ["done", {}], failed);
+      await startWithConfig({ greeting: "Hi" }, { answers: { "/api/chat": answer } });
+
+      typeMessage("What do you sell?");
+      await vi.waitFor(() => expect(find("input")!.disabled).toBe(false));
+
+      expect(bubbles("assistant")).toEqual(["Hi", "We sell tea"]);
+    });
+
     it("never leaves half an answer when every attempt stops without an end", async () => {
       const answer = chatAnswer(["token", { content: "We sell" }]);
       await startWithConfig({ greeting: "Hi" }, { answers: { "/api/chat": answer } });

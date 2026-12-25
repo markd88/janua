@@ -19,7 +19,7 @@ const SPACES = /[\s\p{Cc}]+/gu;
  * "at polka dot cafe" look the same as an address.
  */
 const KNOWN_ENDINGS =
-  "com|net|org|info|biz|edu|gov|io|co|ai|app|dev|me|tv|shop|store|online|site|eu|uk|ie|us|ca|mx|br|de|at|ch|fr|be|nl|lu|it|es|pt|dk|se|no|fi|pl|cz|gr|ru|ua|tr|il|ae|za|in|cn|hk|tw|jp|kr|sg|au|nz";
+  "ae|ai|app|at|au|be|biz|br|ca|ch|cn|co|com|cz|de|dev|dk|edu|ee|es|eu|fi|fr|gg|gov|gr|hk|ie|il|in|info|io|it|jp|kr|link|lu|ly|me|mx|net|nl|no|nz|online|org|page|pl|pt|ru|se|sg|shop|site|store|to|tr|tv|tw|ua|uk|us|xyz|za";
 
 // Visitors choose the text, up to 4,000 characters, and NFKC can make it 18 times as long. So each part of these has a
 // limit, or can begin only after a fixed text, and none can match in many ways.

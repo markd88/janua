@@ -381,6 +381,10 @@ function offTopicRedirect(intent: BusinessIntentResult, matchedByWords: boolean)
   return intent.redirectMessage || undefined;
 }
 
+/**
+ * The same message from a moment ago, with its answer if one is saved. The window begins when the answer was saved, and
+ * not when the visitor asked, because a slow model can need most of it. Without an answer, it begins with the message.
+ */
 function findRecentDuplicateUserTurn(
   messages: ConversationMessage[],
   content: string,
@@ -389,10 +393,13 @@ function findRecentDuplicateUserTurn(
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index];
     if (message.role !== "user" || message.content !== content) continue;
-    const createdAt = Date.parse(message.createdAt);
-    if (Number.isNaN(createdAt) || now.getTime() - createdAt > DEDUPE_WINDOW_MS) continue;
+    // Right after it: what comes after another message of the visitor answers that one.
+    const next = messages[index + 1];
+    const assistantMessage = next?.role === "assistant" ? next : undefined;
+    const since = Date.parse((assistantMessage ?? message).createdAt);
+    if (Number.isNaN(since) || now.getTime() - since > DEDUPE_WINDOW_MS) continue;
 
-    return { assistantMessage: messages.slice(index + 1).find((candidate) => candidate.role === "assistant") };
+    return { assistantMessage };
   }
 
   return undefined;

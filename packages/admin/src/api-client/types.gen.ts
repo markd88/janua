@@ -587,7 +587,7 @@ export type UnansweredQuestion = {
      */
     lastAskedOn: string;
     /**
-     * Its newest text. Email addresses are replaced by `[email]`, long numbers by `[number]` and web addresses by `[link]`.
+     * Its newest text. Most email addresses are replaced by `[email]`, most web addresses by `[link]`, and numbers of seven digits or more by `[number]`, also dates and ranges such as 1000-2000. Names are not recognised.
      */
     question: string;
 };

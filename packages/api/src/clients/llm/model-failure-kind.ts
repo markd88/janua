@@ -16,7 +16,10 @@ export function modelFailureKind(error: unknown): ModelFailureKind {
   // Fetch says no more than this about a certificate, a TLS error or a port that it blocks: their codes differ.
   const isFailedFetch = error instanceof TypeError && error.message === "fetch failed";
   if (!isFailedFetch && !isNetworkErrorCode(code)) return "other";
-  return /TIMEOUT|TIMEDOUT/.test(code ?? "") ? "timeout" : "unreachable";
+  if (/TIMEOUT|TIMEDOUT/.test(code ?? "")) return "timeout";
+  // What fetch throws when the connection breaks after the response has begun: so the model service was reached.
+  const isBrokenOff = error instanceof TypeError && error.message === "terminated";
+  return isBrokenOff ? "other" : "unreachable";
 }
 
 function kindOfStatus(status: number): ModelFailureKind {

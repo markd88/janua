@@ -43,6 +43,14 @@ it.each([
   ["Is (www.shop.example/item) in stock?", "Is ([link]) in stock?"],
   ["Is facebook.com/ada.park your page?", "Is [link] your page?"],
   ["Is mail.shop.co.uk/ada your page?", "Is [link] your page?"],
+  // Short links and newer endings.
+  ["Is Ada at bit.ly/abc ?", "Is Ada at [link] ?"],
+  ["Is fb.gg/ada your page?", "Is [link] your page?"],
+  ["Is ada.xyz/me your page?", "Is [link] your page?"],
+  ["Is linktr.ee/ada your page?", "Is [link] your page?"],
+  ["Is ada.link/me your page?", "Is [link] your page?"],
+  ["Is tinyurl.page/ada your page?", "Is [link] your page?"],
+  ["Is amzn.to/ada your page?", "Is [link] your page?"],
   // With a scheme or "www.", whatever the ending.
   ["Is http://intranet.museum/ada your page?", "Is [link] your page?"],
   ["Is www.ada.museum your page?", "Is [link] your page?"],
@@ -55,6 +63,7 @@ it.each([
   // A number of seven digits is hidden whatever it is, also a date.
   ["Is order 12345678 on its way?", "Is order [number] on its way?"],
   ["Is 12/24/2026 a holiday?", "Is [number] a holiday?"],
+  ["Do you have rooms for 1000-2000 guests?", "Do you have rooms for [number] guests?"],
 ])("masks %j", (message, question) => expect(toUnansweredQuestion(message)?.question).toBe(question));
 
 it.each([
@@ -76,6 +85,10 @@ it.each([
   "Can we come 7pm at polka dot cafe?",
   "Do you use node.js/react?",
   "Is Dr.Smith/Jones in?",
+  // Known limits, which docs/using-janua.md names.
+  "Is ada.dev your page?",
+  "Is example.museum/ada your page?",
+  "Can you call 555,010,1234?",
 ])("masks nothing in %s", (message) => expect(toUnansweredQuestion(message)?.question).toBe(message));
 
 it.each([

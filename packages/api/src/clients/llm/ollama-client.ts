@@ -10,6 +10,7 @@ import {
   type Message,
 } from "./llm-types.js";
 import { OllamaRuntime } from "./ollama-runtime.js";
+import { releaseStream } from "./stream-util.js";
 
 const DEFAULT_EMBEDDING_MODEL = "nomic-embed-text";
 /** What a model expects before each text. */
@@ -47,6 +48,7 @@ export class OllamaClient implements LlmClient {
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let buffer = "";
+    let isComplete = false;
 
     try {
       while (true) {
@@ -65,6 +67,7 @@ export class OllamaClient implements LlmClient {
             yield { content: parsed.message.content, done: false };
           }
           if (parsed.done) {
+            isComplete = true;
             yield { content: "", done: true };
             return;
           }
@@ -72,8 +75,7 @@ export class OllamaClient implements LlmClient {
         if (done) throw new LlmStreamError("Ollama's answer ended too early");
       }
     } finally {
-      // Otherwise a provider that keeps the connection open after an error would hold it. Fails if the stream did.
-      void reader.cancel().catch(() => undefined);
+      releaseStream(reader, { isComplete });
     }
   }
 

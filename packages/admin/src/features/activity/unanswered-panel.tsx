@@ -31,8 +31,8 @@ export function UnansweredPanel() {
           business basics. The assistant may still have replied, for example that it does not know.
         </p>
         <p>
-          Janua does not store who asked. It hides email addresses, long numbers and links, and deletes a question after
-          30 days. Delete one yourself if it holds a name, or once you have added an answer.
+          Janua does not store who asked. It hides email addresses, long numbers and most links, and deletes a question
+          after 30 days. Delete one yourself if it holds a name, or once you have added an answer.
         </p>
       </div>
       <PanelContent query={{ ...query, refetch: retry }}>

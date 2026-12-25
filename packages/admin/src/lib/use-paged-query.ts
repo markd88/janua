@@ -6,7 +6,7 @@ import {
   type QueryFunctionContext,
   type QueryKey,
 } from "@tanstack/react-query";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { toShownError, unreadableResponseError, type ApiError } from "./api-error.js";
 import type { Pagination } from "./api.js";
 
@@ -83,9 +83,10 @@ export function usePagedQuery<T extends Page>({
   }, [existingPage, page]);
 
   // A page that is still loading belongs to what was on screen when it was asked for. It must not replace another list,
-  // or bring the merchant back who has left.
+  // or bring the merchant back who has left. A layout effect, because React can run others after the next click, whose
+  // page would then be dropped.
   const listHash = hashKey(queryKey);
-  useEffect(() => () => void lastChange.current++, [listHash, page]);
+  useLayoutEffect(() => () => void lastChange.current++, [listHash, page]);
 
   async function loadPage(number: number, { client, queryKey: pageKey, signal }: QueryFunctionContext): Promise<T> {
     const query = client.getQueryCache().find({ queryKey: pageKey, exact: true });

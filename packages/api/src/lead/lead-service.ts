@@ -1,5 +1,6 @@
 import { webhookKind } from "../clients/webhook/webhook-format.js";
 import { BadRequestError, ConflictError, NotFoundError } from "../common/error/app-error.js";
+import { logFailure } from "../common/error/log-failure.js";
 import type { Page, PaginationInput } from "../common/http/pagination.js";
 import type { ConversationService } from "../conversation/conversation-service.js";
 import type { DailyCountService } from "../daily-count/daily-count-service.js";
@@ -26,6 +27,7 @@ import {
 } from "./lead-types.js";
 import { webhookHint } from "./webhook-hint-util.js";
 
+const BEING_SENT_MESSAGE = "The notification about this lead is being sent";
 const SUBMITTED_USER_MESSAGE = "I just submitted the form.";
 const SUBMITTED_ASSISTANT_MESSAGE = "We received your form and will contact you soon.";
 
@@ -88,7 +90,7 @@ export function createLeadService({
   }
 
   function assertNotQueued(id: string): void {
-    if (leadDeliveryService.isQueued(id)) throw new ConflictError("The notification about this lead is being sent");
+    if (leadDeliveryService.isQueued(id)) throw new ConflictError(BEING_SENT_MESSAGE);
   }
 
   /** One attempt that the merchant waits for, outside the queue. */
@@ -145,14 +147,22 @@ export function createLeadService({
 
     /**
      * Very early versions stored why a delivery failed in the words of the error, which can quote the address for leads.
-     * Removes these texts, so that new backups do not hold them. Call it at every start: usually there are none.
+     * Removes these texts, and writes the database anew, so that new backups do not hold them. Call it at every start,
+     * before anything is served: usually there are none, and then nothing is written.
      */
     removeOldReasons(): void {
       const count = leadDao.removeUnknownReasons();
       if (count === 0) return;
-      console.log(
-        JSON.stringify({ ts: new Date().toISOString(), level: "info", event: "lead.old_reasons_removed", count }),
-      );
+      let isDatabaseRewritten = true;
+      try {
+        leadDao.eraseLeftovers();
+      } catch (error) {
+        // Usually a full disk. Janua works all the same, and the leads must not wait for it.
+        logFailure("database.rewrite_failed", error);
+        isDatabaseRewritten = false;
+      }
+      const event = "lead.old_reasons_removed";
+      console.log(JSON.stringify({ ts: new Date().toISOString(), level: "info", event, count, isDatabaseRewritten }));
     },
 
     countByStatus(): LeadCounts {
@@ -201,25 +211,30 @@ export function createLeadService({
 
     /**
      * Sends the stored lead again and records the result on it, unless the visitor submitted it again in the meantime:
-     * then the lead keeps the result of that delivery. Throws ConflictError when no webhook is configured, or while the
-     * lead has a delivery in the queue.
+     * then the lead keeps the result of that delivery. Throws ConflictError when no webhook is configured, while the
+     * lead has a delivery in the queue, or while it is already being sent again.
      */
     async resendNotification(id: string): Promise<LeadRecord> {
       const lead = leadDao.get(id);
       if (!lead) throw new NotFoundError("Lead not found");
       if (leadNotificationService.getKind() === "none") throw new ConflictError("Lead notifications are not set up");
       assertNotQueued(id);
+      if ([...resends].some(({ leadId }) => leadId === id)) throw new ConflictError(BEING_SENT_MESSAGE);
 
       const resend: Resend = { leadId: id, isOutdated: false };
       resends.add(resend);
-      const { status, error } = await sendNow(lead).finally(() => resends.delete(resend));
-      const at = now().toISOString();
-      // The delivery of a newer submission has not ended yet.
-      assertNotQueued(id);
-      const updated = resend.isOutdated ? leadDao.get(id) : storeResult(id, { status, error, at });
-      // Deleted in the meantime.
-      if (!updated) throw new NotFoundError("Lead not found");
-      return updated;
+      try {
+        const { status, error } = await sendNow(lead);
+        const at = now().toISOString();
+        // The delivery of a newer submission has not ended yet.
+        assertNotQueued(id);
+        const updated = resend.isOutdated ? leadDao.get(id) : storeResult(id, { status, error, at });
+        // Deleted in the meantime.
+        if (!updated) throw new NotFoundError("Lead not found");
+        return updated;
+      } finally {
+        resends.delete(resend);
+      }
     },
   };
 }

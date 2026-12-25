@@ -2,7 +2,7 @@ import { and, asc, count, desc, eq, gte, isNotNull, or, sql, type SQL } from "dr
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import type { Page, PaginationInput } from "../common/http/pagination.js";
 import { toSearchText } from "../common/text/search-text.js";
-import type { Database } from "../db/database.js";
+import { rewriteDatabase, type Database } from "../db/database.js";
 import { leads } from "../db/schema.js";
 import type {
   FailedDelivery,
@@ -225,7 +225,10 @@ export function createLeadDao(db: Database) {
         .run();
     },
 
-    /** Empties every reason that Janua does not write today, and says how many there were. The rest stays as it is. */
+    /**
+     * Empties every reason that Janua does not write today, and says how many there were. The rest stays as it is.
+     * Their text can still be in the file: see `eraseLeftovers`.
+     */
     removeUnknownReasons(): number {
       return db.transaction(() => {
         const unknown = db
@@ -237,6 +240,11 @@ export function createLeadDao(db: Database) {
         for (const { id } of unknown) db.update(leads).set({ lastNotifyError: null }).where(eq(leads.id, id)).run();
         return unknown.length;
       });
+    },
+
+    /** Leaves nothing in the database file of what was deleted or replaced. Only for the start: it takes a while. */
+    eraseLeftovers(): void {
+      rewriteDatabase(db);
     },
   };
 }

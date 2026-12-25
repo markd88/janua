@@ -300,7 +300,7 @@ describe("questions without an answer", () => {
     expect(panel.getByRole("cell", { name: "Dec 25" })).toBeVisible();
     expect(panel.queryByRole("img")).not.toBeInTheDocument();
     expect(panel.getAllByRole("link").map((link) => link.textContent)).toEqual(["Add an answer"]);
-    expect(panel.getByText(/It hides email addresses, long numbers and links,/)).toBeVisible();
+    expect(panel.getByText(/It hides email addresses, long numbers and most links,/)).toBeVisible();
   });
 
   it("leads from a question to a new FAQ", async () => {

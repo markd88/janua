@@ -1,6 +1,9 @@
+import { once } from "node:events";
+import { createServer, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import type { Hono } from "hono";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { UnsafeWebhookUrlError, WebhookResponseError } from "../src/clients/webhook/webhook-client.js";
 import { closeDatabase, openDatabase, type Database } from "../src/db/database.js";
 import { createJobDao } from "../src/job/job-dao.js";
@@ -808,6 +811,45 @@ describe("Sending a lead again by hand", () => {
     });
     expect(notify).toHaveBeenCalledTimes(1);
     expect(leads()).toMatchObject([{ notificationStatus: "pending" }]);
+  });
+
+  it("is refused while it is being sent by hand, also in the same moment", async () => {
+    muteErrorLog();
+    const received: string[] = [];
+    const pending: ServerResponse[] = [];
+    const receiver = createServer((request, response) => {
+      received.push(request.url ?? "");
+      pending.push(response);
+      receiver.emit("received");
+    });
+    onTestFinished(() => void receiver.close());
+    await new Promise<void>((resolve) => receiver.listen(0, "127.0.0.1", resolve));
+    const { port } = receiver.address() as AddressInfo;
+    const { app, db } = createTestApp({
+      env: { JANUA_LEAD_WEBHOOK_ALLOW_PRIVATE_NETWORK: "true" },
+      webhookUrl: `http://127.0.0.1:${port}/leads`,
+    });
+    createLeadDao(db).upsert(leadRecord({ id: "lead_1", conversationId: null, notificationStatus: "failed" }));
+    const isReceived = once(receiver, "received");
+
+    const responses = [resend(app, "lead_1"), resend(app, "lead_1")];
+    // The first to be answered is the one that was refused: the receiver has not answered yet.
+    const refused = await Promise.race(responses);
+    expect(refused.status).toBe(409);
+    await expect(refused.json()).resolves.toEqual({
+      error: { code: "CONFLICT", message: expect.stringContaining("is being sent") },
+    });
+    await isReceived;
+    pending[0].end();
+
+    expect((await Promise.all(responses)).map(({ status }) => status).sort()).toEqual([200, 409]);
+    expect(received).toEqual(["/leads"]);
+    // Afterwards, it can be sent again.
+    const next = once(receiver, "received");
+    const again = resend(app, "lead_1");
+    await next;
+    pending[1].end();
+    expect((await again).status).toBe(200);
   });
 
   it("does not hide that newer details are still to be sent", async () => {

@@ -95,6 +95,19 @@ function isTableConflict(error: unknown): boolean {
   return cause instanceof Error && /^table .+ already exists$/.test(cause.message);
 }
 
+/**
+ * Writes the whole file anew, so that nothing which was deleted or replaced is left in it, nor in `-wal`. Takes as long
+ * as a copy of the file and needs that much free space, and nothing else runs meanwhile: only for the start.
+ */
+export function rewriteDatabase(db: Database): void {
+  const { $client: client } = db;
+  client.exec("VACUUM");
+  // SQLite does not promise to keep the row numbers, by which the index finds its passages.
+  client.exec("INSERT INTO knowledge_passages_fts(knowledge_passages_fts) VALUES ('rebuild')");
+  const [{ busy }] = client.pragma("wal_checkpoint(TRUNCATE)") as Array<{ busy: number }>;
+  if (busy) throw new Error("Another program is using the database");
+}
+
 export function closeDatabase(db: Database): void {
   db.$client.close();
 }

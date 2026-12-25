@@ -159,6 +159,100 @@ describe("the backup", () => {
   });
 });
 
+describe("the backup after an upgrade", () => {
+  const SECRET = "https://hooks.example/services/T0/B0/s3cr3t";
+
+  it("does not hold an address that an early version stored as the reason of a failed delivery", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    onTestFinished(() => void log.mockRestore());
+    const config = testConfig({ JANUA_ADMIN_API_KEY: TEST_ADMIN_API_KEY });
+    const path = config.databasePath;
+    const old = openDatabase(path);
+    // As every version up to 0.2.0: what is replaced stays in the file.
+    old.$client.pragma("secure_delete = OFF");
+    const insertLead = old.$client.prepare(
+      `INSERT INTO leads (id, name, message, source, status, notification_status, last_notify_error, created_at)
+       VALUES (?, 'Ada', '', 'janua-widget', 'new', 'failed', ?, '')`,
+    );
+    for (let index = 0; index < 50; index += 1) insertLead.run(`lead_${index}`, `Failed to parse URL from ${SECRET}`);
+    old.$client.exec(`
+      UPDATE leads SET last_notify_error = 'Webhook delivery failed: HTTP 404' WHERE id < 'lead_3';
+      DELETE FROM leads WHERE id > 'lead_7';
+      INSERT INTO knowledge_sources (id, type, name, status, warnings, pages_found, pages_read, created_at, updated_at)
+        VALUES ('text_1', 'text', 'Notes', 'ready', '[]', 0, 0, '', '');
+    `);
+    // The first one is deleted, so that the rows have a gap in their numbers.
+    const insertPassage = old.$client.prepare(
+      `INSERT INTO knowledge_passages (id, source_id, generation, page_title, heading, content)
+       VALUES (?, 'text_1', 1, 'Notes', '', ?)`,
+    );
+    for (const word of ["gap", "parking", "shipping"]) insertPassage.run(word, `All about ${word}.`);
+    old.$client.exec("DELETE FROM knowledge_passages WHERE id = 'gap'");
+    old.$client.close();
+    expect(readFileSync(path).includes("s3cr3t")).toBe(true);
+
+    const db = openDatabase(path);
+    onTestFinished(() => void db.$client.close());
+    const { app } = createTestApp({ config, db });
+    const response = await app.request(PATH, init);
+    const backup = Buffer.from(await response.arrayBuffer());
+
+    expect(backup.includes("Webhook delivery failed: HTTP 404")).toBe(true);
+    expect(backup.includes("s3cr3t")).toBe(false);
+    for (const file of [path, `${path}-wal`]) expect(readFileSync(file).includes("s3cr3t"), file).toBe(false);
+    // The index of the passages still fits them.
+    const find = db.$client.prepare(
+      `SELECT id FROM knowledge_passages p JOIN knowledge_passages_fts f ON f.rowid = p.rowid
+       WHERE knowledge_passages_fts MATCH ?`,
+    );
+    for (const word of ["parking", "shipping"]) expect(find.all(word)).toEqual([{ id: word }]);
+    db.$client.exec("INSERT INTO knowledge_passages_fts(knowledge_passages_fts, rank) VALUES ('integrity-check', 1)");
+    const removals = log.mock.calls.flat().filter((line) => String(line).includes("lead.old_reasons_removed"));
+    expect(removals.map((line) => JSON.parse(String(line)))).toMatchObject([{ isDatabaseRewritten: true }]);
+    expect(log.mock.calls.join()).not.toContain("s3cr3t");
+  });
+
+  it("is not preceded by rewriting the database when there is no such reason", () => {
+    const db = openDatabase(":memory:");
+    db.$client.exec(`
+      INSERT INTO settings VALUES ('filler', hex(zeroblob(50000)));
+      DELETE FROM settings WHERE key = 'filler';
+    `);
+    const freePages = () => db.$client.pragma("freelist_count", { simple: true });
+    const before = freePages();
+    expect(before).toBeGreaterThan(0);
+
+    createTestApp({ db });
+
+    expect(freePages()).toBeGreaterThan(0);
+  });
+
+  it("does not keep Janua from starting when the database cannot be rewritten", () => {
+    const lines = captureLog();
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const db = openDatabase(":memory:");
+    db.$client
+      .prepare(
+        `INSERT INTO leads (id, name, message, source, status, notification_status, last_notify_error, created_at)
+         VALUES ('old', 'Ada', '', 'janua-widget', 'new', 'failed', ?, '')`,
+      )
+      .run(`Failed to parse URL from ${SECRET}`);
+    const exec = db.$client.exec.bind(db.$client);
+    vi.spyOn(db.$client, "exec").mockImplementation((sql) => {
+      if (/VACUUM/.test(sql)) throw Object.assign(new Error("database or disk is full"), { code: "SQLITE_FULL" });
+      return exec(sql);
+    });
+
+    createTestApp({ db });
+
+    expect(db.$client.prepare("SELECT last_notify_error FROM leads").pluck().all()).toEqual([null]);
+    expect(lines.map((line) => JSON.parse(line))).toMatchObject([
+      { event: "database.rewrite_failed", code: "SQLITE_FULL" },
+    ]);
+    expect(log.mock.calls.join()).toContain('"isDatabaseRewritten":false');
+  });
+});
+
 describe("a second request for a backup", () => {
   it("gets a 409 while the first one is made", async () => {
     const { app } = createServer();

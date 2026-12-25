@@ -8,6 +8,7 @@ import {
   type LlmClient,
   type Message,
 } from "./llm-types.js";
+import { releaseStream } from "./stream-util.js";
 
 const DEFAULT_EMBEDDING_MODEL = "text-embedding-3-small";
 
@@ -49,6 +50,7 @@ export class OpenAiClient implements LlmClient {
     const decoder = new TextDecoder();
     let buffer = "";
     let isComplete = false;
+    let isRead = false;
 
     try {
       reading: while (true) {
@@ -80,9 +82,9 @@ export class OpenAiClient implements LlmClient {
         }
         if (done) break;
       }
+      isRead = true;
     } finally {
-      // Otherwise a provider that keeps the connection open after an error would hold it. Fails if the stream did.
-      void reader.cancel().catch(() => undefined);
+      releaseStream(reader, { isComplete: isRead });
     }
     if (!isComplete) throw new LlmStreamError("OpenAI's answer ended too early");
 

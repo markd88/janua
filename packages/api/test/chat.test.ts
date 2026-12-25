@@ -194,6 +194,55 @@ describe("Chat API", () => {
     expect(messages).toHaveLength(2);
   });
 
+  describe("a message that is sent again", () => {
+    const ids = { conversationId: "conv_again", visitorId: "visitor_again" };
+    const message = "What do you sell?";
+
+    /** Stores these messages, each as many seconds old as it says, and then asks again. */
+    async function askAgain(stored: Array<[role: "user" | "assistant", content: string, ageSeconds: number]>) {
+      const llm = new QueuedLLMProvider([]);
+      const { app, services } = createTestApp({ llm });
+      for (const [role, content, age] of stored) {
+        const createdAt = new Date(Date.now() - age * 1_000).toISOString();
+        services.conversationService.appendMessage({ ...ids, message: { role, content, createdAt } });
+      }
+      const events = await postChatAndCollect(app, { ...ids, siteToken: "dev-site-token", message });
+      const isReplay = events.some(({ data }) => data.deduplicated === true);
+      return { isReplay, calls: llm.calls, text: JSON.stringify(events) };
+    }
+
+    it("gets the answer that was saved in the last 30 seconds, however long that took", async () => {
+      const { isReplay, calls, text } = await askAgain([
+        ["user", message, 85],
+        ["assistant", "We sell tea.", 25],
+      ]);
+
+      expect({ isReplay, calls }).toEqual({ isReplay: true, calls: 0 });
+      expect(text).toContain("We sell tea.");
+    });
+
+    it("gets a new answer when the last one was saved more than 30 seconds ago", async () => {
+      const { isReplay, calls } = await askAgain([
+        ["user", message, 40],
+        ["assistant", "We sell tea.", 35],
+      ]);
+
+      expect(isReplay).toBe(false);
+      expect(calls).toBeGreaterThan(0);
+    });
+
+    it("never gets the answer to a later question", async () => {
+      const { isReplay, text } = await askAgain([
+        ["user", message, 20],
+        ["user", "Where are you?", 15],
+        ["assistant", "In Paris.", 10],
+      ]);
+
+      expect(isReplay).toBe(false);
+      expect(text).not.toContain("In Paris.");
+    });
+  });
+
   it("returns and stores an AI-generated redirect for unrelated messages regardless of confidence", async () => {
     const redirectMessage =
       "I'm here to help with questions about Janua Spa. Please ask about our services or bookings.";

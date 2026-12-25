@@ -320,7 +320,11 @@ class JanuaWidget {
         if (event.event === "lead") {
           this.showLeadForm(message);
         }
-        if (event.event === "done") isComplete = true;
+        if (event.event === "done") {
+          isComplete = true;
+          // Nothing after it counts, also not a connection that breaks.
+          break;
+        }
         if (event.event === "error") {
           // The answer broke off. Each attempt is paid for, and the merchant's daily limit does not count it.
           if (content) {

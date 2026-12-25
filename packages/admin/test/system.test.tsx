@@ -331,6 +331,23 @@ describe("the leads that could not be sent", () => {
     expect(await findButton()).not.toHaveAttribute("aria-disabled", "true");
   });
 
+  it("says at the lead that it is already being sent, for example from another tab", async () => {
+    const { failNext } = createFakeServer({ leads: [failedLead], notificationKind: "slack" });
+    failNext(
+      ...(["POST", "/api/admin/leads/lead_7/notify", 409, "CONFLICT"] as const),
+      "The notification about this lead is being sent",
+    );
+    const { user } = renderAdmin({ route: "/system" });
+
+    await user.click(await findButton());
+
+    const row = within((await findButton()).closest("tr")!);
+    expect(await row.findByRole("alert")).toHaveTextContent("The notification about this lead is being sent");
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(row.queryByText("It failed again.")).not.toBeInTheDocument();
+    expect(await findButton()).toHaveAttribute("aria-disabled", "false");
+  });
+
   it('says "Not known" for a lead from before', async () => {
     createFakeServer({ leads: [{ ...failedLead, lastNotifyError: undefined }] });
     renderAdmin({ route: "/system" });

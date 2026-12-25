@@ -1567,7 +1567,7 @@
             "type": "string"
           },
           "question": {
-            "description": "Its newest text. Email addresses are replaced by `[email]`, long numbers by `[number]` and web addresses by `[link]`.",
+            "description": "Its newest text. Most email addresses are replaced by `[email]`, most web addresses by `[link]`, and numbers of seven digits or more by `[number]`, also dates and ranges such as 1000-2000. Names are not recognised.",
             "type": "string"
           }
         },
@@ -4456,7 +4456,7 @@
     },
     "/api/admin/leads/{id}/notify": {
       "post": {
-        "description": "Waits for the delivery. The lead's `notificationStatus` and `lastNotifyError` hold the result, also when it failed. If the visitor submits the lead again meanwhile and that is sent first, they hold the result of that instead. Answers 409 when no lead webhook is configured, and while the lead is being sent or waits to be tried again, which its `notificationStatus` `pending` says.",
+        "description": "Waits for the delivery. The lead's `notificationStatus` and `lastNotifyError` hold the result, also when it failed. If the visitor submits the lead again meanwhile and that is sent first, they hold the result of that instead. Answers 409 when no lead webhook is configured, while the lead is being sent or waits to be tried again, which its `notificationStatus` `pending` says, and while another such request sends it.",
         "operationId": "notifyLead",
         "parameters": [
           {

@@ -13,14 +13,14 @@ Nothing is required, and no setting has changed. But know this before you upgrad
 - **Make a backup first.** The first start changes the database, and 0.2.0 then refuses to open it. The backup is the only way back.
 - **From then on, Janua stores questions that your knowledge has no answer for, for 30 days**, without who asked. If your website has a privacy notice, check whether it covers this. [What Janua stores of a question](./docs/using-janua.md#what-janua-stores-of-a-question) has the details.
 - **If you use a service other than OpenAI through `OPENAI_BASE_URL`**, ask a question in the demo chat after the upgrade. An answer now has to end with `[DONE]` or a `finish_reason`, or it counts as failed: see [Every answer fails after the upgrade](./docs/upgrading.md#every-answer-fails-after-the-upgrade).
-- **If you ran Janua before 0.2.0 and sent leads to an address**, backups from then can hold that address in the error of a failed delivery. Keep them as secret as `.env`, or delete them.
+- **If you ran Janua before 0.2.0 and sent leads to an address**, backups that you made before this upgrade can hold that address in the error of a failed delivery, also an address that you have replaced since. Delete them, or keep them as secret as `.env`. If such a backup has ever left your hands, make a new address in Slack or Discord and remove the old one there. The first start removes those errors, so new backups do not have them.
 
 ### Added
 
 - **The page `Activity`**, under `Monitor`. For the last 7, 30 or 90 days it shows the conversations and new leads of each day, how often the lead form came up, and which FAQs, pages and texts visitors ask about most. Below that are the questions without an answer: `Add an answer` opens a new FAQ with the question filled in. What 0.2.0 has counted is there at once.
 - **The page `System`**, under `Monitor`. It shows how many requests to the model failed and what to check, how long answers take, what the background work still has to do, when each website was read and why the last reading failed, and the leads that could not be sent, each with the reason and `Send again`.
 - **What Janua records for these pages.** None of it says who a visitor is, except what a visitor writes into a question:
-  - Questions without an answer: the masked text, the day and how often it was asked, for 30 days, also with `JANUA_CONVERSATION_CLEANUP_ENABLED=false`. What looks like an email address, a number of seven digits or more, or a web address is hidden before anything is stored. Names cannot be recognised.
+  - Questions without an answer: the masked text, the day and how often it was asked, for 30 days, also with `JANUA_CONVERSATION_CLEANUP_ENABLED=false`. What looks like an email address, numbers of seven digits or more, and most web addresses are hidden before anything is stored. That also hides some dates and ranges such as "1000-2000". Names, numbers written with commas and links with unusual endings are not recognised.
   - Which FAQ, page or text matched each answered question best, as counts for each day, for 90 days.
   - Why requests to the model fail, as one of four kinds, and how long answers take, as sums for each day. Never the message of the provider, and no entry for a single answer.
   - How often and when the delivery of each lead was last tried.
@@ -33,13 +33,15 @@ Nothing is required, and no setting has changed. But know this before you upgrad
 ### Changed
 
 - **Most of what is deleted is now overwritten in the database file at once.** Before, the text of a deleted lead or conversation stayed in the file until something else needed the space. Some of it can still stay in the file, in `janua.db-wal` and in backups, until SQLite uses the space again. This also goes for what you deleted before this version.
+- **A repeated message now gets the saved answer for 30 seconds after that was saved**, and no longer after the visitor asked. With a slow model, a widget whose connection broke now gets the answer that is there, instead of a second one that is paid for and counted.
+- `POST /api/admin/leads/{id}/notify` now also answers 409 `CONFLICT` while another such request sends the same lead. Before, two clicks in two browser tabs sent it twice.
 - **The chat widget no longer asks again for an answer that failed after its first words**, because each attempt is paid for and the daily limit does not count failed ones. The visitor sees at once that the assistant cannot answer, with the form. When the assistant fails before the first word, the widget still tries up to three more times.
-- **The first start removes old reasons of failed deliveries that can quote your address for leads.** Only versions from before 0.2.0 stored such texts. The leads stay, and so do reasons such as `Webhook delivery failed: HTTP 404`. The log says how many were removed (`lead.old_reasons_removed`). The API no longer gives such a text either: `lastNotifyError` is then missing.
+- **The first start removes old reasons of failed deliveries that can quote your address for leads.** Only versions from before 0.2.0 stored such texts. The leads stay, and so do reasons such as `Webhook delivery failed: HTTP 404`. If there was any, Janua also writes the whole database file anew once, before it answers, so that neither the file nor a backup made from then on holds the texts. This takes about as long as copying the file, and needs as much free disk space again. The log says how many were removed (`lead.old_reasons_removed`), and `isDatabaseRewritten` says whether the file was written anew. The API no longer gives such a text either: `lastNotifyError` is then missing.
 
 ### Fixed
 
 - **An answer that the model service breaks off is no longer taken for a complete one.** If the service reports an error in the middle of an answer, or stops without marking its end, the visitor now sees that the assistant cannot answer. Such an answer is not saved, and counts as a failed request.
-- The widget no longer shows half an answer as if it were whole when the connection ends without an error: it asks again. The links under an answer now go away together with it.
+- The widget no longer shows half an answer as if it were whole when the connection ends without an error: it asks again. The links under an answer now go away together with it. A connection that breaks after the end of an answer no longer makes the widget ask again.
 - Answers from providers that end their lines with CRLF are no longer empty.
 - The connection to the model service is closed when an answer fails, also if the service keeps it open.
 

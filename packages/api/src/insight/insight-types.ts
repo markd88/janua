@@ -156,7 +156,8 @@ export const unansweredQuestionSchema = z
     }),
     question: z.string().meta({
       description:
-        "Its newest text. Email addresses are replaced by `[email]`, long numbers by `[number]` and web addresses by `[link]`.",
+        "Its newest text. Most email addresses are replaced by `[email]`, most web addresses by `[link]`, and numbers of " +
+        "seven digits or more by `[number]`, also dates and ranges such as 1000-2000. Names are not recognised.",
     }),
     count: countSchema.meta({ description: "How often it was asked in the last 30 days." }),
     lastAskedOn: daySchema.meta({ description: "In UTC." }),
