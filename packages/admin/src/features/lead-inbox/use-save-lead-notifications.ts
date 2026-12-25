@@ -3,7 +3,7 @@ import { useRef } from "react";
 import { saveLeadNotifications } from "../../lib/api.js";
 import { ApiError, toShownError } from "../../lib/api-error.js";
 import { setupStatusQueryKey } from "../../lib/use-setup-status.js";
-import { reloadLeads } from "./lead-cache.js";
+import { reloadLeads } from "../../lib/lead-cache.js";
 import { leadNotificationsQueryKey, readLeadNotifications } from "./use-lead-notifications.js";
 
 const mutationKey = ["save-lead-notifications"];

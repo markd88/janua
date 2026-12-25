@@ -9,6 +9,7 @@ const pageMarkers = {
   knowledge: () => screen.findByRole("heading", { name: "Business basics" }),
   assistant: () => screen.findByRole("textbox", { name: "Answers per day" }),
   activity: () => screen.findByRole("heading", { name: "Questions without an answer" }),
+  system: () => screen.findByRole("heading", { name: "Background work" }),
   site: () => screen.findByRole("heading", { name: "Install widget" }),
   backup: () => screen.findByRole("link", { name: "Download backup" }),
 };
@@ -46,6 +47,7 @@ describe("navigation", () => {
     ["/knowledge", "knowledge"],
     ["/assistant", "assistant"],
     ["/activity", "activity"],
+    ["/system", "system"],
     ["/site", "site"],
     ["/backup", "backup"],
     ["/no-such-page", "leads"],
@@ -94,7 +96,15 @@ describe("the sidebar", () => {
     const { user } = renderAdmin();
     await pageMarkers.leads();
 
-    for (const name of ["Lead Inbox", "Business Knowledge", "Assistant", "Activity", "Website Widget", "Backup"]) {
+    for (const name of [
+      "Lead Inbox",
+      "Business Knowledge",
+      "Assistant",
+      "Activity",
+      "System",
+      "Website Widget",
+      "Backup",
+    ]) {
       await user.tab();
       expect(screen.getByRole("link", { name })).toHaveFocus();
     }

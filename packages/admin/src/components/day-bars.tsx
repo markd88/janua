@@ -8,12 +8,13 @@ const LOWEST_BAR = 3;
 /** The part of a day's width that its bar takes. */
 const BAR_WIDTH = 0.8;
 
-/** Bars per day with their numbers as text and as a table. `null` is a day about which nothing is known. */
+/** Bars per day with their numbers as text and as a table. `null` is a day without a value, which `missing` explains. */
 export function DayBars({
   title,
   days,
   format = (value) => value.toLocaleString("en-US"),
   summary,
+  missing = { label: "Not known", note: "Grey days are not known." },
 }: {
   title: string;
   /** Oldest first. */
@@ -22,13 +23,15 @@ export function DayBars({
   format?: (value: number) => string;
   /** The sentence for screen readers, without the title and the dates. */
   summary: string;
+  /** What a day without a value says, and the sentence about such days. */
+  missing?: { label: string; note: string };
 }) {
   const titleId = useId();
   const first = formatDay(days.at(0)?.day ?? "");
   const last = formatDay(days.at(-1)?.day ?? "");
   const highest = Math.max(0, ...days.map(({ value }) => value ?? 0));
   const barHeight = (value: number) => (value > 0 ? Math.max(LOWEST_BAR, (value / highest) * HEIGHT) : 0);
-  const written = (value: number | null) => (value === null ? "Not known" : format(value));
+  const written = (value: number | null) => (value === null ? missing.label : format(value));
 
   return (
     <figure aria-labelledby={titleId} className="grid min-w-0 grid-cols-1 content-start gap-2">
@@ -68,7 +71,7 @@ export function DayBars({
         <span>{last}</span>
       </div>
       {days.some(({ value }) => value === null) ? (
-        <p className="text-[0.8125rem] text-muted-foreground">Grey days are not known.</p>
+        <p className="text-[0.8125rem] text-muted-foreground">{missing.note}</p>
       ) : null}
       <details>
         <summary className="w-fit cursor-pointer rounded text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50">

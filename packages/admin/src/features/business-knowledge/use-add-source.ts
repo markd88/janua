@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { createContentSource, type ContentSourceInput } from "../../lib/api.js";
 import { toShownError } from "../../lib/api-error.js";
 import { useToast } from "../../lib/toast.js";
-import { sourcesQueryKey } from "./use-sources.js";
+import { sourcesQueryKey } from "../../lib/use-sources.js";
 
 /** Adds a website or a text. `onAdded` is called once the list has the new source. */
 export function useAddSource(type: ContentSourceInput["type"], { onAdded }: { onAdded: () => void }) {

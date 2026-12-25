@@ -1,9 +1,5 @@
 import type { ContentSourceListItem } from "../../lib/api.js";
 
-export function isBeingRead({ status }: ContentSourceListItem): boolean {
-  return status === "waiting" || status === "reading";
-}
-
 /** `1 page`, `12 pages`. */
 export function countOf(count: number, noun: string): string {
   return `${count} ${noun}${count === 1 ? "" : "s"}`;

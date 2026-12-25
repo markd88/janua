@@ -3,7 +3,7 @@ import { updateBusinessInfo, type BusinessInfo } from "../../lib/api.js";
 import { isSignedOut } from "../../lib/session.js";
 import { useToast } from "../../lib/toast.js";
 import { setupStatusQueryKey } from "../../lib/use-setup-status.js";
-import { sourcesQueryKey } from "./use-sources.js";
+import { sourcesQueryKey } from "../../lib/use-sources.js";
 
 /** Marks the saves that are running. */
 export const saveBusinessInfoKey = ["save-business-info"] as const;

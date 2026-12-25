@@ -5,7 +5,8 @@ import { cn } from "../../lib/cn.js";
 import { formatDate, formatShortDate } from "../../lib/format-date.js";
 import { DeleteSourceDialog } from "./delete-source-dialog.js";
 import { EditTextDialog } from "./edit-text-dialog.js";
-import { isBeingRead, statusTag } from "./source-status.js";
+import { isBeingRead } from "../../lib/use-sources.js";
+import { statusTag } from "./source-status.js";
 import { useRecrawlSource } from "./use-recrawl-source.js";
 import { WarningsDialog } from "./warnings-dialog.js";
 

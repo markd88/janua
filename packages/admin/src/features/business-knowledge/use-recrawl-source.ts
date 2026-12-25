@@ -1,7 +1,7 @@
 import { useIsMutating, useMutation, useQueryClient } from "@tanstack/react-query";
 import { recrawlContentSource } from "../../lib/api.js";
 import { useToast } from "../../lib/toast.js";
-import { sourcesQueryKey } from "./use-sources.js";
+import { sourcesQueryKey } from "../../lib/use-sources.js";
 
 /** Has the server read a website again. `isStarting` lasts until the list shows that it does. */
 export function useRecrawlSource(id: string) {

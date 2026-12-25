@@ -1,5 +1,9 @@
 /** The hand-drawn icon of a page in the sidebar. */
-export function NavIcon({ page }: { page: "leads" | "knowledge" | "assistant" | "activity" | "site" | "backup" }) {
+export function NavIcon({
+  page,
+}: {
+  page: "leads" | "knowledge" | "assistant" | "activity" | "system" | "site" | "backup";
+}) {
   if (page === "leads") {
     return (
       <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none">
@@ -62,6 +66,20 @@ export function NavIcon({ page }: { page: "leads" | "knowledge" | "assistant" | 
           d="M4.75 19.25h14.5M7 15.75v-4M12 15.75v-9.5M17 15.75v-6.5"
           stroke="currentColor"
           strokeLinecap="round"
+          strokeWidth="1.8"
+        />
+      </svg>
+    );
+  }
+
+  if (page === "system") {
+    return (
+      <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none">
+        <path
+          d="M3.75 12.5h3.5l2.5-6.75 4.5 12.5 2.5-5.75h3.5"
+          stroke="currentColor"
+          strokeLinecap="round"
+          strokeLinejoin="round"
           strokeWidth="1.8"
         />
       </svg>

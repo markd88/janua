@@ -1,7 +1,7 @@
 import { BusinessInfoCard } from "./business-info-card.js";
 import { FaqCard } from "./faq-card.js";
 import { SourcesCard } from "./sources-card.js";
-import { useSources } from "./use-sources.js";
+import { useSources } from "../../lib/use-sources.js";
 
 /** What the AI knows about the business. The three parts load and save on their own. */
 export function BusinessKnowledgePage() {

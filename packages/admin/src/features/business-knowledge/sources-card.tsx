@@ -3,7 +3,7 @@ import { EmptyState } from "../../components/empty-state.js";
 import { AddTextDialog } from "./add-text-dialog.js";
 import { AddWebsiteDialog } from "./add-website-dialog.js";
 import { SourceTable } from "./source-table.js";
-import type { SourceList } from "./use-sources.js";
+import type { SourceList } from "../../lib/use-sources.js";
 
 export function SourcesCard({ sourceList, isPending }: { sourceList: SourceList | undefined; isPending: boolean }) {
   return (

@@ -8,7 +8,7 @@ export function Card({ title, action, children }: { title: string; action?: Reac
   const headingId = useId();
   return (
     <section aria-labelledby={headingId} className="grid min-w-0 grid-cols-1 content-start gap-4">
-      <div className="flex min-h-9 items-center justify-between gap-4">
+      <div className="flex min-h-9 flex-wrap items-center justify-between gap-x-4 gap-y-1">
         <h2
           id={headingId}
           tabIndex={-1}

@@ -3,7 +3,7 @@ import { Button } from "../../components/ui/button.js";
 import { TableCell, TableRow } from "../../components/ui/table.js";
 import type { Lead } from "../../lib/api.js";
 import { focusHeadingOnRemoval } from "../../lib/focus-heading.js";
-import { useResendNotification } from "./use-resend-notification.js";
+import { useResendNotification } from "../../lib/use-resend-notification.js";
 
 /**
  * The line under a lead that says why the merchant was not notified of it. While Janua goes on trying, there is nothing

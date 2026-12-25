@@ -2,7 +2,7 @@ import { useIsMutating, useMutation, useQueryClient } from "@tanstack/react-quer
 import { deleteContentSource } from "../../lib/api.js";
 import { toShownError } from "../../lib/api-error.js";
 import { useToast } from "../../lib/toast.js";
-import { sourcesQueryKey } from "./use-sources.js";
+import { sourcesQueryKey } from "../../lib/use-sources.js";
 
 /**
  * Deletes a source. `onDeleted` is called as soon as the server has done that, `isDeleting` lasts until the list is up

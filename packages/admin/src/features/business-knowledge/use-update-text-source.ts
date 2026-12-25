@@ -3,7 +3,7 @@ import { updateContentSource } from "../../lib/api.js";
 import { toShownError } from "../../lib/api-error.js";
 import { useToast } from "../../lib/toast.js";
 import type { TextSourceValues } from "./source-schema.js";
-import { sourcesQueryKey } from "./use-sources.js";
+import { sourcesQueryKey } from "../../lib/use-sources.js";
 
 /** Saves the title and text of a text source. `onSaved` is called once the list is up to date. */
 export function useUpdateTextSource(id: string, { onSaved }: { onSaved: () => void }) {

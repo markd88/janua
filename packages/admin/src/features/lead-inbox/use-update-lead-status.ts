@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { updateLeadStatus, type Lead } from "../../lib/api.js";
 import { useToast } from "../../lib/toast.js";
-import { changeShownLead, reloadLeads } from "./lead-cache.js";
+import { changeShownLead, reloadLeads } from "../../lib/lead-cache.js";
 
 /** Saves the status of one lead. */
 export function useUpdateLeadStatus(id: string) {

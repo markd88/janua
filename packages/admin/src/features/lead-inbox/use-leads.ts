@@ -1,6 +1,6 @@
 import { listLeads } from "../../lib/api.js";
 import { usePagedQuery } from "../../lib/use-paged-query.js";
-import { leadsQueryKey } from "./lead-cache.js";
+import { leadsQueryKey } from "../../lib/lead-cache.js";
 import type { LeadView } from "./lead-view.js";
 
 const PAGE_SIZE = 20;

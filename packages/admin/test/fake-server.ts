@@ -7,9 +7,11 @@ import type {
   ContentSource,
   ConversationMessage,
   Insights,
+  JobQueue,
   Lead,
   LeadDelivery,
   LeadNotifications,
+  ModelStatus,
   QaPair,
   SetupStatus,
   UnansweredQuestion,
@@ -58,6 +60,12 @@ export type FakeState = {
   insights: Insights;
   /** In the order of the API: those asked most first. */
   unansweredQuestions: UnansweredQuestion[];
+  /** The same for every period, unless a test changes it. */
+  modelStatus: ModelStatus;
+  /** What the queue says of each kind of background work. */
+  jobKinds: JobQueue["kinds"];
+  /** By the ID of the lead. Without an entry, neither is known, as for a lead from an early version. */
+  deliveryAttempts: Record<string, { attempts: number; lastAttemptAt: string }>;
   version: string;
   /** Whether the server is a published image. If not, it was built from source. */
   isRelease: boolean;
@@ -110,6 +118,9 @@ export function createFakeServer(seed: Partial<FakeState> = {}): {
     setupStatus: makeSetupStatus(),
     insights: makeInsights(),
     unansweredQuestions: [],
+    modelStatus: makeModelStatus(),
+    jobKinds: (["lead_delivery", "source_read", "embedding"] as const).map((kind) => makeJobKind({ kind })),
+    deliveryAttempts: {},
     version: "0.2.0",
     isRelease: true,
     ...seed,
@@ -222,13 +233,28 @@ export function createFakeServer(seed: Partial<FakeState> = {}): {
       state.unansweredQuestions = state.unansweredQuestions.filter((item) => item.id !== id);
       return new HttpResponse(null, { status: 204 });
     }),
-    route("GET", "/api/admin/jobs", () =>
-      HttpResponse.json({
-        kinds: ["lead_delivery", "source_read", "embedding"].map((kind) => {
-          return { kind, isRunning: false, waiting: 0, retrying: 0, oldestWaitMs: null };
+    route("GET", "/api/admin/model-status", ({ query }) => {
+      parsePeriod(query);
+      return HttpResponse.json(state.modelStatus);
+    }),
+    route("GET", "/api/admin/jobs", () => HttpResponse.json({ kinds: state.jobKinds })),
+    route("GET", "/api/admin/leads/failed-deliveries", ({ query }) => {
+      const failed = state.leads.filter((lead) => lead.notificationStatus === "failed");
+      return pageResponse(
+        failed.map(({ id, name, lastNotifyError, createdAt }) => {
+          const { attempts, lastAttemptAt } = state.deliveryAttempts[id] ?? { attempts: null, lastAttemptAt: null };
+          return {
+            leadId: id,
+            name,
+            createdAt,
+            error: lastNotifyError ?? "The reason is not known",
+            attempts,
+            lastAttemptAt,
+          };
         }),
-      }),
-    ),
+        query,
+      );
+    }),
     route("GET", "/api/admin/leads", ({ query }) => pageResponse(findLeads(state.leads, query), query)),
     route("GET", "/api/admin/leads/counts", () => {
       const countOf = (status: Lead["status"]) => state.leads.filter((lead) => lead.status === status).length;
@@ -250,6 +276,11 @@ export function createFakeServer(seed: Partial<FakeState> = {}): {
       if (status === "not_configured") return errorResponse(409, "CONFLICT", "Lead notifications are not set up");
       const updated: Lead = { ...lead, notificationStatus: status, lastNotifyError: error };
       state.leads = state.leads.map((item) => (item.id === id ? updated : item));
+      const tried = state.deliveryAttempts[id];
+      if (tried) {
+        const attempt = { attempts: tried.attempts + 1, lastAttemptAt: new Date().toISOString() };
+        state.deliveryAttempts = { ...state.deliveryAttempts, [id]: attempt };
+      }
       return HttpResponse.json({ lead: updated });
     }),
     route("GET", "/api/admin/lead-notifications", () => HttpResponse.json(leadNotificationsAnswer(state))),
@@ -443,6 +474,27 @@ export function makeInsights(overrides: Partial<Insights> = {}): Insights {
 
 export function makeUnansweredQuestion(overrides: Partial<UnansweredQuestion> = {}): UnansweredQuestion {
   return { id: "question_1", question: "Do you ship to Canada?", count: 3, lastAskedOn: "2026-12-25", ...overrides };
+}
+
+/** The 30 days up to December 25, 2026, on an installation where nothing was ever counted. */
+export function makeModelStatus(overrides: Partial<ModelStatus> = {}): ModelStatus {
+  const { from, to, days } = makeInsights();
+  return {
+    from,
+    to,
+    countedSince: null,
+    timedSince: null,
+    failures: { total: 0, timeout: 0, refused: 0, unreachable: 0, other: 0, unknown: 0 },
+    firstToken: null,
+    complete: null,
+    days: days.map(({ day }) => ({ day, failures: null, averageCompleteMs: null })),
+    ...overrides,
+  };
+}
+
+/** A kind of background work of which nothing is owed. */
+export function makeJobKind(overrides: Partial<JobQueue["kinds"][number]> = {}): JobQueue["kinds"][number] {
+  return { kind: "lead_delivery", isRunning: false, waiting: 0, retrying: 0, oldestWaitMs: null, ...overrides };
 }
 
 /** Filters, searches and sorts as the API does. */

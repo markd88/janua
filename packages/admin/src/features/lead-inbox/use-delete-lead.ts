@@ -2,7 +2,7 @@ import { useIsMutating, useMutation, useQueryClient } from "@tanstack/react-quer
 import { deleteLead as requestDeletion } from "../../lib/api.js";
 import { toShownError } from "../../lib/api-error.js";
 import { useToast } from "../../lib/toast.js";
-import { reloadLeads } from "./lead-cache.js";
+import { reloadLeads } from "../../lib/lead-cache.js";
 
 /**
  * Deletes a lead. `onDeleted` is called as soon as the server has done that, `isDeleting` lasts until the list is up to
