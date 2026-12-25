@@ -154,7 +154,7 @@ What the crawler does:
 
 ## The first steps
 
-`setup/setup-service.ts` says what is still to do on a new installation, with `GET /api/admin/setup-status`. `PUT` with `isDismissed` hides the steps or shows them again, for every browser, and answers in the same way. No page of the Admin shows them yet. Nothing can be ticked by hand: every answer comes from the state of another domain, which its service gives. The answer holds no secret, also not the address for leads.
+`setup/setup-service.ts` says what is still to do on a new installation, with `GET /api/admin/setup-status`. `PUT` with `isDismissed` hides the steps or shows them again, for every browser, and answers in the same way. The Admin shows them in a panel above the Lead Inbox. Nothing can be ticked by hand: every answer comes from the state of another domain, which its service gives. The answer holds no secret, also not the address for leads.
 
 | Field                    | Is true, or set, when                                                                                                           | What it costs                                                                                                                                   |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -242,6 +242,8 @@ openapi.json ── pnpm gen:api-client ──> api-client/ ──> lib/api.ts �
 The Admin shares no code with the server. It calls the API through a client generated from `openapi.json`, which is also where its types come from. `lib/api.ts` sets the client up, and each feature wraps the calls it needs in TanStack Query hooks. Its pages read from those hooks. One query client handles what all requests have in common: it shows failures in the error bar, and returns to the sign-in page when the session has ended.
 
 The Lead Inbox keeps its status filter, search, order and page in the address and leaves all of that work to the server. **Export CSV** is a plain link to the export with the same filter. While a lead on the page is `pending`, the page is asked for every 3 seconds, so that a failed notification shows without a reload. Such a lead can already have an error: then its line says that Janua will try again, and has no button to send it. Its **Notifications** dialog sets the address for leads. The Admin keeps no copy of that secret: the field is emptied after a save, and the caches of TanStack Query have only the kind and the hint. A save or removal that fails is also shown in the error bar of the page, for a merchant who has closed the dialog. The sidebar, which is on every page, asks for the counts of the leads every 60 seconds while the browser tab is visible, and shows how many are new.
+
+Above the Lead Inbox, the panel of [the first steps](#the-first-steps) says what is still to do on a new installation, and how. It is there only once the server has said that a required step is open and that the merchant has not hidden the panel. While that is not known, or cannot be loaded, there is only the inbox. The Admin asks again when the merchant comes back to the browser tab, because some steps are done in others: on the demo page and on the website.
 
 ## Configuration
 

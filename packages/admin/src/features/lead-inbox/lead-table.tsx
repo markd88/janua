@@ -17,7 +17,7 @@ import { formatDate } from "../../lib/format-date.js";
 import { ContactText } from "./contact-text.js";
 import { DeleteLeadDialog } from "./delete-lead-dialog.js";
 import { FailedNotificationRow } from "./failed-notification-row.js";
-import { focusHeadingOnRemoval } from "./focus-heading.js";
+import { focusHeadingOnRemoval } from "../../lib/focus-heading.js";
 import { LeadStatusSelect } from "./lead-status-select.js";
 import type { LeadSort } from "./lead-view.js";
 

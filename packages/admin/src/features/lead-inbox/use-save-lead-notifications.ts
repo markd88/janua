@@ -2,6 +2,7 @@ import { useIsMutating, useMutation, useQueryClient } from "@tanstack/react-quer
 import { useRef } from "react";
 import { saveLeadNotifications } from "../../lib/api.js";
 import { ApiError, toShownError } from "../../lib/api-error.js";
+import { setupStatusQueryKey } from "../../lib/use-setup-status.js";
 import { reloadLeads } from "./lead-cache.js";
 import { leadNotificationsQueryKey, readLeadNotifications } from "./use-lead-notifications.js";
 
@@ -34,6 +35,8 @@ export function useSaveLeadNotifications() {
       // Before the new state is shown, which takes the button that removed the address off the page.
       onSaved();
       queryClient.setQueryData(leadNotificationsQueryKey, notifications);
+      // Whether there is an address is one of the first steps.
+      void queryClient.invalidateQueries({ queryKey: setupStatusQueryKey });
       // Leads that were waiting to be sent no longer are.
       if (isRemoval) void reloadLeads(queryClient);
     },

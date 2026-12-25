@@ -4,17 +4,17 @@ How code in `packages/admin` is organised, and where new code goes. Paths are re
 
 ## Folders
 
-| Folder                  | Holds                                                                                                                                                           |
-| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `routes/`               | Which address shows which page, and the check for a session around them                                                                                         |
-| `features/<name>/`      | One area of the Admin, with its page, components, hooks and schemas: `admin-login`, `lead-inbox`, `business-knowledge`, `assistant`, `website-widget`, `backup` |
-| `components/ui/`        | Basic controls in the style of shadcn/ui, built on Radix where one needs behaviour: `button`, `dialog`, `table`                                                 |
-| `components/app-shell/` | The frame around every page: providers, sidebar, error bar, toast                                                                                               |
-| `components/`           | Other components that several features use: `card.tsx`, `table-pagination.tsx`, and for forms `form-section.tsx`, `field-error.tsx` and `form-actions.tsx`      |
-| `lib/`                  | Shared code that renders nothing: the configured API client, the query client, `use-paged-query.ts`, `use-lead-counts.ts`                                       |
-| `api-client/`           | The generated API client. Never edit it                                                                                                                         |
-| `app.tsx` / `main.tsx`  | `app.tsx` is the whole Admin without a router, which tests render; `main.tsx` puts it on the page                                                               |
-| `styles.css`            | The theme. Its colours have the names that shadcn/ui components use, so a component added from there fits in                                                    |
+| Folder                  | Holds                                                                                                                                                                          |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `routes/`               | Which address shows which page, and the check for a session around them                                                                                                        |
+| `features/<name>/`      | One area of the Admin, with its page, components, hooks and schemas: `admin-login`, `first-steps`, `lead-inbox`, `business-knowledge`, `assistant`, `website-widget`, `backup` |
+| `components/ui/`        | Basic controls in the style of shadcn/ui, built on Radix where one needs behaviour: `button`, `dialog`, `table`                                                                |
+| `components/app-shell/` | The frame around every page: providers, sidebar, error bar, toast                                                                                                              |
+| `components/`           | Other components that several features use: `card.tsx`, `table-pagination.tsx`, and for forms `form-section.tsx`, `field-error.tsx` and `form-actions.tsx`                     |
+| `lib/`                  | Shared code that renders nothing: the configured API client, the query client, `use-paged-query.ts`, `use-lead-counts.ts`, `use-setup-status.ts`, `focus-heading.ts`           |
+| `api-client/`           | The generated API client. Never edit it                                                                                                                                        |
+| `app.tsx` / `main.tsx`  | `app.tsx` is the whole Admin without a router, which tests render; `main.tsx` puts it on the page                                                                              |
+| `styles.css`            | The theme. Its colours have the names that shadcn/ui components use, so a component added from there fits in                                                                   |
 
 **A feature has one exit, its `index.ts`.** It exports only what `routes/` needs, usually the page. Everything else in the folder can then change without looking for users elsewhere.
 
@@ -50,6 +50,8 @@ The other rules in this document are for review to catch.
 **The types say what the server should send, not what arrived.** If a page would crash or lose data without a field, check it in the query function and throw `unreadableResponseError()`. `use-business-info.ts` does this because the form sends every field back, so a missing one would be erased. `usePagedQuery` checks that an answer has a list and its pagination, but not the fields of the entries.
 
 **After a mutation, invalidate the queries it affects.** The hook that loads a list exports the start of its query key, such as `sourcesQueryKey`, and the mutations of that list use it. Every mutation of a lead calls `reloadLeads` in `features/lead-inbox/lead-cache.ts`, which also covers the counts in the sidebar. The business info form is an exception, see [Forms](#forms). So are the forms for the widget settings and the assistant's settings, which take over the settings that the server returns with `takeOverSaved` from `lib/take-over-saved.ts`. It keeps what was typed while the save was running, and the focus, which `reset()` with the saved settings would lose in a list. The address for leads puts the server's answer into the cache with `setQueryData`, and first cancels a load that is running, whose answer could be older.
+
+**A mutation that can finish one of the first steps invalidates `setupStatusQueryKey`** from `lib/use-setup-status.ts` if the panel can be on the page by the time it is done, as `use-save-lead-notifications.ts` and `use-save-business-info.ts` do. The other steps need nothing: the panel asks again when its page is opened and when the merchant comes back to the browser tab.
 
 **A mutation that sends a secret must not leave it in the cache.** TanStack Query keeps what a mutation was called with for five minutes. So do not call it with the secret: keep that in a ref, and let the mutation function take it from there once, as `use-save-lead-notifications.ts` does. `gcTime: 0` is no way out: when the component is gone while the request runs, TanStack Query sets a timer of 0 ms again and again until the answer arrives.
 

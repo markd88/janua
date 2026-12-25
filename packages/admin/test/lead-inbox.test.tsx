@@ -1368,6 +1368,20 @@ describe("the Notifications dialog", () => {
     expect(await dialog.findByText("Test sent. Check the channel.")).toBeVisible();
   });
 
+  it("asks again for the first steps once the address is saved", async () => {
+    const { requests } = createFakeServer();
+    const { user } = renderAdmin();
+    const dialog = await openDialog(user);
+    const questions = () => requests.filter(({ method, path }) => method === "GET" && path.endsWith("/setup-status"));
+    await waitFor(() => expect(questions()).toHaveLength(1));
+
+    await dialog.findByText(notSetUp);
+    await user.type(address(dialog), slackUrl);
+    await user.click(dialog.getByRole("button", { name: "Save address" }));
+
+    await waitFor(() => expect(questions()).toHaveLength(2));
+  });
+
   it("keeps the address nowhere once it is saved", async () => {
     const mount = vi.spyOn(QueryClient.prototype, "mount");
     createFakeServer();

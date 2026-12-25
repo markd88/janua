@@ -1,4 +1,4 @@
-/** The id of the page's heading, which is always there. It needs `tabIndex={-1}` to take the focus. */
+/** The id of the heading of the Lead Inbox, which is always there on its page. It needs `tabIndex={-1}` to take the focus. */
 export const pageHeadingId = "lead-center-heading";
 
 /**

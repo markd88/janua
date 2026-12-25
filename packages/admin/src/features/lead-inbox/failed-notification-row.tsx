@@ -2,7 +2,7 @@ import { TriangleAlertIcon } from "lucide-react";
 import { Button } from "../../components/ui/button.js";
 import { TableCell, TableRow } from "../../components/ui/table.js";
 import type { Lead } from "../../lib/api.js";
-import { focusHeadingOnRemoval } from "./focus-heading.js";
+import { focusHeadingOnRemoval } from "../../lib/focus-heading.js";
 import { useResendNotification } from "./use-resend-notification.js";
 
 /**

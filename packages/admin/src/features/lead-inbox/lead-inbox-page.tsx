@@ -6,7 +6,7 @@ import { Button } from "../../components/ui/button.js";
 import { useToast } from "../../lib/toast.js";
 import { useLeadCounts } from "../../lib/use-lead-counts.js";
 import { ConversationDialog } from "./conversation-dialog.js";
-import { pageHeadingId } from "./focus-heading.js";
+import { pageHeadingId } from "../../lib/focus-heading.js";
 import { LeadSearch } from "./lead-search.js";
 import { LeadStatusFilter } from "./lead-status-filter.js";
 import { LeadTable } from "./lead-table.js";

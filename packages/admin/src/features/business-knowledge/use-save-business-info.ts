@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { updateBusinessInfo, type BusinessInfo } from "../../lib/api.js";
 import { isSignedOut } from "../../lib/session.js";
 import { useToast } from "../../lib/toast.js";
+import { setupStatusQueryKey } from "../../lib/use-setup-status.js";
 import { sourcesQueryKey } from "./use-sources.js";
 
 /** Marks the saves that are running. */
@@ -23,6 +24,8 @@ export function useSaveBusinessInfo(): (businessInfo: BusinessInfo) => Promise<v
       showToast("Business info saved");
       // Whether the demo is left out of answers depends on the business info. Not waited for: it is not part of saving.
       void queryClient.invalidateQueries({ queryKey: sourcesQueryKey });
+      // The first steps may be on the page already: leaving this one saves what was typed last.
+      void queryClient.invalidateQueries({ queryKey: setupStatusQueryKey });
     },
   });
 
