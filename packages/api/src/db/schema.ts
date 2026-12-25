@@ -96,6 +96,10 @@ export const leads = sqliteTable("leads", {
   status: text("status", { enum: ["new", "contacted", "not_interested"] }).notNull(),
   notificationStatus: text("notification_status", { enum: ["not_configured", "pending", "sent", "failed"] }).notNull(),
   lastNotifyError: text("last_notify_error"),
+  /** Attempts to send it since the visitor last sent the form. Null for a lead from before Janua counted them. */
+  notifyAttempts: integer("notify_attempts"),
+  /** When the last of them ended. Null before the first, and for a lead from before Janua kept it. */
+  lastNotifyAt: text("last_notify_at"),
   createdAt: text("created_at").notNull(),
 });
 

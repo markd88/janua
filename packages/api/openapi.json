@@ -352,6 +352,10 @@
           "passageCount": {
             "type": "integer"
           },
+          "readFailure": {
+            "description": "Why the last reading failed. The passages of an earlier one may still be in use.",
+            "type": "string"
+          },
           "status": {
             "enum": [
               "waiting",
@@ -477,6 +481,10 @@
           "passageCount": {
             "type": "integer"
           },
+          "readFailure": {
+            "description": "Why the last reading failed. The passages of an earlier one may still be in use.",
+            "type": "string"
+          },
           "status": {
             "enum": [
               "waiting",
@@ -585,6 +593,50 @@
         },
         "required": [
           "error"
+        ],
+        "type": "object"
+      },
+      "FailedDelivery": {
+        "description": "A lead whose delivery to the lead webhook has finally failed.",
+        "properties": {
+          "attempts": {
+            "description": "How many attempts have ended since the visitor last sent the form, also those by hand. Null if that is not known, for a lead from before Janua counted them.",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "error": {
+            "description": "Why the last attempt failed. Never holds the webhook URL.",
+            "type": "string"
+          },
+          "lastAttemptAt": {
+            "description": "When the last attempt ended. Null if that is not known.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "leadId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "leadId",
+          "name",
+          "error",
+          "attempts",
+          "lastAttemptAt",
+          "createdAt"
         ],
         "type": "object"
       },
@@ -1089,6 +1141,198 @@
           "siteToken",
           "name",
           "message"
+        ],
+        "type": "object"
+      },
+      "ModelStatus": {
+        "properties": {
+          "complete": {
+            "description": "Until the visitor can write again. Null without answers in the period.",
+            "properties": {
+              "averageMs": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "count": {
+                "description": "How many answers there were.",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "halfWithinMs": {
+                "description": "Half of the answers took at most this long.",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "mostWithinMs": {
+                "description": "95 of 100 answers took at most this long.",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "count",
+              "averageMs",
+              "halfWithinMs",
+              "mostWithinMs"
+            ],
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "countedSince": {
+            "description": "The first day with any count, also outside the period. Nothing is known about the failures before it. Null if nothing was ever counted.",
+            "format": "date",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "days": {
+            "description": "Every day of the period, oldest first. `failures` is null on a day before `countedSince`, and `averageCompleteMs` on a day without answers.",
+            "items": {
+              "properties": {
+                "averageCompleteMs": {
+                  "minimum": 0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "day": {
+                  "format": "date",
+                  "type": "string"
+                },
+                "failures": {
+                  "minimum": 0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "day",
+                "failures",
+                "averageCompleteMs"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "failures": {
+            "description": "Failed requests to the model in the period. One message can cause several.",
+            "properties": {
+              "other": {
+                "description": "Anything else, such as an error inside the model service.",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "refused": {
+                "description": "Refused by the model service, or the model is not installed.",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "timeout": {
+                "description": "No answer in time.",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "total": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "unknown": {
+                "description": "From before Janua recorded reasons.",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "unreachable": {
+                "description": "The network failed in another way.",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "total",
+              "timeout",
+              "refused",
+              "unreachable",
+              "other",
+              "unknown"
+            ],
+            "type": "object"
+          },
+          "firstToken": {
+            "description": "Until the first words of an answer. Null without answers in the period.",
+            "properties": {
+              "averageMs": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "count": {
+                "description": "How many answers there were.",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "halfWithinMs": {
+                "description": "Half of the answers took at most this long.",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "mostWithinMs": {
+                "description": "95 of 100 answers took at most this long.",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "count",
+              "averageMs",
+              "halfWithinMs",
+              "mostWithinMs"
+            ],
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "from": {
+            "description": "The first day of the period.",
+            "format": "date",
+            "type": "string"
+          },
+          "timedSince": {
+            "description": "The first day with the time of an answer, also outside the period. Null if there is none.",
+            "format": "date",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "to": {
+            "description": "The last day of the period: today, in UTC.",
+            "format": "date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "countedSince",
+          "timedSince",
+          "failures",
+          "firstToken",
+          "complete",
+          "days"
         ],
         "type": "object"
       },
@@ -3988,6 +4232,131 @@
         ]
       }
     },
+    "/api/admin/leads/failed-deliveries": {
+      "get": {
+        "description": "Those that are not tried again, the last attempt first. A lead that waits for its next attempt is not among them. `POST /api/admin/leads/{id}/notify` sends one again. Never returns the webhook URL.",
+        "operationId": "listFailedDeliveries",
+        "parameters": [
+          {
+            "description": "Page number, starting at 1.",
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "description": "Page number, starting at 1.",
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Items per page.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "description": "Items per page.",
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "items": {
+                      "items": {
+                        "$ref": "#/components/schemas/FailedDelivery"
+                      },
+                      "type": "array"
+                    },
+                    "pagination": {
+                      "$ref": "#/components/schemas/Pagination"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "pagination"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "One page of leads."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The site token, session, API key or password is missing or wrong."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request comes from another origin."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Too many requests. The X-RateLimit-Reset header says when to try again."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unexpected server error."
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "adminApiKey": []
+          },
+          {
+            "adminBearer": []
+          }
+        ],
+        "summary": "List the leads that could not be sent to the lead webhook",
+        "tags": [
+          "Leads"
+        ]
+      }
+    },
     "/api/admin/leads/{id}": {
       "delete": {
         "description": "Its conversation is kept, and expires as any other.",
@@ -4490,6 +4859,107 @@
         "summary": "Sign out of the Admin",
         "tags": [
           "Admin auth"
+        ]
+      }
+    },
+    "/api/admin/model-status": {
+      "get": {
+        "description": "Sums per day in UTC. They hold nothing about a visitor, and no text of the model service.",
+        "operationId": "getModelStatus",
+        "parameters": [
+          {
+            "description": "How many days, with today as the last one, in UTC.",
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": "30",
+              "description": "How many days, with today as the last one, in UTC.",
+              "enum": [
+                "7",
+                "30",
+                "90"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelStatus"
+                }
+              }
+            },
+            "description": "The sums of the period."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The site token, session, API key or password is missing or wrong."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request comes from another origin."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Too many requests. The X-RateLimit-Reset header says when to try again."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unexpected server error."
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "adminApiKey": []
+          },
+          {
+            "adminBearer": []
+          }
+        ],
+        "summary": "Get how often requests to the model failed, and how long answers took",
+        "tags": [
+          "Insights"
         ]
       }
     },

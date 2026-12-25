@@ -11,6 +11,7 @@ import type { LeadNotificationService } from "./lead-notification-service.js";
 import type { LeadSettingsService } from "./lead-settings-service.js";
 import {
   buildLeadForm,
+  type FailedDelivery,
   type LeadCaptureResult,
   type LeadCounts,
   type LeadDelivery,
@@ -36,6 +37,8 @@ export interface LeadServiceDependencies {
   leadSettingsService: LeadSettingsService;
   leadDeliveryService: LeadDeliveryService;
   dailyCountService: DailyCountService;
+  /** The system's time unless a test sets it. */
+  now?: () => Date;
 }
 
 interface Resend {
@@ -54,6 +57,7 @@ export function createLeadService({
   leadSettingsService,
   leadDeliveryService,
   dailyCountService,
+  now = () => new Date(),
 }: LeadServiceDependencies) {
   /** The leads that the merchant is sending again right now. */
   const resends = new Set<Resend>();
@@ -94,6 +98,12 @@ export function createLeadService({
     return result.isSent ? { status: "sent" } : { status: "failed", error: result.error };
   }
 
+  function storeResult(id: string, { status, error, at }: LeadDelivery & { at: string }): LeadRecord | undefined {
+    // The address was removed in the meantime, so nothing was tried.
+    if (status === "not_configured") return leadDao.updateNotification(id, status);
+    return leadDao.recordAttempt(id, { status, error, at });
+  }
+
   function getNotifications(): LeadNotifications {
     const url = leadSettingsService.getWebhookUrl();
     return { kind: webhookKind(url), hasWebhook: url !== "", webhookHint: webhookHint(url) };
@@ -126,6 +136,11 @@ export function createLeadService({
 
     listPage(query: LeadFilter & LeadSort, pagination: PaginationInput): Page<LeadRecord> {
       return leadDao.listPage(query, pagination);
+    },
+
+    /** The leads that could not be sent and are not tried again, the last attempt first. */
+    listFailedDeliveries(input: PaginationInput): Page<FailedDelivery> {
+      return leadDao.listFailedDeliveries(input);
     },
 
     countByStatus(): LeadCounts {
@@ -186,9 +201,10 @@ export function createLeadService({
       const resend: Resend = { leadId: id, isOutdated: false };
       resends.add(resend);
       const { status, error } = await sendNow(lead).finally(() => resends.delete(resend));
+      const at = now().toISOString();
       // The delivery of a newer submission has not ended yet.
       assertNotQueued(id);
-      const updated = resend.isOutdated ? leadDao.get(id) : leadDao.updateNotification(id, status, error);
+      const updated = resend.isOutdated ? leadDao.get(id) : storeResult(id, { status, error, at });
       // Deleted in the meantime.
       if (!updated) throw new NotFoundError("Lead not found");
       return updated;

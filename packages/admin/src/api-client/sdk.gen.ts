@@ -2,7 +2,7 @@
 
 import { client } from './client.gen.js';
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client/index.js';
-import type { AdminLoginData, AdminLoginErrors, AdminLoginResponses, AdminLogoutData, AdminLogoutErrors, AdminLogoutResponses, CountLeadsData, CountLeadsErrors, CountLeadsResponses, CreateContentSourceData, CreateContentSourceErrors, CreateContentSourceResponses, CreateQaPairData, CreateQaPairErrors, CreateQaPairResponses, DeleteContentSourceData, DeleteContentSourceErrors, DeleteContentSourceResponses, DeleteLeadData, DeleteLeadErrors, DeleteLeadResponses, DeleteQaPairData, DeleteQaPairErrors, DeleteQaPairResponses, DeleteUnansweredQuestionData, DeleteUnansweredQuestionErrors, DeleteUnansweredQuestionResponses, DownloadBackupData, DownloadBackupErrors, DownloadBackupResponses, ExportLeadsData, ExportLeadsErrors, ExportLeadsResponses, GetAdminSessionData, GetAdminSessionErrors, GetAdminSessionResponses, GetAdminSettingsData, GetAdminSettingsErrors, GetAdminSettingsResponses, GetAssistantSettingsData, GetAssistantSettingsErrors, GetAssistantSettingsResponses, GetBusinessInfoData, GetBusinessInfoErrors, GetBusinessInfoResponses, GetContentSourceData, GetContentSourceErrors, GetContentSourceResponses, GetInsightsData, GetInsightsErrors, GetInsightsResponses, GetJobQueueData, GetJobQueueErrors, GetJobQueueResponses, GetLeadNotificationsData, GetLeadNotificationsErrors, GetLeadNotificationsResponses, GetSetupStatusData, GetSetupStatusErrors, GetSetupStatusResponses, GetSiteSettingsData, GetSiteSettingsErrors, GetSiteSettingsResponses, GetWidgetSettingsData, GetWidgetSettingsErrors, GetWidgetSettingsResponses, ListContentSourcesData, ListContentSourcesErrors, ListContentSourcesResponses, ListConversationMessagesData, ListConversationMessagesErrors, ListConversationMessagesResponses, ListLeadsData, ListLeadsErrors, ListLeadsResponses, ListQaPairsData, ListQaPairsErrors, ListQaPairsResponses, ListUnansweredQuestionsData, ListUnansweredQuestionsErrors, ListUnansweredQuestionsResponses, NotifyLeadData, NotifyLeadErrors, NotifyLeadResponses, RecrawlContentSourceData, RecrawlContentSourceErrors, RecrawlContentSourceResponses, SaveAssistantSettingsData, SaveAssistantSettingsErrors, SaveAssistantSettingsResponses, SaveLeadNotificationsData, SaveLeadNotificationsErrors, SaveLeadNotificationsResponses, SaveSetupStatusData, SaveSetupStatusErrors, SaveSetupStatusResponses, SaveWidgetSettingsData, SaveWidgetSettingsErrors, SaveWidgetSettingsResponses, TestLeadNotificationData, TestLeadNotificationErrors, TestLeadNotificationResponses, UpdateBusinessInfoData, UpdateBusinessInfoErrors, UpdateBusinessInfoResponses, UpdateContentSourceData, UpdateContentSourceErrors, UpdateContentSourceResponses, UpdateLeadStatusData, UpdateLeadStatusErrors, UpdateLeadStatusResponses, UpdateQaPairData, UpdateQaPairErrors, UpdateQaPairResponses } from './types.gen.js';
+import type { AdminLoginData, AdminLoginErrors, AdminLoginResponses, AdminLogoutData, AdminLogoutErrors, AdminLogoutResponses, CountLeadsData, CountLeadsErrors, CountLeadsResponses, CreateContentSourceData, CreateContentSourceErrors, CreateContentSourceResponses, CreateQaPairData, CreateQaPairErrors, CreateQaPairResponses, DeleteContentSourceData, DeleteContentSourceErrors, DeleteContentSourceResponses, DeleteLeadData, DeleteLeadErrors, DeleteLeadResponses, DeleteQaPairData, DeleteQaPairErrors, DeleteQaPairResponses, DeleteUnansweredQuestionData, DeleteUnansweredQuestionErrors, DeleteUnansweredQuestionResponses, DownloadBackupData, DownloadBackupErrors, DownloadBackupResponses, ExportLeadsData, ExportLeadsErrors, ExportLeadsResponses, GetAdminSessionData, GetAdminSessionErrors, GetAdminSessionResponses, GetAdminSettingsData, GetAdminSettingsErrors, GetAdminSettingsResponses, GetAssistantSettingsData, GetAssistantSettingsErrors, GetAssistantSettingsResponses, GetBusinessInfoData, GetBusinessInfoErrors, GetBusinessInfoResponses, GetContentSourceData, GetContentSourceErrors, GetContentSourceResponses, GetInsightsData, GetInsightsErrors, GetInsightsResponses, GetJobQueueData, GetJobQueueErrors, GetJobQueueResponses, GetLeadNotificationsData, GetLeadNotificationsErrors, GetLeadNotificationsResponses, GetModelStatusData, GetModelStatusErrors, GetModelStatusResponses, GetSetupStatusData, GetSetupStatusErrors, GetSetupStatusResponses, GetSiteSettingsData, GetSiteSettingsErrors, GetSiteSettingsResponses, GetWidgetSettingsData, GetWidgetSettingsErrors, GetWidgetSettingsResponses, ListContentSourcesData, ListContentSourcesErrors, ListContentSourcesResponses, ListConversationMessagesData, ListConversationMessagesErrors, ListConversationMessagesResponses, ListFailedDeliveriesData, ListFailedDeliveriesErrors, ListFailedDeliveriesResponses, ListLeadsData, ListLeadsErrors, ListLeadsResponses, ListQaPairsData, ListQaPairsErrors, ListQaPairsResponses, ListUnansweredQuestionsData, ListUnansweredQuestionsErrors, ListUnansweredQuestionsResponses, NotifyLeadData, NotifyLeadErrors, NotifyLeadResponses, RecrawlContentSourceData, RecrawlContentSourceErrors, RecrawlContentSourceResponses, SaveAssistantSettingsData, SaveAssistantSettingsErrors, SaveAssistantSettingsResponses, SaveLeadNotificationsData, SaveLeadNotificationsErrors, SaveLeadNotificationsResponses, SaveSetupStatusData, SaveSetupStatusErrors, SaveSetupStatusResponses, SaveWidgetSettingsData, SaveWidgetSettingsErrors, SaveWidgetSettingsResponses, TestLeadNotificationData, TestLeadNotificationErrors, TestLeadNotificationResponses, UpdateBusinessInfoData, UpdateBusinessInfoErrors, UpdateBusinessInfoResponses, UpdateContentSourceData, UpdateContentSourceErrors, UpdateContentSourceResponses, UpdateLeadStatusData, UpdateLeadStatusErrors, UpdateLeadStatusResponses, UpdateQaPairData, UpdateQaPairErrors, UpdateQaPairResponses } from './types.gen.js';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -501,6 +501,26 @@ export const exportLeads = <ThrowOnError extends boolean = true>(options?: Optio
 });
 
 /**
+ * List the leads that could not be sent to the lead webhook
+ *
+ * Those that are not tried again, the last attempt first. A lead that waits for its next attempt is not among them. `POST /api/admin/leads/{id}/notify` sends one again. Never returns the webhook URL.
+ */
+export const listFailedDeliveries = <ThrowOnError extends boolean = true>(options?: Options<ListFailedDeliveriesData, ThrowOnError>): RequestResult<ListFailedDeliveriesResponses, ListFailedDeliveriesErrors, ThrowOnError, 'data'> => (options?.client ?? client).get<ListFailedDeliveriesResponses, ListFailedDeliveriesErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    security: [
+        {
+            in: 'cookie',
+            name: 'janua_admin_session',
+            type: 'apiKey'
+        },
+        { name: 'X-API-Key', type: 'apiKey' },
+        { scheme: 'bearer', type: 'http' }
+    ],
+    url: '/api/admin/leads/failed-deliveries',
+    ...options
+});
+
+/**
  * Delete a lead
  *
  * Its conversation is kept, and expires as any other.
@@ -585,6 +605,26 @@ export const adminLogin = <ThrowOnError extends boolean = true>(options: Options
 export const adminLogout = <ThrowOnError extends boolean = true>(options?: Options<AdminLogoutData, ThrowOnError>): RequestResult<AdminLogoutResponses, AdminLogoutErrors, ThrowOnError, 'data'> => (options?.client ?? client).post<AdminLogoutResponses, AdminLogoutErrors, ThrowOnError, 'data'>({
     responseStyle: 'data',
     url: '/api/admin/logout',
+    ...options
+});
+
+/**
+ * Get how often requests to the model failed, and how long answers took
+ *
+ * Sums per day in UTC. They hold nothing about a visitor, and no text of the model service.
+ */
+export const getModelStatus = <ThrowOnError extends boolean = true>(options?: Options<GetModelStatusData, ThrowOnError>): RequestResult<GetModelStatusResponses, GetModelStatusErrors, ThrowOnError, 'data'> => (options?.client ?? client).get<GetModelStatusResponses, GetModelStatusErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    security: [
+        {
+            in: 'cookie',
+            name: 'janua_admin_session',
+            type: 'apiKey'
+        },
+        { name: 'X-API-Key', type: 'apiKey' },
+        { scheme: 'bearer', type: 'http' }
+    ],
+    url: '/api/admin/model-status',
     ...options
 });
 

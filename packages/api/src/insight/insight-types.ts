@@ -88,6 +88,66 @@ export const insightsSchema = z
   .meta({ id: "Insights" });
 export type Insights = z.infer<typeof insightsSchema>;
 
+const answerTimeSchema = z
+  .object({
+    count: countSchema.meta({ description: "How many answers there were." }),
+    averageMs: countSchema,
+    halfWithinMs: z.int().nullable().meta({ description: "Half of the answers took at most this long." }),
+    mostWithinMs: z.int().nullable().meta({ description: "95 of 100 answers took at most this long." }),
+  })
+  .meta({
+    id: "AnswerTime",
+    description:
+      `Times begin with the visitor's message. The last two are rounded up to one of ${ANSWER_TIME_EDGES.join(", ")} ` +
+      "ms, and null if it is longer.",
+  });
+export type AnswerTime = z.infer<typeof answerTimeSchema>;
+
+export const modelStatusSchema = z
+  .object({
+    from: daySchema.meta({ description: "The first day of the period." }),
+    to: daySchema.meta({ description: "The last day of the period: today, in UTC." }),
+    countedSince: daySchema.nullable().meta({
+      description:
+        "The first day with any count, also outside the period. Nothing is known about the failures before it. Null if " +
+        "nothing was ever counted.",
+    }),
+    timedSince: daySchema.nullable().meta({
+      description: "The first day with the time of an answer, also outside the period. Null if there is none.",
+    }),
+    failures: z
+      .object({
+        total: countSchema,
+        timeout: countSchema.meta({ description: "No answer in time." }),
+        refused: countSchema.meta({ description: "Refused by the model service, or the model is not installed." }),
+        unreachable: countSchema.meta({ description: "The network failed in another way." }),
+        other: countSchema.meta({ description: "Anything else, such as an error inside the model service." }),
+        unknown: countSchema.meta({ description: "From before Janua recorded reasons." }),
+      })
+      .meta({ description: "Failed requests to the model in the period. One message can cause several." }),
+    firstToken: answerTimeSchema.nullable().meta({
+      description: "Until the first words of an answer. Null without answers in the period.",
+    }),
+    complete: answerTimeSchema.nullable().meta({
+      description: "Until the visitor can write again. Null without answers in the period.",
+    }),
+    days: z
+      .array(
+        z.object({
+          day: daySchema,
+          failures: countSchema.nullable(),
+          averageCompleteMs: countSchema.nullable(),
+        }),
+      )
+      .meta({
+        description:
+          "Every day of the period, oldest first. `failures` is null on a day before `countedSince`, and " +
+          "`averageCompleteMs` on a day without answers.",
+      }),
+  })
+  .meta({ id: "ModelStatus" });
+export type ModelStatus = z.infer<typeof modelStatusSchema>;
+
 export const unansweredQuestionSchema = z
   .object({
     id: z.string().meta({

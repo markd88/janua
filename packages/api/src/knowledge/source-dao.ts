@@ -4,6 +4,7 @@ import type { Database } from "../db/database.js";
 import { knowledgePassages, knowledgeSources } from "../db/schema.js";
 import { parseStoredJson } from "../db/stored-json.js";
 import type { ContentSource, ContentSourceListItem, SourceSummary } from "./knowledge-types.js";
+import { readFailureOf } from "./read-failure-util.js";
 
 const storedWarningsSchema = z.array(z.string());
 
@@ -127,12 +128,15 @@ function toContentSource({ text, ...row }: SourceRow, passages: number): Content
 }
 
 function toListItem(row: Omit<SourceRow, "text">, passages: number): ContentSourceListItem {
-  const { url, error, warnings, ...source } = row;
+  const { url, ...source } = row;
+  const error = row.error ?? undefined;
+  const warnings = parseStoredJson(storedWarningsSchema, row.warnings, "source warnings");
   return {
     ...source,
     url: url ?? undefined,
-    error: error ?? undefined,
-    warnings: parseStoredJson(storedWarningsSchema, warnings, "source warnings"),
+    error,
+    warnings,
+    readFailure: readFailureOf({ status: row.status, error, warnings }),
     passageCount: passages,
   };
 }

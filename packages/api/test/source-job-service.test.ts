@@ -497,6 +497,45 @@ describe("the job of a website", () => {
   });
 });
 
+describe("why the last reading failed", () => {
+  it("is given for a first reading, and until the next good one", async () => {
+    const { sourceService, crawl, settled } = setUp();
+    const { id } = sourceService.addWebsite(URL);
+    (await crawl(0)).fail(new CrawlError("The site did not answer"));
+    expect((await settled(id)).readFailure).toBe("The site did not answer");
+    expect(sourceService.list().sources[0].readFailure).toBe("The site did not answer");
+
+    sourceService.recrawl(id);
+    (await crawl(1)).finish([MASSAGE]);
+    expect((await settled(id)).readFailure).toBeUndefined();
+  });
+
+  it("is given without the words of the warning when the earlier passages are still in use", async () => {
+    const { addRead, sourceService, crawl, settled } = setUp();
+    const { id } = await addRead();
+    sourceService.recrawl(id);
+    (await crawl(1)).fail(new CrawlError("It answered with HTTP 500"));
+    expect(await settled(id)).toMatchObject({
+      status: "ready",
+      readFailure: "It answered with HTTP 500",
+      warnings: ["The last re-crawl failed: It answered with HTTP 500"],
+    });
+
+    sourceService.recrawl(id);
+    (await crawl(2)).finish([MASSAGE]);
+    expect((await settled(id)).readFailure).toBeUndefined();
+  });
+
+  it("is not another warning", async () => {
+    const { sourceService, crawl, settled } = setUp();
+    const { id } = sourceService.addWebsite(URL);
+    (await crawl(0)).finish([MASSAGE], { warnings: ["A page was too large"] });
+
+    expect(await settled(id)).toMatchObject({ warnings: ["A page was too large"] });
+    expect((await settled(id)).readFailure).toBeUndefined();
+  });
+});
+
 describe("reading a website again", () => {
   it("answers from the old passages until the new ones are stored", async () => {
     const { addRead, sourceService, crawl, settled, find } = setUp();

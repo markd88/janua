@@ -3,7 +3,7 @@ import { ADMIN_SECURITY, errorResponses, idParamsSchema, jsonResponse } from "..
 import { createApiRouter } from "../common/http/api-router.js";
 import { pageSchema, paginationQuerySchema } from "../common/http/pagination.js";
 import type { InsightService } from "./insight-service.js";
-import { insightsSchema, periodQuerySchema, unansweredQuestionSchema } from "./insight-types.js";
+import { insightsSchema, modelStatusSchema, periodQuerySchema, unansweredQuestionSchema } from "./insight-types.js";
 
 const getInsightsRoute = createRoute({
   method: "get",
@@ -15,6 +15,18 @@ const getInsightsRoute = createRoute({
   security: ADMIN_SECURITY,
   request: { query: periodQuerySchema },
   responses: { 200: jsonResponse("The counts of the period.", insightsSchema), ...errorResponses(400, 401, 403) },
+});
+
+const getModelStatusRoute = createRoute({
+  method: "get",
+  path: "/api/admin/model-status",
+  operationId: "getModelStatus",
+  tags: ["Insights"],
+  summary: "Get how often requests to the model failed, and how long answers took",
+  description: "Sums per day in UTC. They hold nothing about a visitor, and no text of the model service.",
+  security: ADMIN_SECURITY,
+  request: { query: periodQuerySchema },
+  responses: { 200: jsonResponse("The sums of the period.", modelStatusSchema), ...errorResponses(400, 401, 403) },
 });
 
 const listUnansweredQuestionsRoute = createRoute({
@@ -50,6 +62,10 @@ export function createInsightApi({ insightService }: { insightService: InsightSe
   const api = createApiRouter();
 
   api.openapi(getInsightsRoute, (c) => c.json(insightService.getInsights(Number(c.req.valid("query").days)), 200));
+
+  api.openapi(getModelStatusRoute, (c) =>
+    c.json(insightService.getModelStatus(Number(c.req.valid("query").days)), 200),
+  );
 
   api.openapi(listUnansweredQuestionsRoute, (c) => c.json(insightService.listUnanswered(c.req.valid("query")), 200));
 

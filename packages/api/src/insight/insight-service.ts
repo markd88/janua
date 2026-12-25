@@ -4,7 +4,7 @@ import { paginate, type Page, type PaginationInput } from "../common/http/pagina
 import type { DailyCountService } from "../daily-count/daily-count-service.js";
 import type { DailyMetric } from "../daily-count/daily-count-types.js";
 import type { KnowledgeMatch } from "../knowledge/knowledge-types.js";
-import type { AnswerTimeDao } from "./answer-time-dao.js";
+import type { AnswerTimeDao, AnswerTimeSum } from "./answer-time-dao.js";
 import {
   ANSWER_TIME_EDGES,
   MATCH_DAYS,
@@ -12,7 +12,10 @@ import {
   OVER_LAST_EDGE,
   QUESTION_DAYS,
   TOP_MATCHES,
+  type AnswerMeasure,
+  type AnswerTime,
   type Insights,
+  type ModelStatus,
   type UnansweredQuestion,
 } from "./insight-types.js";
 import type { KnowledgeMatchDao } from "./knowledge-match-dao.js";
@@ -44,6 +47,25 @@ export function createInsightService({
     return Array.from({ length }, (_, index) => dayOf(new Date(end - (length - 1 - index) * DAY_MS)));
   }
   const firstDayOf = (days: number) => daysOf(days)[0];
+
+  /** The days of a period with their counts. Throws when they cannot be read. */
+  function readCounts(length: number) {
+    const period = daysOf(length);
+    const [from, to] = [period[0], period[period.length - 1]];
+    const counts = dailyCountService.list(from, to);
+    const countedSince = dailyCountService.firstDay();
+    const totalOf = (metric: DailyMetric, day?: string) =>
+      sum(
+        counts.filter((entry) => entry.metric === metric && (day === undefined || entry.day === day)),
+        ({ count }) => count,
+      );
+    return {
+      ...{ period, from, to, countedSince, totalOf },
+      /** Null before the first day with any count: nothing is known about it. */
+      onDay: (metric: DailyMetric, day: string) =>
+        countedSince !== null && day >= countedSince ? totalOf(metric, day) : null,
+    };
+  }
 
   return {
     /** Adds one completed answer to today's sums, in UTC. The times are whole milliseconds. Never throws. */
@@ -87,37 +109,57 @@ export function createInsightService({
 
     /** What the page Activity shows of the last `days` days. Throws when it cannot be read. */
     getInsights(days: number): Insights {
-      const period = daysOf(days);
-      const [from, to] = [period[0], period[period.length - 1]];
-      const counts = dailyCountService.list(from, to);
-      const countedSince = dailyCountService.firstDay();
-      const countOf = (metric: DailyMetric, day?: string) =>
-        counts
-          .filter((entry) => entry.metric === metric && (day === undefined || entry.day === day))
-          .reduce((total, entry) => total + entry.count, 0);
+      const { period, from, to, countedSince, totalOf, onDay } = readCounts(days);
       return {
         from,
         to,
         countedSince,
         totals: {
-          conversations: countOf("conversation_started"),
-          newLeads: countOf("lead_captured"),
-          leadFormsShown: countOf("lead_form_shown"),
+          conversations: totalOf("conversation_started"),
+          newLeads: totalOf("lead_captured"),
+          leadFormsShown: totalOf("lead_form_shown"),
         },
-        days: period.map((day) => {
-          const isKnown = countedSince !== null && day >= countedSince;
-          return {
-            day,
-            conversations: isKnown ? countOf("conversation_started", day) : null,
-            newLeads: isKnown ? countOf("lead_captured", day) : null,
-          };
-        }),
+        days: period.map((day) => ({
+          day,
+          conversations: onDay("conversation_started", day),
+          newLeads: onDay("lead_captured", day),
+        })),
         matchedSince: knowledgeMatchDao.firstDay(),
         topMatches: knowledgeMatchDao.top(from, to, TOP_MATCHES).map(({ kind, key, label, count }) => ({
           kind,
           label,
           url: kind === "page" ? key : null,
           count,
+        })),
+      };
+    },
+
+    /** What the page System shows of the model in the last `days` days. Throws when it cannot be read. */
+    getModelStatus(days: number): ModelStatus {
+      const { period, from, to, countedSince, totalOf, onDay } = readCounts(days);
+      const times = answerTimeDao.list(from, to);
+      const timeOf = (measure: AnswerMeasure, day?: string) =>
+        toAnswerTime(times.filter((time) => time.measure === measure && (day === undefined || time.day === day)));
+      const total = totalOf("model_failure");
+      const reasons = {
+        timeout: totalOf("model_failure_timeout"),
+        refused: totalOf("model_failure_refused"),
+        unreachable: totalOf("model_failure_unreachable"),
+        other: totalOf("model_failure_other"),
+      };
+      const known = sum(Object.values(reasons), (count) => count);
+      return {
+        from,
+        to,
+        countedSince,
+        timedSince: answerTimeDao.firstDay(),
+        failures: { total, ...reasons, unknown: Math.max(0, total - known) },
+        firstToken: timeOf("first_token"),
+        complete: timeOf("complete"),
+        days: period.map((day) => ({
+          day,
+          failures: onDay("model_failure", day),
+          averageCompleteMs: timeOf("complete", day)?.averageMs ?? null,
         })),
       };
     },
@@ -159,6 +201,32 @@ function cleanUp(step: string, work: () => number): number | undefined {
     logFailure("insight.failed", error, { step });
     return undefined;
   }
+}
+
+function toAnswerTime(times: AnswerTimeSum[]): AnswerTime | null {
+  const count = sum(times, (time) => time.count);
+  if (count === 0) return null;
+  return {
+    count,
+    averageMs: Math.round(sum(times, (time) => time.totalMs) / count),
+    halfWithinMs: edgeWithin(times, count, 50),
+    mostWithinMs: edgeWithin(times, count, 95),
+  };
+}
+
+/** The edge that this share of the `total` answers stayed within, or null if that is above the last edge. */
+function edgeWithin(times: AnswerTimeSum[], total: number, percent: number): number | null {
+  const rank = Math.ceil((total * percent) / 100);
+  const countUpTo = (edge: number) =>
+    sum(
+      times.filter(({ upToMs }) => upToMs !== OVER_LAST_EDGE && upToMs <= edge),
+      ({ count }) => count,
+    );
+  return ANSWER_TIME_EDGES.find((edge) => countUpTo(edge) >= rank) ?? null;
+}
+
+function sum<T>(items: T[], valueOf: (item: T) => number): number {
+  return items.reduce((total, item) => total + valueOf(item), 0);
 }
 
 function bucketOf(ms: number): number {

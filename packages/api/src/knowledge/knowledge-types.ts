@@ -39,6 +39,9 @@ export const contentSourceSchema = z
     status: z.enum(["waiting", "reading", "ready", "failed"]),
     error: z.string().optional().meta({ description: "Why reading failed, when status is failed." }),
     warnings: z.array(z.string()),
+    readFailure: z.string().optional().meta({
+      description: "Why the last reading failed. The passages of an earlier one may still be in use.",
+    }),
     pagesFound: z.number().int(),
     pagesRead: z.number().int(),
     passageCount: z.number().int(),

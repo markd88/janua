@@ -16,13 +16,13 @@ import {
   type PassageDraft,
 } from "./knowledge-types.js";
 import type { PassageDao } from "./passage-dao.js";
+import { RECRAWL_FAILED_WARNING } from "./read-failure-util.js";
 import type { RetrievalService } from "./retrieval-service.js";
 import type { SourceDao } from "./source-dao.js";
 
 const KIND = "source_read" satisfies JobKind;
 
 const PROGRESS_INTERVAL_MS = 1_000;
-const RECRAWL_FAILED_WARNING = "The last re-crawl failed: ";
 
 /** What a source is before its turn. */
 const WAITING = { status: "waiting", error: null, pagesFound: 0, pagesRead: 0 } as const;

@@ -127,6 +127,10 @@ export type ContentSource = {
     pagesFound: number;
     pagesRead: number;
     passageCount: number;
+    /**
+     * Why the last reading failed. The passages of an earlier one may still be in use.
+     */
+    readFailure?: string;
     status: 'waiting' | 'reading' | 'ready' | 'failed';
     /**
      * The pasted text, when type is text.
@@ -164,6 +168,10 @@ export type ContentSourceListItem = {
     pagesFound: number;
     pagesRead: number;
     passageCount: number;
+    /**
+     * Why the last reading failed. The passages of an earlier one may still be in use.
+     */
+    readFailure?: string;
     status: 'waiting' | 'reading' | 'ready' | 'failed';
     type: 'website' | 'text';
     updatedAt: string;
@@ -192,6 +200,27 @@ export type Error = {
          */
         message: string;
     };
+};
+
+/**
+ * A lead whose delivery to the lead webhook has finally failed.
+ */
+export type FailedDelivery = {
+    /**
+     * How many attempts have ended since the visitor last sent the form, also those by hand. Null if that is not known, for a lead from before Janua counted them.
+     */
+    attempts: number | null;
+    createdAt: string;
+    /**
+     * Why the last attempt failed. Never holds the webhook URL.
+     */
+    error: string;
+    /**
+     * When the last attempt ended. Null if that is not known.
+     */
+    lastAttemptAt: string | null;
+    leadId: string;
+    name: string;
 };
 
 export type FieldRule = {
@@ -373,6 +402,95 @@ export type LeadNotificationsInput = {
 
 export type LeadStatusUpdate = {
     status: 'new' | 'contacted' | 'not_interested';
+};
+
+export type ModelStatus = {
+    /**
+     * Until the visitor can write again. Null without answers in the period.
+     */
+    complete: {
+        averageMs: number;
+        /**
+         * How many answers there were.
+         */
+        count: number;
+        /**
+         * Half of the answers took at most this long.
+         */
+        halfWithinMs: number | null;
+        /**
+         * 95 of 100 answers took at most this long.
+         */
+        mostWithinMs: number | null;
+    } | null;
+    /**
+     * The first day with any count, also outside the period. Nothing is known about the failures before it. Null if nothing was ever counted.
+     */
+    countedSince: string | null;
+    /**
+     * Every day of the period, oldest first. `failures` is null on a day before `countedSince`, and `averageCompleteMs` on a day without answers.
+     */
+    days: Array<{
+        averageCompleteMs: number | null;
+        day: string;
+        failures: number | null;
+    }>;
+    /**
+     * Failed requests to the model in the period. One message can cause several.
+     */
+    failures: {
+        /**
+         * Anything else, such as an error inside the model service.
+         */
+        other: number;
+        /**
+         * Refused by the model service, or the model is not installed.
+         */
+        refused: number;
+        /**
+         * No answer in time.
+         */
+        timeout: number;
+        total: number;
+        /**
+         * From before Janua recorded reasons.
+         */
+        unknown: number;
+        /**
+         * The network failed in another way.
+         */
+        unreachable: number;
+    };
+    /**
+     * Until the first words of an answer. Null without answers in the period.
+     */
+    firstToken: {
+        averageMs: number;
+        /**
+         * How many answers there were.
+         */
+        count: number;
+        /**
+         * Half of the answers took at most this long.
+         */
+        halfWithinMs: number | null;
+        /**
+         * 95 of 100 answers took at most this long.
+         */
+        mostWithinMs: number | null;
+    } | null;
+    /**
+     * The first day of the period.
+     */
+    from: string;
+    /**
+     * The first day with the time of an answer, also outside the period. Null if there is none.
+     */
+    timedSince: string | null;
+    /**
+     * The last day of the period: today, in UTC.
+     */
+    to: string;
 };
 
 export type Pagination = {
@@ -1603,6 +1721,59 @@ export type ExportLeadsResponses = {
 
 export type ExportLeadsResponse = ExportLeadsResponses[keyof ExportLeadsResponses];
 
+export type ListFailedDeliveriesData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Page number, starting at 1.
+         */
+        page?: number;
+        /**
+         * Items per page.
+         */
+        limit?: number;
+    };
+    url: '/api/admin/leads/failed-deliveries';
+};
+
+export type ListFailedDeliveriesErrors = {
+    /**
+     * The request is invalid.
+     */
+    400: Error;
+    /**
+     * The site token, session, API key or password is missing or wrong.
+     */
+    401: Error;
+    /**
+     * The request comes from another origin.
+     */
+    403: Error;
+    /**
+     * Too many requests. The X-RateLimit-Reset header says when to try again.
+     */
+    429: Error;
+    /**
+     * Unexpected server error.
+     */
+    500: Error;
+};
+
+export type ListFailedDeliveriesError = ListFailedDeliveriesErrors[keyof ListFailedDeliveriesErrors];
+
+export type ListFailedDeliveriesResponses = {
+    /**
+     * One page of leads.
+     */
+    200: {
+        items: Array<FailedDelivery>;
+        pagination: Pagination;
+    };
+};
+
+export type ListFailedDeliveriesResponse = ListFailedDeliveriesResponses[keyof ListFailedDeliveriesResponses];
+
 export type DeleteLeadData = {
     body?: never;
     path: {
@@ -1835,6 +2006,52 @@ export type AdminLogoutResponses = {
 };
 
 export type AdminLogoutResponse = AdminLogoutResponses[keyof AdminLogoutResponses];
+
+export type GetModelStatusData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * How many days, with today as the last one, in UTC.
+         */
+        days?: '7' | '30' | '90';
+    };
+    url: '/api/admin/model-status';
+};
+
+export type GetModelStatusErrors = {
+    /**
+     * The request is invalid.
+     */
+    400: Error;
+    /**
+     * The site token, session, API key or password is missing or wrong.
+     */
+    401: Error;
+    /**
+     * The request comes from another origin.
+     */
+    403: Error;
+    /**
+     * Too many requests. The X-RateLimit-Reset header says when to try again.
+     */
+    429: Error;
+    /**
+     * Unexpected server error.
+     */
+    500: Error;
+};
+
+export type GetModelStatusError = GetModelStatusErrors[keyof GetModelStatusErrors];
+
+export type GetModelStatusResponses = {
+    /**
+     * The sums of the period.
+     */
+    200: ModelStatus;
+};
+
+export type GetModelStatusResponse = GetModelStatusResponses[keyof GetModelStatusResponses];
 
 export type GetAdminSessionData = {
     body?: never;

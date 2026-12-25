@@ -83,6 +83,30 @@ export const leadSchema = z
 
 export type LeadRecord = z.infer<typeof leadSchema>;
 
+export const failedDeliverySchema = z
+  .object({
+    leadId: z.string(),
+    name: z.string(),
+    error: z.string().meta({ description: "Why the last attempt failed. Never holds the webhook URL." }),
+    attempts: z
+      .int()
+      .min(0)
+      .nullable()
+      .meta({
+        description:
+          "How many attempts have ended since the visitor last sent the form, also those by hand. Null if that is not " +
+          "known, for a lead from before Janua counted them.",
+      }),
+    lastAttemptAt: z.iso
+      .datetime()
+      .nullable()
+      .meta({ description: "When the last attempt ended. Null if that is not known." }),
+    createdAt: z.iso.datetime(),
+  })
+  .meta({ id: "FailedDelivery", description: "A lead whose delivery to the lead webhook has finally failed." });
+
+export type FailedDelivery = z.infer<typeof failedDeliverySchema>;
+
 export interface LeadCaptureResult {
   id: string;
   isUpdate: boolean;

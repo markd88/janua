@@ -4,9 +4,20 @@ import type { Page, PaginationInput } from "../common/http/pagination.js";
 import { toSearchText } from "../common/text/search-text.js";
 import type { Database } from "../db/database.js";
 import { leads } from "../db/schema.js";
-import type { LeadCounts, LeadFilter, LeadRecord, LeadSort, LeadStatus, NotificationStatus } from "./lead-types.js";
+import type {
+  FailedDelivery,
+  LeadCounts,
+  LeadFilter,
+  LeadRecord,
+  LeadSort,
+  LeadStatus,
+  NotificationStatus,
+} from "./lead-types.js";
 
 const SAME_EMAIL_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+/** The reasons that Janua writes: an HTTP status, or the code or type of an error. */
+const KNOWN_NOTIFY_ERROR = /^Webhook delivery failed: (?:HTTP \d{3}|\w{1,64})$/;
 
 type LeadRow = typeof leads.$inferSelect;
 
@@ -75,7 +86,8 @@ export function createLeadDao(db: Database) {
     /**
      * Updates the visitor's existing lead, or creates one when there is none.
      * An update keeps the id, status, creation time and any contact detail the new submission leaves out. While the
-     * lead is pending, it also keeps the error of the last attempt, which stays true until the next one ends.
+     * lead is pending, it also keeps the error of the last attempt, which stays true until the next one ends. The
+     * attempts are counted from 0 again.
      */
     upsert(lead: LeadRecord): { id: string; isUpdate: boolean } {
       const existing = findExisting(lead);
@@ -89,6 +101,8 @@ export function createLeadDao(db: Database) {
         message: lead.message,
         notificationStatus: lead.notificationStatus,
         lastNotifyError: lead.lastNotifyError ?? pendingError,
+        notifyAttempts: 0,
+        lastNotifyAt: null,
       };
       if (existing) {
         db.update(leads).set(submitted).where(eq(leads.id, existing.id)).run();
@@ -138,6 +152,7 @@ export function createLeadDao(db: Database) {
       return row && toLeadRecord(row);
     },
 
+    /** For a change without an attempt. */
     updateNotification(id: string, status: NotificationStatus, error?: string): LeadRecord | undefined {
       const row: LeadRow | undefined = db
         .update(leads)
@@ -146,6 +161,49 @@ export function createLeadDao(db: Database) {
         .returning()
         .get();
       return row && toLeadRecord(row);
+    },
+
+    /** Stores the result of an attempt, which ended at `at`, and counts it. A count that is not known stays so. */
+    recordAttempt(
+      id: string,
+      { status, error, at }: { status: NotificationStatus; error?: string; at: string },
+    ): LeadRecord | undefined {
+      const row: LeadRow | undefined = db
+        .update(leads)
+        .set({
+          notificationStatus: status,
+          lastNotifyError: error ?? null,
+          notifyAttempts: sql`${leads.notifyAttempts} + 1`,
+          lastNotifyAt: at,
+        })
+        .where(eq(leads.id, id))
+        .returning()
+        .get();
+      return row && toLeadRecord(row);
+    },
+
+    /** One page of the leads whose delivery has finally failed: the last attempt first, those without a time last. */
+    listFailedDeliveries({ page, limit }: PaginationInput): Page<FailedDelivery> {
+      const isFailed = eq(leads.notificationStatus, "failed");
+      const items = db
+        .select({
+          leadId: leads.id,
+          name: leads.name,
+          error: leads.lastNotifyError,
+          attempts: leads.notifyAttempts,
+          lastAttemptAt: leads.lastNotifyAt,
+          createdAt: leads.createdAt,
+        })
+        .from(leads)
+        .where(isFailed)
+        // In a descending order, SQLite puts null last.
+        .orderBy(desc(leads.lastNotifyAt), desc(leads.createdAt), asc(leads.id))
+        .limit(limit)
+        .offset((page - 1) * limit)
+        .all()
+        .map((row) => ({ ...row, error: toKnownReason(row.error) }));
+      const total = db.select({ total: count() }).from(leads).where(isFailed).get()?.total ?? 0;
+      return { items, pagination: { page, limit, total } };
     },
 
     /** The leads whose notification is still owed, oldest first. */
@@ -169,12 +227,25 @@ export function createLeadDao(db: Database) {
   };
 }
 
+/** The first versions stored the message of the error, which can quote the address. */
+function toKnownReason(error: string | null): string {
+  return error && KNOWN_NOTIFY_ERROR.test(error) ? error : "The reason is not known";
+}
+
+/** Without the attempts, which are not part of the lead for the API, the export and the webhook. */
 function toLeadRecord(row: LeadRow): LeadRecord {
   return {
-    ...row,
+    id: row.id,
+    conversationId: row.conversationId,
+    name: row.name,
     email: row.email ?? undefined,
     phone: row.phone ?? undefined,
     company: row.company ?? undefined,
+    message: row.message,
+    source: row.source,
+    status: row.status,
+    notificationStatus: row.notificationStatus,
     lastNotifyError: row.lastNotifyError ?? undefined,
+    createdAt: row.createdAt,
   };
 }

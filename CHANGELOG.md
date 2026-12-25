@@ -11,8 +11,11 @@ Each version begins with "What you must do". When you upgrade, read that part of
 - **Janua now stores questions that your knowledge has no answer for, for 30 days, without who asked.** It stores the text, the day and how often it was asked: no conversation, visitor, address or time. Web addresses, and what looks like an email address or a number of seven digits or more, are hidden before anything is stored. A name cannot be recognised, so a question can hold one. Questions are deleted after 30 days, also with `JANUA_CONVERSATION_CLEANUP_ENABLED=false`. A backup keeps those that were there when you made it.
 - Janua now counts which FAQ, page or text fitted each answered question best, for each day, and keeps these counts for 90 days. If you delete the FAQ or the source, its counts and its name stay until then.
 - New in the Admin API: `GET /api/admin/insights` gives the conversations, new leads and forms of the last 7, 30 or 90 days, and what questions matched most. `GET /api/admin/unanswered-questions` lists the questions without an answer, and `DELETE /api/admin/unanswered-questions/{id}` deletes one from every day.
+- `GET /api/admin/model-status` gives the failed requests to the model by reason, and how long answers took, for the same periods.
+- `GET /api/admin/leads/failed-deliveries` lists the leads that could not be sent, with the reason, how often each was tried and when last. For leads from before this version, the number and the time are `null`: not known.
+- A source in `GET /api/admin/knowledge-sources` has `readFailure`: why its last reading failed, also while the passages of an earlier one are still in use.
 - No page of the Admin shows any of these yet.
-- The database has three new tables: `answer_times`, `knowledge_match_counts` and `unanswered_questions`. The first start after the upgrade creates them.
+- The database has three new tables: `answer_times`, `knowledge_match_counts` and `unanswered_questions`. The table `leads` has two new columns, `notify_attempts` and `last_notify_at`. The first start after the upgrade adds them all.
 
 ### Changed
 

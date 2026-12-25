@@ -6,6 +6,7 @@ import { pageSchema, paginationQuerySchema } from "../common/http/pagination.js"
 import { visitorRequestSchema } from "../conversation/conversation-types.js";
 import type { LeadService } from "./lead-service.js";
 import {
+  failedDeliverySchema,
   LEAD_STATUSES,
   leadCountsSchema,
   leadDeliverySchema,
@@ -86,6 +87,23 @@ const countLeadsRoute = createRoute({
   summary: "Count the leads of each status",
   security: ADMIN_SECURITY,
   responses: { 200: jsonResponse("The counts.", leadCountsSchema), ...errorResponses(401, 403) },
+});
+
+const listFailedDeliveriesRoute = createRoute({
+  method: "get",
+  path: "/api/admin/leads/failed-deliveries",
+  operationId: "listFailedDeliveries",
+  tags: ["Leads"],
+  summary: "List the leads that could not be sent to the lead webhook",
+  description:
+    "Those that are not tried again, the last attempt first. A lead that waits for its next attempt is not among " +
+    "them. `POST /api/admin/leads/{id}/notify` sends one again. Never returns the webhook URL.",
+  security: ADMIN_SECURITY,
+  request: { query: paginationQuerySchema },
+  responses: {
+    200: jsonResponse("One page of leads.", pageSchema(failedDeliverySchema)),
+    ...errorResponses(400, 401, 403),
+  },
 });
 
 const exportLeadsRoute = createRoute({
@@ -189,6 +207,8 @@ export function createLeadApi({ leadService }: { leadService: LeadService }): Op
   });
 
   api.openapi(countLeadsRoute, (c) => c.json(leadService.countByStatus(), 200));
+
+  api.openapi(listFailedDeliveriesRoute, (c) => c.json(leadService.listFailedDeliveries(c.req.valid("query")), 200));
 
   api.openapi(exportLeadsRoute, (c) => {
     const date = new Date().toISOString().slice(0, 10);

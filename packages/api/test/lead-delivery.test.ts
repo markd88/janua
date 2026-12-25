@@ -10,7 +10,8 @@ import { createLeadDeliveryService } from "../src/lead/lead-delivery-service.js"
 import { createLeadNotificationService } from "../src/lead/lead-notification-service.js";
 import { createLeadSettingsDao } from "../src/lead/lead-settings-dao.js";
 import { createLeadSettingsService } from "../src/lead/lead-settings-service.js";
-import type { LeadNotifier, LeadRecord } from "../src/lead/lead-types.js";
+import type { FailedDelivery, LeadNotifier, LeadRecord } from "../src/lead/lead-types.js";
+import type { Page } from "../src/common/http/pagination.js";
 import { createFakeJobClock } from "./fake-job-clock.js";
 import { leadRecord, submitLead } from "./lead-fixtures.js";
 import { adminHeaders, createTestApp } from "./test-app.js";
@@ -33,7 +34,14 @@ function createDeliveryApp(
   { db, webhookUrl = ADDRESS }: { db?: Database; webhookUrl?: string } = {},
 ) {
   const time = createFakeJobClock();
-  const { app, services, db: usedDb } = createTestApp({ webhookUrl, notify, db, jobClock: time.clock });
+  const {
+    app,
+    services,
+    db: usedDb,
+  } = createTestApp({
+    ...{ webhookUrl, notify, db, jobClock: time.clock },
+    now: () => new Date(time.clock.now()),
+  });
   return {
     app,
     db: usedDb,
@@ -781,10 +789,10 @@ describe("a change of the address", () => {
   });
 });
 
-describe("Sending a lead again by hand", () => {
-  const resend = (app: ReturnType<typeof createDeliveryApp>["app"], leadId: string) =>
-    app.request(`/api/admin/leads/${leadId}/notify`, { method: "POST", headers: adminHeaders() });
+const resend = (app: Hono, leadId: string) =>
+  app.request(`/api/admin/leads/${leadId}/notify`, { method: "POST", headers: adminHeaders() });
 
+describe("Sending a lead again by hand", () => {
   it("is refused while the lead is in the queue", async () => {
     muteErrorLog();
     const notify = failWith(http(503));
@@ -843,5 +851,196 @@ describe("Sending a lead again by hand", () => {
     await expect(answer.json()).resolves.toMatchObject({ lead: { id: leadId, notificationStatus: "sent" } });
     expect(leads()).toMatchObject([{ notificationStatus: "sent" }]);
     expect(leads()[0].lastNotifyError).toBeUndefined();
+  });
+});
+
+describe("The deliveries that have failed", () => {
+  const PATH = "/api/admin/leads/failed-deliveries";
+  const START = "2026-01-01T00:00:00.000Z";
+
+  async function listFailed(app: Hono, query = ""): Promise<Page<FailedDelivery>> {
+    const response = await app.request(`${PATH}${query}`, { headers: adminHeaders() });
+    expect(response.status).toBe(200);
+    return (await response.json()) as Page<FailedDelivery>;
+  }
+  const attemptsOf = (db: Database) =>
+    db.$client.prepare("SELECT notify_attempts AS attempts, last_notify_at AS lastAt FROM leads").all();
+
+  it("counts the attempts, and starts over when the visitor sends the form again", async () => {
+    muteErrorLog();
+    const { deliveries, notify } = holdDeliveries();
+    const { app, db, worker } = createDeliveryApp(notify);
+    const { leadId } = await submitLead(app, form);
+    expect(attemptsOf(db)).toEqual([{ attempts: 0, lastAt: null }]);
+    deliveries[0].reject(http(404));
+    await worker.whenIdle();
+    expect(await listFailed(app)).toEqual({
+      items: [
+        {
+          leadId,
+          name: "Ada",
+          error: "Webhook delivery failed: HTTP 404",
+          attempts: 1,
+          lastAttemptAt: START,
+          createdAt: expect.any(String),
+        },
+      ],
+      pagination: { page: 1, limit: 20, total: 1 },
+    });
+
+    await submitLead(app, form);
+    expect(attemptsOf(db)).toEqual([{ attempts: 0, lastAt: null }]);
+    deliveries[1].reject(http(400));
+    await worker.whenIdle();
+    expect((await listFailed(app)).items).toMatchObject([
+      { error: "Webhook delivery failed: HTTP 400", attempts: 1, lastAttemptAt: START },
+    ]);
+  });
+
+  it("counts each attempt of the queue, with the time of the last one", async () => {
+    muteErrorLog();
+    const { app, time, worker } = createDeliveryApp(async () => {
+      throw http(503);
+    });
+    await submitLead(app, form);
+    await worker.whenIdle();
+    await time.advance(60 * MINUTE);
+
+    expect((await listFailed(app)).items).toMatchObject([
+      // After 10 seconds, 1, 5 and 30 minutes.
+      { attempts: 5, lastAttemptAt: "2026-01-01T00:36:10.000Z" },
+    ]);
+  });
+
+  it("gives the time at which an attempt ended", async () => {
+    muteErrorLog();
+    const { deliveries, notify } = holdDeliveries();
+    const { app, time, worker } = createDeliveryApp(notify);
+    await submitLead(app, form);
+    await time.advance(4 * SECOND);
+    deliveries[0].reject(http(404));
+    await worker.whenIdle();
+
+    expect((await listFailed(app)).items).toMatchObject([{ lastAttemptAt: "2026-01-01T00:00:04.000Z" }]);
+  });
+
+  it("lists only what has finally failed, the last attempt first", async () => {
+    muteErrorLog();
+    const { app, time, worker } = createDeliveryApp(failWith(http(404), http(404), http(503), http(404)));
+    for (const name of ["Ada", "Ben", "Cleo", "Dan", "Eve"]) {
+      await submitLead(app, { ...form, name, conversationId: `conv_${name}` });
+      await worker.whenIdle();
+      await time.advance(SECOND);
+    }
+
+    // Cleo is tried again later, and Eve was sent.
+    const { items, pagination } = await listFailed(app);
+    expect(items.map(({ name }) => name)).toEqual(["Dan", "Ben", "Ada"]);
+    expect(pagination.total).toBe(3);
+    expect(await listFailed(app, "?page=2&limit=2")).toMatchObject({
+      items: [{ name: "Ada" }],
+      pagination: { page: 2, limit: 2, total: 3 },
+    });
+  });
+
+  it("counts an attempt by hand", async () => {
+    muteErrorLog();
+    const { app, time, worker } = createDeliveryApp(failWith(http(404), http(410)));
+    const { leadId } = await submitLead(app, form);
+    await worker.whenIdle();
+    await time.advance(MINUTE);
+
+    expect((await resend(app, leadId)).status).toBe(200);
+    expect((await listFailed(app)).items).toMatchObject([
+      { error: "Webhook delivery failed: HTTP 410", attempts: 2, lastAttemptAt: "2026-01-01T00:01:00.000Z" },
+    ]);
+
+    expect((await resend(app, leadId)).status).toBe(200);
+    expect((await listFailed(app)).items).toEqual([]);
+  });
+
+  it("does not know how often a lead from before was tried", async () => {
+    muteErrorLog();
+    const { app, db, time, worker } = createDeliveryApp(failWith(http(404), http(404)));
+    const { leadId } = await submitLead(app, { ...form, name: "Before" });
+    await worker.whenIdle();
+    db.$client.exec("UPDATE leads SET notify_attempts = NULL, last_notify_at = NULL, last_notify_error = NULL");
+    db.$client
+      .prepare(
+        `INSERT INTO leads (id, name, message, source, status, notification_status, created_at,
+         notify_attempts, last_notify_at) VALUES ('newer', 'Newer', '', 'janua-widget', 'new', 'failed', ?, 1, ?)`,
+      )
+      .run("2020-01-01T00:00:00.000Z", "2020-01-01T00:00:00.000Z");
+
+    const { items } = await listFailed(app);
+    expect(items.map(({ name }) => name)).toEqual(["Newer", "Before"]);
+    expect(items[1]).toMatchObject({ attempts: null, lastAttemptAt: null, error: "The reason is not known" });
+
+    await time.advance(SECOND);
+    await resend(app, leadId);
+    expect((await listFailed(app)).items[0]).toMatchObject({
+      name: "Before",
+      error: "Webhook delivery failed: HTTP 404",
+      attempts: null,
+      lastAttemptAt: "2026-01-01T00:00:01.000Z",
+    });
+  });
+
+  it("never gives the address, or a text that Janua did not write", async () => {
+    const errorLog = muteErrorLog();
+    const secret = "https://hooks.example/services/T0/B0/s3cr3t";
+    const errors = [
+      new Error(`request to ${secret} failed: invalid_token`),
+      Object.assign(new TypeError("fetch failed"), { cause: { code: secret } }),
+      Object.assign(new Error("No"), { name: secret }),
+    ];
+    const { app, db, time, worker } = createDeliveryApp(
+      async () => {
+        throw errors.shift() ?? http(404);
+      },
+      { webhookUrl: secret },
+    );
+    await submitLead(app, form);
+    await worker.whenIdle();
+    await time.advance(60 * MINUTE);
+    // Very early versions stored the message of the error.
+    db.$client
+      .prepare(
+        `INSERT INTO leads (id, name, message, source, status, notification_status, last_notify_error, created_at)
+         VALUES ('old', 'Old', '', 'janua-widget', 'new', 'failed', ?, '')`,
+      )
+      .run(`Failed to parse URL from ${secret}`);
+
+    const failed = await listFailed(app);
+
+    expect(failed.items.map(({ error }) => error)).toEqual([
+      "Webhook delivery failed: HTTP 404",
+      "The reason is not known",
+    ]);
+    expect(JSON.stringify(failed) + errorLog.mock.calls.join()).not.toMatch(/hooks\.example|s3cr3t|invalid_token/);
+  });
+
+  it("keeps the attempts out of the lead", async () => {
+    muteErrorLog();
+    const notify = failWith(http(404));
+    const { app, worker } = createDeliveryApp(notify);
+    const { leadId } = await submitLead(app, form);
+    await worker.whenIdle();
+    const get = (path: string) => app.request(path, { headers: adminHeaders() });
+
+    const { items } = (await (await get("/api/admin/leads")).json()) as Page<LeadRecord>;
+    const keys = ["conversationId", "createdAt", "id", "message", "name", "source", "status"];
+    expect(Object.keys(items[0]).sort()).toEqual([...keys, "lastNotifyError", "notificationStatus"].sort());
+    const [header] = (await (await get("/api/admin/leads/export")).text()).split("\r\n");
+    expect(header).toBe('"Created","Name","Email","Phone","Company","Message","Status","Notification"');
+    const { lead } = (await (await resend(app, leadId)).json()) as { lead: LeadRecord };
+    expect(Object.keys(lead).sort()).toEqual([...keys, "notificationStatus"].sort());
+    for (const call of [0, 1])
+      expect(Object.keys(JSON.parse(JSON.stringify(sentLead(notify, call)))).sort()).toEqual(keys);
+  });
+
+  it("needs the Admin", async () => {
+    const { app } = createDeliveryApp(failWith());
+    expect((await app.request(PATH)).status).toBe(401);
   });
 });

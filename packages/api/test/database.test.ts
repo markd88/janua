@@ -211,6 +211,26 @@ describe("openDatabase", () => {
     expect(db.$client.prepare("SELECT name FROM sqlite_master WHERE name = 'lead_deliveries'").all()).toEqual([]);
   });
 
+  it.each([6, 8])("keeps a failed lead of a version with %i migrations, without attempts", (migrationCount) => {
+    const file = join(temporaryDirectory(), "janua.db");
+    const earlier = openEarlierVersion(file, migrationCount);
+    earlier.$client.exec(`
+      INSERT INTO leads (id, name, message, source, status, notification_status, last_notify_error, created_at) VALUES
+        ('lead_a', 'Ada', 'Hi', 'janua-widget', 'new', 'failed', 'Webhook delivery failed: HTTP 404', '2026-01-01T00:00:00.000Z')
+    `);
+    closeDatabase(earlier);
+
+    expect(open(file).$client.prepare("SELECT * FROM leads").all()).toMatchObject([
+      {
+        id: "lead_a",
+        notification_status: "failed",
+        last_notify_error: "Webhook delivery failed: HTTP 404",
+        notify_attempts: null,
+        last_notify_at: null,
+      },
+    ]);
+  });
+
   it("leaves nothing readable of what was deleted, in the file or in a backup", async () => {
     const directory = temporaryDirectory();
     const file = join(directory, "janua.db");

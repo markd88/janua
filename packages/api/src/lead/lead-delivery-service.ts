@@ -18,17 +18,21 @@ export type LeadDeliveryService = ReturnType<typeof createLeadDeliveryService>;
  *
  * A delivery that is cut off by a crash is attempted again at the next start: a receiver gets every lead at least once,
  * and seldom twice.
+ *
+ * `now` is the system's time unless a test sets it.
  */
 export function createLeadDeliveryService({
   leadDao,
   leadNotificationService,
   leadSettingsService,
   jobService,
+  now = () => new Date(),
 }: {
   leadDao: LeadDao;
   leadNotificationService: LeadNotificationService;
   leadSettingsService: LeadSettingsService;
   jobService: JobService;
+  now?: () => Date;
 }) {
   /** One attempt, with the lead as it is stored now, which can be newer than the job. */
   async function deliver(leadId: string, signal: AbortSignal): Promise<JobResult> {
@@ -38,6 +42,7 @@ export function createLeadDeliveryService({
       return { mayRetry: false, store: () => void leadDao.updateNotification(leadId, "not_configured") };
     }
     const result = await send(leadId);
+    const at = now().toISOString();
     // Deleted by a program that knows nothing of the queue.
     if (!result) return { mayRetry: false };
     // A failure says nothing about an address that was set in the meantime. Not after the job was cancelled: the lead
@@ -47,7 +52,8 @@ export function createLeadDeliveryService({
       mayRetry: !result.isSent && result.isTemporary,
       store({ isOwed }) {
         const ended = result.isSent ? "sent" : "failed";
-        leadDao.updateNotification(leadId, isOwed ? "pending" : ended, result.isSent ? undefined : result.error);
+        const error = result.isSent ? undefined : result.error;
+        leadDao.recordAttempt(leadId, { status: isOwed ? "pending" : ended, error, at });
       },
     };
   }

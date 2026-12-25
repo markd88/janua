@@ -78,7 +78,7 @@ export interface AppDependencies {
   notify?: LeadNotifier;
   /** When background work runs, and is tried again. Tests replace it. */
   jobClock?: JobClock;
-  /** The time by which days are counted and backups are named. Tests replace it. */
+  /** The time by which days are counted, backups are named and attempts to send a lead are noted. Tests replace it. */
   now?: () => Date;
   /** Milliseconds from any start, by which answers are timed. Never set back or forward. Tests replace it. */
   monotonicNow?: () => number;
@@ -153,6 +153,7 @@ export function createServices({
     leadNotificationService,
     leadSettingsService,
     jobService,
+    now,
   });
   const leadService = createLeadService({
     leadDao,
@@ -162,6 +163,7 @@ export function createServices({
     leadSettingsService,
     leadDeliveryService,
     dailyCountService,
+    now,
   });
   const assistantSettingsService = createAssistantSettingsService({
     assistantSettingsDao: createAssistantSettingsDao(db),
