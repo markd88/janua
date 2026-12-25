@@ -27,6 +27,7 @@ import { createConversationApi } from "./conversation/conversation-api.js";
 import { createConversationDao } from "./conversation/conversation-dao.js";
 import { createConversationService } from "./conversation/conversation-service.js";
 import type { Database } from "./db/database.js";
+import { createJobApi } from "./job/job-api.js";
 import { createJobDao } from "./job/job-dao.js";
 import { createJobService } from "./job/job-service.js";
 import type { JobClock } from "./job/job-types.js";
@@ -135,7 +136,7 @@ export function createServices({
 export function createApp(dependencies: AppDependencies, services = createServices(dependencies)): OpenAPIHono {
   const { config, requestLogging } = dependencies;
   const { rateLimit, chatRateLimit, adminRateLimit, adminLoginRateLimit } = config;
-  const { adminAuthService, knowledgeService, sourceService, siteService } = services;
+  const { jobService, adminAuthService, knowledgeService, sourceService, siteService } = services;
   const { conversationService, leadService, chatService } = services;
   adminAuthService.ensureAccount();
   knowledgeService.ensureDemoContent();
@@ -178,5 +179,6 @@ export function createApp(dependencies: AppDependencies, services = createServic
   app.route("/", createConversationApi({ conversationService }));
   app.route("/", createLeadApi({ leadService }));
   app.route("/", createChatApi({ chatService }));
+  app.route("/", createJobApi({ jobService }));
   return app;
 }

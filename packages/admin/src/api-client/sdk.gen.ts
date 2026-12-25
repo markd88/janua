@@ -2,7 +2,7 @@
 
 import { client } from './client.gen.js';
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client/index.js';
-import type { AdminLoginData, AdminLoginErrors, AdminLoginResponses, AdminLogoutData, AdminLogoutErrors, AdminLogoutResponses, CountLeadsData, CountLeadsErrors, CountLeadsResponses, CreateContentSourceData, CreateContentSourceErrors, CreateContentSourceResponses, CreateQaPairData, CreateQaPairErrors, CreateQaPairResponses, DeleteContentSourceData, DeleteContentSourceErrors, DeleteContentSourceResponses, DeleteLeadData, DeleteLeadErrors, DeleteLeadResponses, DeleteQaPairData, DeleteQaPairErrors, DeleteQaPairResponses, ExportLeadsData, ExportLeadsErrors, ExportLeadsResponses, GetAdminSessionData, GetAdminSessionErrors, GetAdminSessionResponses, GetAdminSettingsData, GetAdminSettingsErrors, GetAdminSettingsResponses, GetBusinessInfoData, GetBusinessInfoErrors, GetBusinessInfoResponses, GetContentSourceData, GetContentSourceErrors, GetContentSourceResponses, GetLeadNotificationsData, GetLeadNotificationsErrors, GetLeadNotificationsResponses, GetSiteSettingsData, GetSiteSettingsErrors, GetSiteSettingsResponses, GetWidgetSettingsData, GetWidgetSettingsErrors, GetWidgetSettingsResponses, ListContentSourcesData, ListContentSourcesErrors, ListContentSourcesResponses, ListConversationMessagesData, ListConversationMessagesErrors, ListConversationMessagesResponses, ListLeadsData, ListLeadsErrors, ListLeadsResponses, ListQaPairsData, ListQaPairsErrors, ListQaPairsResponses, NotifyLeadData, NotifyLeadErrors, NotifyLeadResponses, RecrawlContentSourceData, RecrawlContentSourceErrors, RecrawlContentSourceResponses, SaveWidgetSettingsData, SaveWidgetSettingsErrors, SaveWidgetSettingsResponses, TestLeadNotificationData, TestLeadNotificationErrors, TestLeadNotificationResponses, UpdateBusinessInfoData, UpdateBusinessInfoErrors, UpdateBusinessInfoResponses, UpdateContentSourceData, UpdateContentSourceErrors, UpdateContentSourceResponses, UpdateLeadStatusData, UpdateLeadStatusErrors, UpdateLeadStatusResponses, UpdateQaPairData, UpdateQaPairErrors, UpdateQaPairResponses } from './types.gen.js';
+import type { AdminLoginData, AdminLoginErrors, AdminLoginResponses, AdminLogoutData, AdminLogoutErrors, AdminLogoutResponses, CountLeadsData, CountLeadsErrors, CountLeadsResponses, CreateContentSourceData, CreateContentSourceErrors, CreateContentSourceResponses, CreateQaPairData, CreateQaPairErrors, CreateQaPairResponses, DeleteContentSourceData, DeleteContentSourceErrors, DeleteContentSourceResponses, DeleteLeadData, DeleteLeadErrors, DeleteLeadResponses, DeleteQaPairData, DeleteQaPairErrors, DeleteQaPairResponses, ExportLeadsData, ExportLeadsErrors, ExportLeadsResponses, GetAdminSessionData, GetAdminSessionErrors, GetAdminSessionResponses, GetAdminSettingsData, GetAdminSettingsErrors, GetAdminSettingsResponses, GetBusinessInfoData, GetBusinessInfoErrors, GetBusinessInfoResponses, GetContentSourceData, GetContentSourceErrors, GetContentSourceResponses, GetJobQueueData, GetJobQueueErrors, GetJobQueueResponses, GetLeadNotificationsData, GetLeadNotificationsErrors, GetLeadNotificationsResponses, GetSiteSettingsData, GetSiteSettingsErrors, GetSiteSettingsResponses, GetWidgetSettingsData, GetWidgetSettingsErrors, GetWidgetSettingsResponses, ListContentSourcesData, ListContentSourcesErrors, ListContentSourcesResponses, ListConversationMessagesData, ListConversationMessagesErrors, ListConversationMessagesResponses, ListLeadsData, ListLeadsErrors, ListLeadsResponses, ListQaPairsData, ListQaPairsErrors, ListQaPairsResponses, NotifyLeadData, NotifyLeadErrors, NotifyLeadResponses, RecrawlContentSourceData, RecrawlContentSourceErrors, RecrawlContentSourceResponses, SaveWidgetSettingsData, SaveWidgetSettingsErrors, SaveWidgetSettingsResponses, TestLeadNotificationData, TestLeadNotificationErrors, TestLeadNotificationResponses, UpdateBusinessInfoData, UpdateBusinessInfoErrors, UpdateBusinessInfoResponses, UpdateContentSourceData, UpdateContentSourceErrors, UpdateContentSourceResponses, UpdateLeadStatusData, UpdateLeadStatusErrors, UpdateLeadStatusResponses, UpdateQaPairData, UpdateQaPairErrors, UpdateQaPairResponses } from './types.gen.js';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -75,6 +75,26 @@ export const listConversationMessages = <ThrowOnError extends boolean = true>(op
         { scheme: 'bearer', type: 'http' }
     ],
     url: '/api/admin/conversations/{id}/messages',
+    ...options
+});
+
+/**
+ * Get how much background work is still to be done
+ *
+ * Counts the leads to send, the websites to read and the texts to prepare for the search by meaning. What each job is about, and why an attempt failed, is on the leads and sources.
+ */
+export const getJobQueue = <ThrowOnError extends boolean = true>(options?: Options<GetJobQueueData, ThrowOnError>): RequestResult<GetJobQueueResponses, GetJobQueueErrors, ThrowOnError, 'data'> => (options?.client ?? client).get<GetJobQueueResponses, GetJobQueueErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    security: [
+        {
+            in: 'cookie',
+            name: 'janua_admin_session',
+            type: 'apiKey'
+        },
+        { name: 'X-API-Key', type: 'apiKey' },
+        { scheme: 'bearer', type: 'http' }
+    ],
+    url: '/api/admin/jobs',
     ...options
 });
 

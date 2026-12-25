@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 /** In the order in which the API lists them. */
 export const JOB_KINDS = ["lead_delivery", "source_read", "embedding"] as const;
 export type JobKind = (typeof JOB_KINDS)[number];
@@ -48,3 +50,29 @@ export interface JobClock {
   /** Calls `work` once, after `delayMs`. Returns a function that cancels it. */
   setTimer(work: () => void, delayMs: number): () => void;
 }
+
+export const jobQueueSchema = z
+  .object({
+    kinds: z
+      .array(
+        z.object({
+          kind: z.enum(JOB_KINDS),
+          isRunning: z.boolean().meta({ description: "Whether a job of this kind is running. At most one is." }),
+          waiting: z
+            .int()
+            .min(0)
+            .meta({ description: "How many jobs have no failed attempt, without the running one." }),
+          retrying: z.int().min(0).meta({
+            description: "How many jobs are tried again after at least one failed attempt, without the running one.",
+          }),
+          oldestWaitMs: z.int().min(0).nullable().meta({
+            description:
+              "For how many milliseconds the oldest of the waiting and retrying jobs has been owed. Null if there is none.",
+          }),
+        }),
+      )
+      .meta({ description: "Every kind, always in the same order." }),
+  })
+  .meta({ id: "JobQueue" });
+
+export type JobQueue = z.infer<typeof jobQueueSchema>;

@@ -169,6 +169,13 @@ export function createFakeServer(seed: Partial<FakeState> = {}): {
       state.businessInfo = parseBusinessInfo(body);
       return HttpResponse.json({ businessInfo: state.businessInfo });
     }),
+    route("GET", "/api/admin/jobs", () =>
+      HttpResponse.json({
+        kinds: ["lead_delivery", "source_read", "embedding"].map((kind) => {
+          return { kind, isRunning: false, waiting: 0, retrying: 0, oldestWaitMs: null };
+        }),
+      }),
+    ),
     route("GET", "/api/admin/leads", ({ query }) => pageResponse(findLeads(state.leads, query), query)),
     route("GET", "/api/admin/leads/counts", () => {
       const countOf = (status: Lead["status"]) => state.leads.filter((lead) => lead.status === status).length;

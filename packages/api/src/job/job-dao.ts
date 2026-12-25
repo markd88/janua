@@ -43,6 +43,10 @@ export function createJobDao(db: Database) {
         .get();
     },
 
+    list(): Job[] {
+      return db.select().from(jobs).all();
+    },
+
     has(kind: JobKind, key: string): boolean {
       return !!db.select().from(jobs).where(isJob(kind, key)).get();
     },

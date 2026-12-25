@@ -134,6 +134,25 @@ describe("JobService", () => {
     expect(rows()).toEqual([]);
   });
 
+  it("counts a job as waiting that is queued again after it was cancelled while it ran", async () => {
+    const { time, jobService } = setUp();
+    const { handler, keys } = holdJobs();
+    jobService.register("lead_delivery", handler);
+    jobService.start();
+    jobService.enqueue("lead_delivery", "a");
+    await nextTurn();
+    expect(keys()).toEqual(["a"]);
+
+    jobService.cancel("lead_delivery", "a");
+    jobService.enqueue("lead_delivery", "a");
+    await time.advance(3 * SECOND);
+
+    expect(jobService.getQueue().kinds[0]).toEqual({
+      ...{ kind: "lead_delivery", isRunning: false },
+      ...{ waiting: 1, retrying: 0, oldestWaitMs: 3 * SECOND },
+    });
+  });
+
   it("remembers since when a job is owed that is queued again", async () => {
     const { db, time, jobService } = setUp();
     jobService.register("lead_delivery", holdJobs().handler);

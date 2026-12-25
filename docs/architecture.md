@@ -52,6 +52,7 @@ widget ── POST /api/lead ──> lead-api ──> lead-service ──> SQLit
 - **Deleting.** Whoever deletes what a job is about cancels the job in the same transaction. If it is running, its result is dropped.
 - **Starting and stopping.** At the start, each kind first makes its jobs agree with its own data, and then goes on with what is owed. On shutdown nothing new starts, and the job that is running is waited for or aborted, depending on its kind. An aborted one starts from the beginning at the next start. A job that a crash cuts off does too, so the same work can be done twice.
 - **Errors of the database** and of handlers are logged as `job.interrupted`, with `kind` and `key`. After an error of the database, the kind pauses for 10 seconds. A result that could not be stored is stored then, without running the job again.
+- **The state of the queue.** `GET /api/admin/jobs` (`job/job-api.ts`) says for each kind whether a job is running, how many others wait for their first attempt or for another one, and for how long the oldest of those has been owed. It names no leads or sources, and gives no errors. No page of the Admin shows it yet.
 
 ## Sending leads to the webhook
 

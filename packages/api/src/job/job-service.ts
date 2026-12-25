@@ -1,6 +1,14 @@
 import { logFailure } from "../common/error/log-failure.js";
 import type { JobDao } from "./job-dao.js";
-import type { Job, JobClock, JobHandler, JobKind, JobResult } from "./job-types.js";
+import {
+  JOB_KINDS,
+  type Job,
+  type JobClock,
+  type JobHandler,
+  type JobKind,
+  type JobQueue,
+  type JobResult,
+} from "./job-types.js";
 
 /** How long a kind does nothing after an error of the runner's own, such as a full disk. */
 const PAUSE_AFTER_ERROR_MS = 10_000;
@@ -212,6 +220,28 @@ export function createJobService({ jobDao, clock = systemClock }: { jobDao: JobD
     /** Whether the job waits or is running. */
     has(kind: JobKind, key: string): boolean {
       return jobDao.has(kind, key);
+    },
+
+    /** How much is owed of every kind, also of one without a handler. */
+    getQueue(): JobQueue {
+      const jobs = jobDao.list();
+      const now = clock.now();
+      return {
+        kinds: JOB_KINDS.map((kind) => {
+          const current = runners.get(kind)?.current;
+          // A cancelled one is over. If its key was queued again since, that job waits.
+          const running = current?.controller.signal.aborted ? undefined : current?.job.key;
+          const others = jobs.filter((job) => job.kind === kind && job.key !== running);
+          const waits = others.map(({ createdAt }) => Math.max(0, now - Date.parse(createdAt)));
+          return {
+            kind,
+            isRunning: running !== undefined,
+            waiting: others.filter(({ attempts }) => attempts === 0).length,
+            retrying: others.filter(({ attempts }) => attempts > 0).length,
+            oldestWaitMs: waits.length > 0 ? waits.reduce((a, b) => Math.max(a, b)) : null,
+          };
+        }),
+      };
     },
 
     /** Call it in the transaction that deletes what the job is about. Aborts the job if it is running. */

@@ -498,6 +498,60 @@
         ],
         "type": "object"
       },
+      "JobQueue": {
+        "properties": {
+          "kinds": {
+            "description": "Every kind, always in the same order.",
+            "items": {
+              "properties": {
+                "isRunning": {
+                  "description": "Whether a job of this kind is running. At most one is.",
+                  "type": "boolean"
+                },
+                "kind": {
+                  "enum": [
+                    "lead_delivery",
+                    "source_read",
+                    "embedding"
+                  ],
+                  "type": "string"
+                },
+                "oldestWaitMs": {
+                  "description": "For how many milliseconds the oldest of the waiting and retrying jobs has been owed. Null if there is none.",
+                  "minimum": 0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "retrying": {
+                  "description": "How many jobs are tried again after at least one failed attempt, without the running one.",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "waiting": {
+                  "description": "How many jobs have no failed attempt, without the running one.",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "kind",
+                "isRunning",
+                "waiting",
+                "retrying",
+                "oldestWaitMs"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "kinds"
+        ],
+        "type": "object"
+      },
       "KnowledgeSource": {
         "description": "An approved fact that an answer was based on.",
         "properties": {
@@ -1422,6 +1476,79 @@
         "summary": "List a conversation's messages, oldest first",
         "tags": [
           "Conversations"
+        ]
+      }
+    },
+    "/api/admin/jobs": {
+      "get": {
+        "description": "Counts the leads to send, the websites to read and the texts to prepare for the search by meaning. What each job is about, and why an attempt failed, is on the leads and sources.",
+        "operationId": "getJobQueue",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobQueue"
+                }
+              }
+            },
+            "description": "The state of the queue."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The site token, session, API key or password is missing or wrong."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request comes from another origin."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Too many requests. The X-RateLimit-Reset header says when to try again."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unexpected server error."
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "adminApiKey": []
+          },
+          {
+            "adminBearer": []
+          }
+        ],
+        "summary": "Get how much background work is still to be done",
+        "tags": [
+          "Jobs"
         ]
       }
     },

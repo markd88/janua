@@ -143,6 +143,31 @@ export type FieldRule = {
     required: boolean;
 };
 
+export type JobQueue = {
+    /**
+     * Every kind, always in the same order.
+     */
+    kinds: Array<{
+        /**
+         * Whether a job of this kind is running. At most one is.
+         */
+        isRunning: boolean;
+        kind: 'lead_delivery' | 'source_read' | 'embedding';
+        /**
+         * For how many milliseconds the oldest of the waiting and retrying jobs has been owed. Null if there is none.
+         */
+        oldestWaitMs: number | null;
+        /**
+         * How many jobs are tried again after at least one failed attempt, without the running one.
+         */
+        retrying: number;
+        /**
+         * How many jobs have no failed attempt, without the running one.
+         */
+        waiting: number;
+    }>;
+};
+
 /**
  * An approved fact that an answer was based on.
  */
@@ -422,6 +447,43 @@ export type ListConversationMessagesResponses = {
 };
 
 export type ListConversationMessagesResponse = ListConversationMessagesResponses[keyof ListConversationMessagesResponses];
+
+export type GetJobQueueData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/admin/jobs';
+};
+
+export type GetJobQueueErrors = {
+    /**
+     * The site token, session, API key or password is missing or wrong.
+     */
+    401: Error;
+    /**
+     * The request comes from another origin.
+     */
+    403: Error;
+    /**
+     * Too many requests. The X-RateLimit-Reset header says when to try again.
+     */
+    429: Error;
+    /**
+     * Unexpected server error.
+     */
+    500: Error;
+};
+
+export type GetJobQueueError = GetJobQueueErrors[keyof GetJobQueueErrors];
+
+export type GetJobQueueResponses = {
+    /**
+     * The state of the queue.
+     */
+    200: JobQueue;
+};
+
+export type GetJobQueueResponse = GetJobQueueResponses[keyof GetJobQueueResponses];
 
 export type ListQaPairsData = {
     body?: never;
