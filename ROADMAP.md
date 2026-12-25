@@ -9,14 +9,12 @@ What Janua does, what comes next, and what is left out on purpose. There are no 
 - A lead inbox with search, export, and a message to Slack, Discord or another service for each lead.
 - The look of the widget, the prompts and a daily limit of answers, all set in the Admin.
 - A local model through Ollama, or OpenAI and services that speak its API.
+- Two pages that show how the chat is used and whether everything behind it works, with the questions that had no answer.
 - Backups from the Admin, and versions that you can upgrade to and go back from.
 
 ## Next
 
-Two new pages in the Admin:
-
-- **For the business:** how many conversations and leads there are, and which questions the assistant could not answer.
-- **For whoever runs the server:** whether the model, the search and the messages about leads work, and what to do if not.
+Nothing is decided. What you ask for helps to choose: see [Ask for something](#ask-for-something).
 
 ## Not planned for now
 

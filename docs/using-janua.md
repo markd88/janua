@@ -8,6 +8,8 @@ The daily work in the Admin, page by page. To install Janua, start with the [REA
 - [Customize the widget](#customize-the-widget)
 - [Get told about new leads](#get-told-about-new-leads), also [by email](#want-email)
 - [Work through your leads](#work-through-your-leads)
+- [See how the chat is used](#see-how-the-chat-is-used), and [questions without an answer](#questions-without-an-answer)
+- [See whether everything works](#see-whether-everything-works)
 - [Back up](#back-up)
 
 ## Business basics and FAQ
@@ -105,7 +107,7 @@ A new address is used at once, without a restart. Janua does not show the addres
 
 The message has the visitor's name, the email, phone and company they gave, a link to the Admin, and what they wrote, up to 1,000 characters. The link starts with `JANUA_PUBLIC_BASE_URL`. A visitor's text cannot mention anyone in your channel, and links in it get no preview.
 
-Janua sends a lead again when the same visitor changes it by submitting the form a second time. If a message cannot be delivered, the lead is still saved, and `Lead Inbox` shows the reason under it. When the receiver is down, Janua tries again by itself, five times in all over about 36 minutes. When the receiver refuses the message, for example because the address is wrong, the notification fails at once. A failed one has a `Send again` button.
+Janua sends a lead again when the same visitor changes it by submitting the form a second time. If a message cannot be delivered, the lead is still saved, and `Lead Inbox` shows the reason under it. When the receiver is down, Janua tries again by itself, five times in all over about 36 minutes. When the receiver refuses the message, for example because the address is wrong, the notification fails at once. A failed one has a `Send again` button. The page `System` lists [all that failed](#leads-that-could-not-be-sent).
 
 Rarely, the same lead arrives twice, for example after a crash of Janua.
 
@@ -153,6 +155,82 @@ Janua has one address for leads, so they then go to that service instead of Slac
 
 In the export, a value that starts with `=`, `+`, `-` or `@` gets an apostrophe in front, so that a spreadsheet cannot run what a visitor typed as a formula. A phone number written with a `+`, such as `+1 555 0100`, is left as the visitor wrote it. If you open the file in a spreadsheet, such a number can lose its `+` or show as a sum: import the Phone column as text.
 
+## See how the chat is used
+
+`Activity` in the Admin, under `Monitor`, shows what visitors do and what to add to your knowledge. Choose `7 days`, `30 days` or `90 days` at the top. A day begins at 00:00 UTC, and the page says what time that is for you.
+
+**What the numbers count, and since when**
+
+- **Conversations and leads:** a conversation counts when a visitor sends a first message or the form, not when a page with the widget loads. A lead counts once, also if the visitor changes it later or you delete it.
+- **Lead form:** `Times the form came up` counts each time that the assistant brings it up, so one visitor can count more than once. When the chat cannot be reached, the form comes up by itself, and Janua does not know of it. So there can be more leads than forms.
+- **What visitors ask about most:** each answered question counts once, for the FAQ, page or text that matched it best. The page lists the ten with the most. One that you delete stays in the list, with its last name, until its counts are 90 days old.
+
+Janua cannot count what happened before it began to. The page names the first day with numbers, and shows the days before it in grey, as `Not known`, and not as 0. Under each chart, `Show the numbers` has every day as a table.
+
+**If there are hardly any conversations,** check that the widget is on your website and answers there: see [Put it on your site](../README.md#put-it-on-your-site). **If there are conversations but no leads,** look at the [words that bring up the lead form](#change-how-the-assistant-behaves) and at the [fields that you require](#customize-the-widget).
+
+### Questions without an answer
+
+The last panel lists questions of the last 30 days that Janua found nothing about in your FAQs, sources and business basics, those asked most first. For each one that matters to you:
+
+1. Click `Add an answer`. `Business Knowledge` opens with the question filled in. Correct the wording if you like, write the answer and save it.
+2. Go back to `Activity` and click `Delete`. The question does not go by itself when you add an answer, because Janua cannot know that this answers it. It comes back if somebody asks it again and still nothing matches.
+
+If the answer is in your opening hours, address or services, fill in the business basics instead. If it is on a page of your website that Janua has not read, [read the website again](#teach-the-assistant-from-your-website).
+
+The list is a help and not a complete record:
+
+- **A question in the list may have had an answer.** Janua looks at what the search found and not at what the assistant said.
+- **A question can be missing.** A page can match without holding the answer. A message without a question mark is only seen as a question if it begins with an English word such as "what" or "do". A question that the assistant turned away because it is not about your business is not listed, nor is one that came after the daily limit. "How much is it?" is not listed either, because it says nothing by itself.
+
+### What Janua stores of a question
+
+- **Stored:** the text, up to 300 characters, the day, and how often it was asked on that day. At most 200 different questions a day.
+- **Not stored with it:** who asked, the conversation, the visitor's address, or the time of day.
+- **Hidden before it is stored:** what looks like an email address becomes `[email]`, seven digits or more become `[number]`, and web addresses become `[link]`. This also hides some dates and order numbers.
+- **What this cannot catch:** names, street addresses, shorter numbers, and some ways of writing an email address, such as "ada at example.com". If a question holds something personal, delete it.
+- **For how long:** 30 days, then Janua deletes it. A question that is asked again stays until 30 days after the last time, but its count is only of the last 30 days. A [backup](backup-and-restore.md) keeps what was there when you made it.
+
+This is apart from the conversations themselves, which Janua keeps with all that visitors wrote until 30 days after their last activity, unless that is turned off on the server. If your website has a privacy notice, check that it covers both.
+
+## See whether everything works
+
+`System` in the Admin, under `Monitor`, shows whether the parts behind the chat work. Janua sends no message when something fails, so look here now and then, and first when a visitor or a missing lead makes you wonder. The page has four panels. All but `Model` update by themselves every 15 seconds.
+
+### Model
+
+`Failed requests` counts requests to the model service, not visitors. One message can cause several, because Janua also asks the model whether a message is about your business, and whether the visitor wants to be contacted. Requests that prepare texts for the search by meaning count too. So a failed request is not always a failed answer. When the answer itself fails, the visitor is told that the assistant cannot answer right now, and gets the lead form.
+
+| The page says                          | What to do                                                                                                                                                                                                                                                                        |
+| -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| No answer in time                      | With a local model, use a smaller one or a faster machine. With a provider, look whether it reports a problem                                                                                                                                                                     |
+| Refused by the model service           | Check the API key, the name of the model, and whether your quota or credit is used up. With Ollama, check that the model is installed                                                                                                                                             |
+| The model service could not be reached | Check that it runs and that its address is right. If Docker Compose runs Ollama for you, `docker compose --profile ollama up -d` starts it                                                                                                                                        |
+| Another error                          | Often a fault inside the service, which passes. If it goes on, look for `chat.error` in the log: `docker compose logs app`. `LlmStreamError` there means that answers broke off, or that the service [does not mark their end](upgrading.md#every-answer-fails-after-the-upgrade) |
+| The reason is not known                | Nothing. These are from before Janua recorded reasons                                                                                                                                                                                                                             |
+
+The settings are on the server: see [Model provider](configuration.md#model-provider). After you have corrected something, ask a question in the demo chat. Failures of the past stay in the numbers, so look at whether new ones come.
+
+**How long answers take** is counted from the visitor's message. `First words` is when the answer begins, `Complete answer` when the visitor can write again. `Half within` and `95 of 100 within` are estimates: Janua only counts how many answers took up to 1, 2, 3, 5, 8, 13, 20, 30 or 60 seconds, and shows the upper end. `Average` is exact. Only complete answers are timed. After 30 seconds without a first word, the widget gives up and shows the lead form. That is not a failed request, so if `First words` comes near it, choose a faster model.
+
+### Background work
+
+What Janua still has to do: send leads, read websites, and prepare texts for the search by meaning. `Trying again` counts what has failed at least once and is tried again by itself, so you need not do anything yet. If it stays there and `Oldest waiting for` grows, look at the reason: for leads, whether Slack, Discord or your service works, and for texts, the panel `Model`. Work that has failed for good is not in this panel: leads and websites are in the two below, and a text that could not be prepared has a warning under `Business Knowledge`. For FAQs, only the log says so. Both are still found by their words.
+
+### Website readings
+
+When each website was last read, and why the last reading failed. If that failed but an earlier one worked, answers go on with the earlier text. Janua does not try again by itself, nor does it notice when your website changes. To read one again, follow the link under the table to `Business Knowledge` and click `Re-crawl`.
+
+### Leads that could not be sent
+
+Leads that Janua has stopped trying to send to Slack, Discord or your service. They are not lost: each is in the `Lead Inbox` too, so you can call back at once.
+
+1. **Look at the reason.** `HTTP 404`, `HTTP 403` or another number that begins with 4 mostly means that the address is wrong or no longer valid. A number that begins with 5, or a code such as `ETIMEDOUT`, means that the receiver did not work or could not be reached.
+2. **Correct it.** For a wrong address, open `Lead Inbox`, click `Notifications`, save a new one and click `Send a test`. If the receiver was down, wait until it works.
+3. **Click `Send again`** for each lead. One that was sent leaves the list.
+
+`Attempts` counts since the visitor last sent the form, also those you made with `Send again`. `Not known` stands for leads from before Janua recorded this.
+
 ## Back up
 
-In the Admin, open `Backup` and click `Download backup`. You get one file with your leads, conversations, business knowledge and the settings from the Admin. [Backup and restore](backup-and-restore.md) says what else to keep, how to put a backup back, and how to make one without the Admin.
+In the Admin, open `Backup` and click `Download backup`. You get one file with your leads, conversations, questions without an answer, business knowledge and the settings from the Admin. [Backup and restore](backup-and-restore.md) says what else to keep, how to put a backup back, and how to make one without the Admin.

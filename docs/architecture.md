@@ -136,9 +136,28 @@ What the crawler does:
 - **Safety.** Merchants type the addresses and pages contain more, so every request goes through `common/net/safe-fetch.ts`. It resolves the host name, refuses it if any of its addresses is private (`common/net/private-address.ts`), and connects to the addresses it checked, without a second lookup that could give a different answer. It does the same for each redirect. The lead webhook uses the same list of private ranges, but looks only at an address written in the URL or in a redirect. `JANUA_CRAWL_ALLOW_PRIVATE_NETWORK` and `JANUA_LEAD_WEBHOOK_ALLOW_PRIVATE_NETWORK` turn the check off, each for its own requests.
 - **Hostile pages.** The chat does not wait for the crawler, but one page made to be slow must not use up the 5 minutes of the whole website. A page or sitemap that takes the parser (`htmlparser2`, in `clients/crawler/markup-util.ts`) more than 1 second is given up, and looking through the links of one page ends after 250 ms (`clients/crawler/work-budget.ts`). Markup that is known to be slow is refused earlier, such as elements nested more than 1,000 deep. Titles and headings are cut to 200 characters, because every passage is stored with both. Addresses longer than 2,000 characters or with a host longer than 253 are ignored, and only the first 2,000 links of a page, 500 KiB and 1,000 rules of `robots.txt`, and ten sitemap entries per page of the page limit are looked at.
 
+## What is recorded, and for how long
+
+Besides what the merchant enters, Janua records this in its [database](#data):
+
+| What                                                                                      | When                            | Table                       | Kept                                                                                             |
+| ----------------------------------------------------------------------------------------- | ------------------------------- | --------------------------- | ------------------------------------------------------------------------------------------------ |
+| Conversations with their messages                                                         | as visitors write               | `conversations`, `messages` | until 30 days after the last activity. With `JANUA_CONVERSATION_CLEANUP_ENABLED=false`, for good |
+| Leads                                                                                     | when a visitor sends the form   | `leads`                     | until the merchant deletes them                                                                  |
+| How often and when a lead was last sent, and why it failed                                | when an attempt to send it ends | `leads`                     | with the lead                                                                                    |
+| [Counts per day](#counts-per-day), also of failed requests to the model by reason         | after what they count           | `daily_counts`              | for good                                                                                         |
+| [How long answers take](#how-long-answers-take), as sums per day                          | when an answer is complete      | `answer_times`              | for good                                                                                         |
+| [What questions match](#what-questions-match-and-which-have-no-answer), as counts per day | when an answer is saved         | `knowledge_match_counts`    | 90 days, today included                                                                          |
+| [Questions without an answer](#what-questions-match-and-which-have-no-answer), masked     | when an answer is saved         | `unanswered_questions`      | 30 days, today included                                                                          |
+
+- **Two clean-ups** run in `server.ts`, each at the start and then again and again. The one for conversations and expired sessions follows `JANUA_CONVERSATION_CLEANUP_ENABLED` and `JANUA_CONVERSATION_CLEANUP_INTERVAL_MS`, every hour by default. The one for questions and matches does not: it always runs every hour, because the Admin promises 30 days.
+- **Days are in UTC**, and the last four rows have nothing finer than a day, no conversation and no visitor.
+- **Nothing is filled in for the past.** The metrics of 0.2.0 go on. The reasons of failures, the times, the matches and the questions begin when the version that records them first runs.
+- **Deleted is not always gone at once**: see [Data](#data). Backups keep what was there when they were made.
+
 ## Counts per day
 
-`daily-count/daily-count-service.ts` counts what happens on each day, in UTC. The table `daily_counts` has a row for each day and metric, and the counts hold nothing about a visitor. Four things read it: the Assistant page shows today's number of answers next to the limit, [the first steps](#the-first-steps) ask whether `lead_captured` was ever counted, and two endpoints give [the counts of a period](#reading-a-period): conversations, leads and forms, and the failures of the model.
+`daily-count/daily-count-service.ts` counts what happens on each day, in UTC. The table `daily_counts` has a row for each day and metric, and the counts hold nothing about a visitor. These read it: the [limit of answers per day](#the-limit-of-answers-per-day) and the Assistant page use today's number of answers, [the first steps](#the-first-steps) ask whether `lead_captured` was ever counted, and two endpoints give [the counts of a period](#reading-a-period): conversations, leads and forms for the page Activity, and the failures of the model for the page System.
 
 | Metric                      | Counted when                                                                                                                                                               |
 | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -162,7 +181,7 @@ What the crawler does:
 
 ### How long answers take
 
-`insight/insight-service.ts` adds up how long answers take on each day, in UTC. The table `answer_times` has sums for each day, not a row for each answer. `GET /api/admin/model-status` gives them for a [period](#reading-a-period). No page of the Admin shows them yet.
+`insight/insight-service.ts` adds up how long answers take on each day, in UTC. The table `answer_times` has sums for each day, not a row for each answer. `GET /api/admin/model-status` gives them for a [period](#reading-a-period). The page System shows them.
 
 - **Two times.** `first_token` ends with the first piece of the answer, `complete` just before `done`, so after the check whether to show the form, because the widget lets the visitor write again only then. Both begin with the visitor's message, so they include the search and the check of the topic. They come from a monotonic clock, so setting the system's clock does not change them. The times in the agent trace begin later, with the request for the answer.
 - **Buckets.** A row has the count and the sum of the times of one day, one of the two times and one bucket: up to 1, 2, 3, 5, 8, 13, 20, 30 or 60 seconds, or longer, which is stored as 0. An answer of exactly 1 second is in the first.

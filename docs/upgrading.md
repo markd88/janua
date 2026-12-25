@@ -7,6 +7,7 @@ Nothing upgrades by itself. You decide when, and you can go back if you made a b
 - [Go back](#go-back)
 - [Janua says that the database is from a newer or different version](#janua-says-that-the-database-is-from-a-newer-or-different-version)
 - [From source](#from-source)
+- [From 0.2.0](#from-020)
 - [Before 0.2.0](#before-020)
 
 Run the commands in the folder of Janua, on the machine that it runs on.
@@ -97,6 +98,25 @@ docker compose up -d --build
 Remove `JANUA_VERSION` from `.env` before, or the build gets the name of a version that it is not. For a fork, put its name into `docker-compose.yml` and `scripts/quickstart.sh`: the comments there say where.
 
 The build and the published image have the same name on your machine. So `docker compose pull` replaces your build, and the next `docker compose up -d` starts the published version. To change from source to the published image, that is all you have to do. If the code you ran was newer than the last release, that release can [refuse the database](#janua-says-that-the-database-is-from-a-newer-or-different-version).
+
+## From 0.2.0
+
+[The changelog](../CHANGELOG.md) has everything that is new after 0.2.0. No setting has changed. This is what you see after the upgrade:
+
+- **Two new pages in the Admin**, `Activity` and `System`, under `Monitor`: see [Using Janua](using-janua.md#see-how-the-chat-is-used). Conversations, leads, lead forms and failed requests that 0.2.0 has counted are there at once. What visitors ask about, questions without an answer, the reasons of failed requests and the times of answers begin with the new version. For a failed delivery from before, the attempts and the time are `Not known`.
+- **The database gets three new tables** and two new columns for leads, at the first start. Nothing that is there is changed or removed, with one exception: very early versions, from before 0.2.0, could store the raw text of an error with a lead that was not sent, and it can hold your address for leads. The first start removes such texts, and the log then has a line with `lead.old_reasons_removed`.
+- **Janua now stores questions without an answer** for 30 days: see [what it stores](using-janua.md#what-janua-stores-of-a-question).
+- **Most deleted text is now overwritten in the database file at once** (SQLite's `secure_delete`). That is no guarantee: some can stay in the file, in `janua.db-wal` and in backups for a while. What you deleted before the upgrade stays until its space is used again.
+
+### Every answer fails after the upgrade
+
+This can happen if you use a service other than OpenAI through `OPENAI_BASE_URL`. Janua now takes an answer for complete only if the service marks its end, with `[DONE]` or a `finish_reason`, because otherwise an answer that broke off looked like a whole one. A service that never marks the end worked with 0.2.0 and does not work now. You recognise it by all of these:
+
+- In the chat, the answer appears and is then replaced by "I'm not able to answer that right now".
+- On the page `System`, `Failed requests` grows with every message, with "Another error".
+- The log has lines with `chat.error` and `LlmStreamError`: `docker compose logs app`.
+
+Use a newer version of that service or another one, or [go back](#go-back) and [tell us](https://github.com/markd88/janua/issues) which service it is. If only some answers fail in this way, the service breaks them off, and nothing is wrong with the upgrade.
 
 ## Before 0.2.0
 

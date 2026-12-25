@@ -7,6 +7,7 @@
 - **Answers from what you give it:** your business details, FAQs, your website and texts. Answers link to the pages they are based on.
 - **Asks for contact details** when a visitor wants a price, an appointment or a call.
 - **Keeps every lead** with its conversation in the Lead Inbox, and tells you in Slack, in Discord or through your own webhook.
+- **Shows what to improve:** how many conversations and leads there are, which questions had no answer, and whether everything behind the chat works.
 - **Runs on your server**, with a local model or with OpenAI. With a local model, no conversation goes to a model provider.
 
 Live chat and support desks are made for teams that answer messages all day. Janua does one thing: it turns questions on your website into leads that you can call back.
@@ -104,6 +105,8 @@ Then open `http://localhost:8080`. If you open the file directly, the widget doe
 - **How it looks:** `Website Widget` has the colour, greeting, suggested questions and lead form, with a live preview. [More](./docs/using-janua.md#customize-the-widget)
 - **How it behaves:** `Assistant` has the prompts, the words that bring up the lead form, and the daily limit of answers. [More](./docs/using-janua.md#change-how-the-assistant-behaves)
 - **Who gets told:** `Lead Inbox` → `Notifications` sends new leads to Slack, Discord or another service. [More](./docs/using-janua.md#get-told-about-new-leads)
+
+Once visitors use it, `Activity` shows [what they ask and what had no answer](./docs/using-janua.md#see-how-the-chat-is-used).
 
 ## Run it for real
 
