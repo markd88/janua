@@ -4,6 +4,8 @@ import type { LeadRecord } from "./lead-types.js";
 const BYTE_ORDER_MARK = "\uFEFF";
 /** Also after whitespace, which a spreadsheet may drop. */
 const FORMULA_START = /^\s*[=+\-@\t\r]/;
+/** Starts with `+` and holds nothing a formula could name a cell or a function with. */
+const PHONE_NUMBER = /^\s*\+[\d\s().-]*$/;
 
 const COLUMNS: [title: string, value: (lead: LeadRecord) => string | undefined][] = [
   ["Created", (lead) => lead.createdAt],
@@ -19,15 +21,26 @@ const COLUMNS: [title: string, value: (lead: LeadRecord) => string | undefined][
 /** The leads as a CSV file (RFC 4180), in the order given. */
 export function toCsv(leads: LeadRecord[]): string {
   const header = COLUMNS.map(([title]) => title);
-  const rows = leads.map((lead) => COLUMNS.map(([, value]) => value(lead) ?? ""));
-  return BYTE_ORDER_MARK + [header, ...rows].map((cells) => `${cells.map(toCell).join(",")}\r\n`).join("");
+  const rows = leads.map((lead) =>
+    COLUMNS.map(([title, value]) => {
+      const text = value(lead) ?? "";
+      return title === "Phone" && PHONE_NUMBER.test(text) ? quote(text) : toCell(text);
+    }),
+  );
+  return BYTE_ORDER_MARK + [header.map(toCell), ...rows].map((cells) => `${cells.join(",")}\r\n`).join("");
 }
 
 /**
  * Visitors write these values, so one that a spreadsheet would run as a formula gets a leading `'`. Every cell is
  * quoted: a spreadsheet that separates cells with `;` would otherwise start a new, unguarded cell inside a value.
+ *
+ * A phone number written with a `+` is the exception, in the Phone column only: the merchant wants the number as the
+ * visitor wrote it. A spreadsheet may still show it as a sum (`+1-555-0100` as `-654`), but it can run nothing.
  */
 function toCell(value: string): string {
-  const text = FORMULA_START.test(value) ? `'${value}` : value;
+  return quote(FORMULA_START.test(value) ? `'${value}` : value);
+}
+
+function quote(text: string): string {
   return `"${text.replaceAll('"', '""')}"`;
 }

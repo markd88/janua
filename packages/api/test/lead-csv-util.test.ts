@@ -48,6 +48,24 @@ describe("toCsv", () => {
     }
   });
 
+  it.each(["+1 555 0100", "+1 (555) 010-0100", "+44.20.7946.0958", " +15550100"])(
+    "leaves the phone number %j as written",
+    (phone) => {
+      expect(csvOf({ phone })).toContain(`,"${phone}",`);
+    },
+  );
+
+  it.each(["+1 555 0100 ext 2", "+SUM(A1)", "+1+A1", "-1 555 0100", "=15550100"])(
+    "still guards the phone value %j",
+    (phone) => {
+      expect(csvOf({ phone })).toContain(`,"'${phone}",`);
+    },
+  );
+
+  it("guards a phone number in another column", () => {
+    expect(csvOf({ name: "+1 555 0100" })).toContain(`,"'+1 555 0100",`);
+  });
+
   it.each([" ", "   ", "\n", " \t", "\u00A0"])("guards a formula after the whitespace %j", (space) => {
     expect(csvOf({ message: `${space}=1+1` })).toContain(`"'${space}=1+1"`);
   });

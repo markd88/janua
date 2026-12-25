@@ -226,7 +226,7 @@ Janua has one address for leads, so they then go to that service instead of Slac
 - **Export CSV:** downloads all leads that the filter and the search show, not only the page on screen. The file opens in Excel, Numbers and Google Sheets.
 - **Delete:** removes one lead for good, after asking. Its conversation is kept until it expires.
 
-In the export, a value that starts with `=`, `+`, `-` or `@` gets an apostrophe in front, so that a spreadsheet cannot run what a visitor typed as a formula. This includes phone numbers written with a `+`, such as `'+1 555 0100`.
+In the export, a value that starts with `=`, `+`, `-` or `@` gets an apostrophe in front, so that a spreadsheet cannot run what a visitor typed as a formula. A phone number written with a `+`, such as `+1 555 0100`, is left as the visitor wrote it. If you open the file in Excel, such a number can lose its `+` or show as a sum: import the Phone column as text.
 
 ## Before You Go Live
 
