@@ -83,3 +83,6 @@ export const adminSettingsSchema = z
   .meta({ id: "AdminSettings" });
 
 export type AdminSettings = z.infer<typeof adminSettingsSchema>;
+
+/** The value in the database. `at` is for whoever reads the row by hand. */
+export const widgetFirstSeenSchema = z.object({ origin: z.string(), at: z.iso.datetime() });

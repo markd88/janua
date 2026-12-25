@@ -27,5 +27,10 @@ export function createDailyCountDao(db: Database) {
         .get();
       return row?.count ?? 0;
     },
+
+    /** Whether there is a count of any day. */
+    has(metric: DailyMetric): boolean {
+      return db.select().from(dailyCounts).where(eq(dailyCounts.metric, metric)).limit(1).get() !== undefined;
+    },
   };
 }

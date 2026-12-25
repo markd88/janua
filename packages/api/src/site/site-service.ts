@@ -7,16 +7,18 @@ import { DEMO_BUSINESS_INFO } from "../knowledge/knowledge-types.js";
 import { buildLeadForm } from "../lead/lead-types.js";
 import type { SettingsDao } from "./settings-dao.js";
 import { readStoredWidgetSettings } from "./widget-settings-util.js";
-import type {
-  AdminSettings,
-  AdminWidgetSettings,
-  PublicWidgetConfig,
-  SiteSettings,
-  WidgetSettings,
+import {
+  widgetFirstSeenSchema,
+  type AdminSettings,
+  type AdminWidgetSettings,
+  type PublicWidgetConfig,
+  type SiteSettings,
+  type WidgetSettings,
 } from "./site-types.js";
 
 const DEVELOPMENT_SITE_TOKEN = "dev-site-token";
 const WIDGET_SETTINGS_KEY = "widget.settings";
+const WIDGET_FIRST_SEEN_KEY = "widget.first_seen";
 
 export type SiteService = ReturnType<typeof createSiteService>;
 
@@ -40,6 +42,17 @@ export function createSiteService({
       logFailure("widget_settings.invalid", error, { fields: invalidFields });
     }
     return settings;
+  }
+
+  /** The first website on which the widget was loaded. Null until then, also when the stored value cannot be read. */
+  function getWidgetOrigin(): string | null {
+    const stored = settingsDao.get(WIDGET_FIRST_SEEN_KEY);
+    if (stored === undefined) return null;
+    try {
+      return widgetFirstSeenSchema.parse(JSON.parse(stored)).origin;
+    } catch {
+      return null;
+    }
   }
 
   function getSiteName(): string {
@@ -92,6 +105,21 @@ export function createSiteService({
     },
 
     getWidgetSettings,
+
+    getWidgetOrigin,
+
+    /**
+     * Stores the first website on which the widget was loaded, once. After that, a call costs one read.
+     * Never throws: the widget works without it.
+     */
+    noteWidgetSeen(origin: string): void {
+      try {
+        if (getWidgetOrigin() !== null) return;
+        settingsDao.set(WIDGET_FIRST_SEEN_KEY, JSON.stringify({ origin, at: new Date().toISOString() }));
+      } catch (error) {
+        logFailure("widget_seen.failed", error);
+      }
+    },
 
     getAdminWidgetSettings(): AdminWidgetSettings {
       return { settings: getWidgetSettings(), siteName: getSiteName() };

@@ -6,6 +6,7 @@ import type { AppConfig } from "../common/config/config-types.js";
 import { NotFoundError } from "../common/error/app-error.js";
 import { ADMIN_SECURITY, errorResponses, jsonBody, jsonResponse } from "../common/http/api-contract.js";
 import { createApiRouter } from "../common/http/api-router.js";
+import { resolveCorsOrigin } from "../common/http/cors.js";
 import { renderDemoPage } from "./demo-page.js";
 import { renderPreviewPage, WIDGET_PREVIEW_PATH } from "./preview-page.js";
 import type { SiteService } from "./site-service.js";
@@ -87,6 +88,19 @@ const saveWidgetSettingsRoute = createRoute({
 export function createSiteApi({ siteService, config }: { siteService: SiteService; config: AppConfig }): OpenAPIHono {
   const api = createApiRouter();
   const { staticDirs } = config;
+  const publicOrigin = config.publicBaseUrl ? new URL(config.publicBaseUrl).origin : undefined;
+  const allowedOrigin = resolveCorsOrigin(config.allowedOrigins);
+
+  /**
+   * Whether a request with this `Origin` header shows that the widget works on a website: an allowed one, or the browser
+   * throws the answer away, and not Janua itself, whose demo page has the widget too. Behind a proxy, the address in the
+   * request is not the public one.
+   */
+  function isWebsite(origin: string, requestUrl: string): boolean {
+    if (!/^https?:/.test(origin) || !URL.canParse(origin) || new URL(origin).origin !== origin) return false;
+    if (origin === new URL(requestUrl).origin || origin === publicOrigin) return false;
+    return allowedOrigin(origin) === origin;
+  }
 
   const adminPage = (c: Context) => {
     c.header("Cache-Control", "no-store");
@@ -121,6 +135,8 @@ export function createSiteApi({ siteService, config }: { siteService: SiteServic
 
   api.openapi(getWidgetConfigRoute, (c) => {
     siteService.assertSiteToken(c.req.valid("query").siteToken);
+    const origin = c.req.header("Origin");
+    if (origin && isWebsite(origin, c.req.url)) siteService.noteWidgetSeen(origin);
     return c.json(siteService.getWidgetConfig(), 200);
   });
 

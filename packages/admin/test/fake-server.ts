@@ -10,6 +10,7 @@ import type {
   LeadDelivery,
   LeadNotifications,
   QaPair,
+  SetupStatus,
   WidgetSettings,
 } from "../src/lib/api.js";
 import {
@@ -21,6 +22,7 @@ import {
   parseLeadStatus,
   parseLogin,
   parseQaPair,
+  parseSetupStatus,
   parseTextSource,
   parseWebhookUrl,
   parseWidgetSettings,
@@ -48,6 +50,7 @@ export type FakeState = {
   widgetSettings: WidgetSettings;
   assistantSettings: AssistantSettings;
   answersToday: number;
+  setupStatus: SetupStatus;
   version: string;
   /** Whether the server is a published image. If not, it was built from source. */
   isRelease: boolean;
@@ -97,6 +100,7 @@ export function createFakeServer(seed: Partial<FakeState> = {}): {
     widgetSettings: makeWidgetSettings(),
     assistantSettings: makeAssistantSettings(),
     answersToday: 0,
+    setupStatus: makeSetupStatus(),
     version: "0.2.0",
     isRelease: true,
     ...seed,
@@ -186,6 +190,11 @@ export function createFakeServer(seed: Partial<FakeState> = {}): {
     route("PUT", "/api/admin/assistant-settings", ({ body }) => {
       state.assistantSettings = parseAssistantSettings(body);
       return HttpResponse.json(assistantSettingsAnswer(state));
+    }),
+    route("GET", "/api/admin/setup-status", () => HttpResponse.json(state.setupStatus)),
+    route("PUT", "/api/admin/setup-status", ({ body }) => {
+      state.setupStatus = { ...state.setupStatus, ...parseSetupStatus(body) };
+      return HttpResponse.json(state.setupStatus);
     }),
     route("GET", "/api/admin/business-info", () => HttpResponse.json({ businessInfo: state.businessInfo })),
     route("PUT", "/api/admin/business-info", ({ body }) => {
@@ -481,6 +490,21 @@ export function makeAssistantSettings(overrides: Partial<AssistantSettings> = {}
     },
     triggerWords: ["get a quote", "book"],
     dailyAnswerLimit: 500,
+    ...overrides,
+  };
+}
+
+/** An installation where every step is done, so that the pages show no first steps. */
+export function makeSetupStatus(overrides: Partial<SetupStatus> = {}): SetupStatus {
+  return {
+    isDismissed: false,
+    usesDefaultCredentials: false,
+    hasOwnBusinessInfo: true,
+    hasOwnKnowledge: true,
+    hasLead: true,
+    widgetOrigin: "https://harbor.example",
+    allowedOrigins: ["https://harbor.example"],
+    hasNotifications: true,
     ...overrides,
   };
 }

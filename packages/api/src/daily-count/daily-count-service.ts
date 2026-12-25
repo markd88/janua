@@ -33,5 +33,15 @@ export function createDailyCountService({
         return 0;
       }
     },
+
+    /** Whether it was ever counted. Never throws: it is false when the counts cannot be read. */
+    hasCounted(metric: DailyMetric): boolean {
+      try {
+        return dailyCountDao.has(metric);
+      } catch (error) {
+        logFailure("daily_count.failed", error, { metric });
+        return false;
+      }
+    },
   };
 }

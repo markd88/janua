@@ -340,6 +340,48 @@ export type QaPairInput = {
     tags?: Array<string>;
 };
 
+/**
+ * What is done of the first steps on a new installation.
+ */
+export type SetupStatus = {
+    /**
+     * The websites on which the widget works, from JANUA_ALLOWED_ORIGINS. `*` is every one.
+     */
+    allowedOrigins: Array<string>;
+    /**
+     * Whether a lead was ever captured, also if it has been deleted.
+     */
+    hasLead: boolean;
+    /**
+     * Whether new leads are sent to an address.
+     */
+    hasNotifications: boolean;
+    /**
+     * False while any detail of the demo business is left.
+     */
+    hasOwnBusinessInfo: boolean;
+    /**
+     * Whether there is an FAQ other than the unchanged demo one, or a source that answers can use.
+     */
+    hasOwnKnowledge: boolean;
+    /**
+     * Whether the merchant has hidden the first steps.
+     */
+    isDismissed: boolean;
+    /**
+     * Whether the Admin password or the API key is the default one, which everyone knows.
+     */
+    usesDefaultCredentials: boolean;
+    /**
+     * The first allowed website on which the widget was loaded. Null until then.
+     */
+    widgetOrigin: string | null;
+};
+
+export type SetupStatusInput = {
+    isDismissed: boolean;
+};
+
 export type SiteSettings = {
     baseUrl: string;
     /**
@@ -1747,6 +1789,88 @@ export type GetAdminSettingsResponses = {
 };
 
 export type GetAdminSettingsResponse = GetAdminSettingsResponses[keyof GetAdminSettingsResponses];
+
+export type GetSetupStatusData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/admin/setup-status';
+};
+
+export type GetSetupStatusErrors = {
+    /**
+     * The site token, session, API key or password is missing or wrong.
+     */
+    401: Error;
+    /**
+     * The request comes from another origin.
+     */
+    403: Error;
+    /**
+     * Too many requests. The X-RateLimit-Reset header says when to try again.
+     */
+    429: Error;
+    /**
+     * Unexpected server error.
+     */
+    500: Error;
+};
+
+export type GetSetupStatusError = GetSetupStatusErrors[keyof GetSetupStatusErrors];
+
+export type GetSetupStatusResponses = {
+    /**
+     * The state of the first steps.
+     */
+    200: SetupStatus;
+};
+
+export type GetSetupStatusResponse = GetSetupStatusResponses[keyof GetSetupStatusResponses];
+
+export type SaveSetupStatusData = {
+    body: SetupStatusInput;
+    path?: never;
+    query?: never;
+    url: '/api/admin/setup-status';
+};
+
+export type SaveSetupStatusErrors = {
+    /**
+     * The request is invalid.
+     */
+    400: Error;
+    /**
+     * The site token, session, API key or password is missing or wrong.
+     */
+    401: Error;
+    /**
+     * The request comes from another origin.
+     */
+    403: Error;
+    /**
+     * The request body is larger than 100 KB.
+     */
+    413: Error;
+    /**
+     * Too many requests. The X-RateLimit-Reset header says when to try again.
+     */
+    429: Error;
+    /**
+     * Unexpected server error.
+     */
+    500: Error;
+};
+
+export type SaveSetupStatusError = SaveSetupStatusErrors[keyof SaveSetupStatusErrors];
+
+export type SaveSetupStatusResponses = {
+    /**
+     * The state of the first steps.
+     */
+    200: SetupStatus;
+};
+
+export type SaveSetupStatusResponse = SaveSetupStatusResponses[keyof SaveSetupStatusResponses];
 
 export type GetSiteSettingsData = {
     body?: never;

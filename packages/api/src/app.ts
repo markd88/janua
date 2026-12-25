@@ -57,6 +57,9 @@ import { createLeadService } from "./lead/lead-service.js";
 import { createLeadSettingsDao } from "./lead/lead-settings-dao.js";
 import { createLeadSettingsService } from "./lead/lead-settings-service.js";
 import type { LeadNotifier } from "./lead/lead-types.js";
+import { createSetupApi } from "./setup/setup-api.js";
+import { createSetupDao } from "./setup/setup-dao.js";
+import { createSetupService } from "./setup/setup-service.js";
 import { WIDGET_PREVIEW_PATH } from "./site/preview-page.js";
 import { createSettingsDao } from "./site/settings-dao.js";
 import { createSiteApi } from "./site/site-api.js";
@@ -164,6 +167,16 @@ export function createServices({
     trace,
   });
   const backupService = createBackupService({ backupDao: createBackupDao(db), dataDir: config.dataDir, now });
+  const setupService = createSetupService({
+    setupDao: createSetupDao(db),
+    adminAuthService,
+    knowledgeService,
+    siteService,
+    leadService,
+    leadSettingsService,
+    dailyCountService,
+    config,
+  });
   return {
     jobService,
     adminAuthService,
@@ -177,6 +190,7 @@ export function createServices({
     assistantSettingsService,
     chatService,
     backupService,
+    setupService,
   };
 }
 
@@ -186,7 +200,7 @@ export function createApp(dependencies: AppDependencies, services = createServic
   const { rateLimit, chatRateLimit, adminRateLimit, adminLoginRateLimit } = config;
   const { jobService, adminAuthService, knowledgeService, sourceService, siteService } = services;
   const { conversationService, leadSettingsService, leadService } = services;
-  const { assistantSettingsService, chatService, backupService } = services;
+  const { assistantSettingsService, chatService, backupService, setupService } = services;
   adminAuthService.ensureAccount();
   knowledgeService.ensureDemoContent();
   leadSettingsService.adoptOldWebhookUrl(config.oldSettings.webhookUrl);
@@ -236,5 +250,6 @@ export function createApp(dependencies: AppDependencies, services = createServic
   app.route("/", createChatApi({ chatService }));
   app.route("/", createJobApi({ jobService }));
   app.route("/", createBackupApi({ backupService }));
+  app.route("/", createSetupApi({ setupService }));
   return app;
 }

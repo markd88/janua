@@ -1,4 +1,4 @@
-import type { AssistantSettings, BusinessInfo, Lead, QaPair, WidgetSettings } from "../src/lib/api.js";
+import type { AssistantSettings, BusinessInfo, Lead, QaPair, SetupStatus, WidgetSettings } from "../src/lib/api.js";
 
 /**
  * The rules for request bodies and for the filter of the leads, copied by hand from the schemas in the `*-api.ts` files of `packages/api/src`.
@@ -74,6 +74,10 @@ export function parseWebhookUrl(body: unknown): string {
     }
     return url;
   });
+}
+
+export function parseSetupStatus(body: unknown): Pick<SetupStatus, "isDismissed"> {
+  return parse(body, (fields, issues) => ({ isDismissed: boolean(fields.isDismissed, "isDismissed", issues) }));
 }
 
 /** The query of the list of leads, without its page. */

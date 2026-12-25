@@ -26,6 +26,9 @@ const MAX_FOUND_PASSAGES = 3;
 const MAX_NAME_CHARACTERS = 80;
 const EXCERPT_CHARACTERS = 200;
 
+/** The demo has a text in each of them. */
+const BUSINESS_TEXT_FIELDS = ["businessName", "phone", "email", "address", "storeHours", "services"] as const;
+
 const NO_BUSINESS_INFO: BusinessInfo = {
   businessName: "",
   phone: "",
@@ -111,6 +114,21 @@ export function createKnowledgeService({
 
     demoLeftOut(): boolean {
       return leavesDemoOut(businessInfoDao.get(), sourcesInUse());
+    },
+
+    /**
+     * Whether the business has a name and no field still has the text of the demo. A new name alone is not enough:
+     * visitors would get the phone number and the services of the demo as facts.
+     */
+    hasOwnBusinessInfo(): boolean {
+      const info = businessInfoDao.get();
+      const hasDemoText = BUSINESS_TEXT_FIELDS.some((field) => info[field].trim() === DEMO_BUSINESS_INFO[field]);
+      return info.businessName.trim() !== "" && !hasDemoText;
+    },
+
+    /** Whether answers can use a source, or an FAQ other than the untouched demo one. */
+    hasOwnKnowledge(): boolean {
+      return sourcesInUse().length > 0 || knowledgeDao.list().some((pair) => !isDemoQaPair(pair));
     },
 
     listQaPairs(): QaPair[] {

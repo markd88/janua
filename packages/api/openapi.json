@@ -1065,6 +1065,71 @@
         ],
         "type": "object"
       },
+      "SetupStatus": {
+        "description": "What is done of the first steps on a new installation.",
+        "properties": {
+          "allowedOrigins": {
+            "description": "The websites on which the widget works, from JANUA_ALLOWED_ORIGINS. `*` is every one.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "hasLead": {
+            "description": "Whether a lead was ever captured, also if it has been deleted.",
+            "type": "boolean"
+          },
+          "hasNotifications": {
+            "description": "Whether new leads are sent to an address.",
+            "type": "boolean"
+          },
+          "hasOwnBusinessInfo": {
+            "description": "False while any detail of the demo business is left.",
+            "type": "boolean"
+          },
+          "hasOwnKnowledge": {
+            "description": "Whether there is an FAQ other than the unchanged demo one, or a source that answers can use.",
+            "type": "boolean"
+          },
+          "isDismissed": {
+            "description": "Whether the merchant has hidden the first steps.",
+            "type": "boolean"
+          },
+          "usesDefaultCredentials": {
+            "description": "Whether the Admin password or the API key is the default one, which everyone knows.",
+            "type": "boolean"
+          },
+          "widgetOrigin": {
+            "description": "The first allowed website on which the widget was loaded. Null until then.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "isDismissed",
+          "usesDefaultCredentials",
+          "hasOwnBusinessInfo",
+          "hasOwnKnowledge",
+          "hasLead",
+          "widgetOrigin",
+          "allowedOrigins",
+          "hasNotifications"
+        ],
+        "type": "object"
+      },
+      "SetupStatusInput": {
+        "properties": {
+          "isDismissed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "isDismissed"
+        ],
+        "type": "object"
+      },
       "SiteSettings": {
         "properties": {
           "baseUrl": {
@@ -4321,6 +4386,178 @@
         "summary": "Get the business info, site and server settings",
         "tags": [
           "Site"
+        ]
+      }
+    },
+    "/api/admin/setup-status": {
+      "get": {
+        "operationId": "getSetupStatus",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupStatus"
+                }
+              }
+            },
+            "description": "The state of the first steps."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The site token, session, API key or password is missing or wrong."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request comes from another origin."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Too many requests. The X-RateLimit-Reset header says when to try again."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unexpected server error."
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "adminApiKey": []
+          },
+          {
+            "adminBearer": []
+          }
+        ],
+        "summary": "Get what is still to do on a new installation",
+        "tags": [
+          "Setup"
+        ]
+      },
+      "put": {
+        "operationId": "saveSetupStatus",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetupStatusInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupStatus"
+                }
+              }
+            },
+            "description": "The state of the first steps."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The site token, session, API key or password is missing or wrong."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request comes from another origin."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request body is larger than 100 KB."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Too many requests. The X-RateLimit-Reset header says when to try again."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unexpected server error."
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "adminApiKey": []
+          },
+          {
+            "adminBearer": []
+          }
+        ],
+        "summary": "Hide the first steps, or show them again",
+        "tags": [
+          "Setup"
         ]
       }
     },
