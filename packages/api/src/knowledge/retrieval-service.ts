@@ -128,18 +128,25 @@ export function createRetrievalService({
   async function makeFaqVectors(model: string, signal: AbortSignal): Promise<() => void> {
     const pairs = knowledgeDao.listToEmbed(model);
     const vectors = await makeVectors(pairs.map(pairText), signal);
-    return () => pairs.forEach((pair, position) => knowledgeDao.setVector(pair, model, vectors[position]));
+    return () => {
+      if (pairs.length === 0) return;
+      pairs.forEach((pair, position) => knowledgeDao.setVector(pair, model, vectors[position]));
+      resetIndex();
+    };
   }
 
   /** The vectors that the source's passages lack, as a function that stores them. */
   async function makePassageVectors(sourceId: string, model: string, signal: AbortSignal): Promise<() => void> {
     const passages = passageDao.listToEmbed(sourceId, model);
     const vectors = await makeVectors(passages.map(passageText), signal);
-    return () =>
+    return () => {
+      if (passages.length === 0) return;
       passageDao.setVectors(
         model,
         passages.map(({ id }, position) => ({ id, vector: vectors[position] })),
       );
+      resetIndex();
+    };
   }
 
   async function makeVectors(texts: string[], signal: AbortSignal): Promise<Float32Array[]> {
@@ -174,10 +181,7 @@ export function createRetrievalService({
     return {
       mayRetry: !storeVectors && !isRefused,
       store({ isOwed }) {
-        if (storeVectors) {
-          storeVectors();
-          resetIndex();
-        }
+        storeVectors?.();
         if (key !== FAQS_KEY) setMeaningWarning(key, storeVectors ? undefined : describeFailure(failure));
         if (!isOwed) {
           const isSaved = savedKeys.delete(key);

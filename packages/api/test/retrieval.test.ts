@@ -1016,6 +1016,38 @@ describe("search by meaning", () => {
 
     expect(await finding).toEqual(["Pricing"]);
   });
+
+  it("finds a new source by its meaning from the moment its vectors are stored, not before", async () => {
+    const llm = new FakeEmbedder();
+    const embed = llm.embed.bind(llm);
+    const release = Promise.withResolvers<void>();
+    vi.spyOn(llm, "embed").mockImplementation(async (texts, kind, signal) => {
+      if (texts.join().includes("Swedish")) await release.promise;
+      return embed(texts, kind, signal);
+    });
+    const spa = setUp(llm);
+    await spa.sourceService.add({ type: "text", name: "Arrival", text: "The garage is behind." });
+
+    const adding = spa.sourceService.add(PRICING);
+    // This search loads the vectors that are there, so the ones that come later must have them loaded again.
+    expect(await find(spa, "how much")).toEqual([]);
+
+    release.resolve();
+    await adding;
+    expect(await find(spa, "how much")).toEqual(["Pricing"]);
+  });
+
+  it("does not load the vectors again after a job that found nothing to do", async () => {
+    const spa = setUp(new FakeEmbedder());
+    await spa.sourceService.add(PRICING);
+    await find(spa, "how much");
+    const listVectors = vi.spyOn(spa.passageDao, "listVectors");
+
+    await embedOutdated(spa);
+    await find(spa, "how much");
+
+    expect(listVectors).not.toHaveBeenCalled();
+  });
 });
 
 describe("embedding the sources", () => {
