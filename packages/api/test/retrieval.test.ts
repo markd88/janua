@@ -219,6 +219,26 @@ describe("buildContext", () => {
     expect(context.sources.filter((source) => source.type === "text")).toEqual([{ type: "text", name: "Price list" }]);
   });
 
+  it("names the FAQ, page or text that fits best, and nothing for a greeting", async () => {
+    const { knowledgeService, sourceDao, passageDao } = await setUpSpa();
+    const website = sourceDao.create({ type: "website", name: "spa", url: "https://spa.example", status: "ready" });
+    passageDao.replaceForSource(website.id, [
+      { pageUrl: "https://spa.example/sauna", pageTitle: "Our sauna", heading: "", content: "The sauna is hot." },
+      { pageUrl: "https://spa.example/pool", pageTitle: "", heading: "", content: "The pool is cold." },
+    ]);
+    const parking = knowledgeService.listQaPairs().find(({ question }) => question.includes("parking"))!;
+    const text = sourceDao.listWithPassages().find(({ type }) => type === "text")!;
+    const bestMatch = async (message: string) => (await knowledgeService.buildContext(message)).bestMatch;
+
+    expect(await bestMatch("Is there parking?")).toEqual({ kind: "faq", key: parking.id, label: parking.question });
+    expect(await bestMatch("sauna")).toEqual({ kind: "page", key: "https://spa.example/sauna", label: "Our sauna" });
+    expect(await bestMatch("pool")).toMatchObject({ kind: "page", label: "https://spa.example/pool" });
+    expect(await bestMatch("facial")).toEqual({ kind: "text", key: text.id, label: "Price list" });
+    // Shares one word of several with the text, which is no match.
+    expect(await bestMatch("massage with volcanic stones")).toBeNull();
+    expect(await bestMatch("hello there")).toBeNull();
+  });
+
   it("lists each page of a website once", async () => {
     const { knowledgeService, sourceDao, passageDao } = setUp();
     const website = sourceDao.create({ type: "website", name: "spa", url: "https://spa.example", status: "ready" });
@@ -715,6 +735,15 @@ describe("buildContext with the demo business", () => {
     expect(context.promptPart).toContain("Do you have parking?");
     expect(context.promptPart).toContain("Only massages.");
     expect(context.promptPart).not.toContain("Janua Spa");
+  });
+
+  it("covers a question by the demo business only while the demo is in use", async () => {
+    const { knowledgeService, sourceService } = setUp();
+    expect((await knowledgeService.buildContext("When do you close?")).isCoveredByBusinessInfo).toBe(true);
+
+    await sourceService.add({ type: "text", name: "Notes", text: "We repair bicycles." });
+
+    expect((await knowledgeService.buildContext("When do you close?")).isCoveredByBusinessInfo).toBe(false);
   });
 
   it("has the business info in the prompt once the merchant saves their own", async () => {

@@ -38,6 +38,8 @@ import { createDailyCountService } from "./daily-count/daily-count-service.js";
 import type { Database } from "./db/database.js";
 import { createAnswerTimeDao } from "./insight/answer-time-dao.js";
 import { createInsightService } from "./insight/insight-service.js";
+import { createKnowledgeMatchDao } from "./insight/knowledge-match-dao.js";
+import { createUnansweredQuestionDao } from "./insight/unanswered-question-dao.js";
 import { createJobApi } from "./job/job-api.js";
 import { createJobDao } from "./job/job-dao.js";
 import { createJobService } from "./job/job-service.js";
@@ -161,7 +163,12 @@ export function createServices({
     assistantSettingsDao: createAssistantSettingsDao(db),
     dailyCountService,
   });
-  const insightService = createInsightService({ answerTimeDao: createAnswerTimeDao(db), now });
+  const insightService = createInsightService({
+    answerTimeDao: createAnswerTimeDao(db),
+    knowledgeMatchDao: createKnowledgeMatchDao(db),
+    unansweredQuestionDao: createUnansweredQuestionDao(db),
+    now,
+  });
   const chatService = createChatService({
     llm,
     siteService,

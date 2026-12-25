@@ -155,6 +155,42 @@ export const answerTimes = sqliteTable(
   (table) => [primaryKey({ columns: [table.day, table.measure, table.upToMs] })],
 );
 
+/**
+ * How often each FAQ, page or text fitted an answered message best on a day. Deleted after 90 days. Not a foreign key,
+ * so that the count and the name of an entry outlive it.
+ */
+export const knowledgeMatchCounts = sqliteTable(
+  "knowledge_match_counts",
+  {
+    /** `YYYY-MM-DD`, in UTC. */
+    day: text("day").notNull(),
+    kind: text("kind", { enum: ["faq", "page", "text"] }).notNull(),
+    /** The ID of the FAQ or the text, or the address of the page. */
+    key: text("key").notNull(),
+    /** What it was called at the last count. */
+    label: text("label").notNull(),
+    count: integer("count").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.day, table.kind, table.key] })],
+);
+
+/**
+ * Questions that the knowledge had nothing about, masked, and nothing about who asked. A row for each day, so that each
+ * day expires by itself, 30 days later.
+ */
+export const unansweredQuestions = sqliteTable(
+  "unanswered_questions",
+  {
+    /** `YYYY-MM-DD`, in UTC. */
+    day: text("day").notNull(),
+    /** Made from the words of the question, so it is the same on every day. */
+    id: text("id").notNull(),
+    question: text("question").notNull(),
+    count: integer("count").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.day, table.id] })],
+);
+
 export const adminUsers = sqliteTable("admin_users", {
   username: text("username").primaryKey(),
   passwordHash: text("password_hash").notNull(),

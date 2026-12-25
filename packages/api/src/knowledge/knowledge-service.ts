@@ -1,12 +1,15 @@
 import { isDeepStrictEqual } from "node:util";
 import { NotFoundError } from "../common/error/app-error.js";
+import { cutTitle } from "../common/text/cut-title.js";
 import type { BusinessInfoDao } from "./business-info-dao.js";
+import { isCoveredByBusinessInfo } from "./business-info-match-util.js";
 import type { KnowledgeDao } from "./knowledge-dao.js";
 import {
   DEMO_BUSINESS_INFO,
   DEMO_QA_PAIR,
   type BusinessInfo,
   type KnowledgeContext,
+  type KnowledgeMatch,
   type KnowledgeSource,
   type Passage,
   type QaPair,
@@ -15,7 +18,7 @@ import {
 } from "./knowledge-types.js";
 import type { PassageDao } from "./passage-dao.js";
 import { referenceBlock } from "./reference-block-util.js";
-import type { RetrievalService, SearchResult } from "./retrieval-service.js";
+import type { RetrievalService, RetrievedItem, SearchResult } from "./retrieval-service.js";
 import type { SourceDao } from "./source-dao.js";
 
 const MAX_KNOWLEDGE_CHARACTERS = 8_000;
@@ -49,6 +52,10 @@ export interface BuiltContext {
   matched: boolean;
   /** Whether something matches by its words. A match by meaning alone is weaker evidence. */
   matchedByWords: boolean;
+  /** What fits the message best, or null when nothing matches. */
+  bestMatch: KnowledgeMatch | null;
+  /** Whether the business info above says something about every word of the message. */
+  isCoveredByBusinessInfo: boolean;
   /** Whether the demo business info and FAQ are left out. */
   demoLeftOut: boolean;
   /** Some of the sources that have passages. Like the texts below, each is on one line and cut to a length. */
@@ -169,6 +176,7 @@ export function createKnowledgeService({
       const qaPairs = knowledgeDao.list().filter(isUsed);
       const items = search.items.filter((item) => item.kind !== "faq" || isUsed(item.pair));
       // The other FAQs follow what matched: the model can answer from one that shares no word with the question.
+      const best = items.find((item) => item.isMatch);
       const matchedIds = new Set(items.map((item) => item.kind === "faq" && item.pair.id));
       const otherFaqs = qaPairs.filter((pair) => !matchedIds.has(pair.id));
 
@@ -178,6 +186,8 @@ export function createKnowledgeService({
         context: buildKnowledgeContext({ businessInfo, items, otherFaqs }),
         matched: items.some((item) => item.isMatch),
         matchedByWords: items.some((item) => item.matchesByWords),
+        bestMatch: best ? toMatch(best) : null,
+        isCoveredByBusinessInfo: isCoveredByBusinessInfo(userMessage, businessInfo),
         demoLeftOut,
         sourceNames: sources.slice(0, MAX_SOURCE_NAMES).map(({ name }) => oneLine(name, MAX_NAME_CHARACTERS)),
         pageTitles: passageDao.listPageTitles(MAX_PAGE_TITLES).map((title) => oneLine(title, MAX_NAME_CHARACTERS)),
@@ -191,6 +201,14 @@ export function createKnowledgeService({
       };
     },
   };
+}
+
+function toMatch(item: RetrievedItem): KnowledgeMatch {
+  if (item.kind === "faq") return { kind: "faq", key: item.pair.id, label: cutTitle(item.pair.question) };
+  const { passage, source } = item;
+  return passage.pageUrl
+    ? { kind: "page", key: passage.pageUrl, label: cutTitle(passage.pageTitle || passage.pageUrl) }
+    : { kind: "text", key: source.id, label: cutTitle(source.name) };
 }
 
 /** Keeps a text from looking like another part of the prompt it is listed in. */

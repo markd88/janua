@@ -95,6 +95,13 @@ export const knowledgeSourceSchema = z
 
 export type KnowledgeSource = z.infer<typeof knowledgeSourceSchema>;
 
+/** What the search found to fit a message best. `key` is an ID, or the address of a page. */
+export interface KnowledgeMatch {
+  kind: "faq" | "page" | "text";
+  key: string;
+  label: string;
+}
+
 export interface KnowledgeContext {
   promptPart: string;
   sources: KnowledgeSource[];

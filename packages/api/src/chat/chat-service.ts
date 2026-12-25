@@ -8,7 +8,7 @@ import type { ConversationMessage } from "../conversation/conversation-types.js"
 import type { DailyCountService } from "../daily-count/daily-count-service.js";
 import type { InsightService } from "../insight/insight-service.js";
 import type { KnowledgeService } from "../knowledge/knowledge-service.js";
-import type { BusinessInfo, KnowledgeSource } from "../knowledge/knowledge-types.js";
+import type { BusinessInfo, KnowledgeMatch, KnowledgeSource } from "../knowledge/knowledge-types.js";
 import type { SiteService } from "../site/site-service.js";
 import {
   assessAnswer,
@@ -56,6 +56,8 @@ interface AnswerContext {
   history: ConversationMessage[];
   businessInfo: BusinessInfo;
   prompt: BuiltPromptMessages;
+  bestMatch: KnowledgeMatch | null;
+  isCoveredByBusinessInfo: boolean;
   questionSignals: QuestionSignals;
   grounding: GroundingAssessment;
   triggerWords: string[];
@@ -201,6 +203,7 @@ export function createChatService({
   async function* streamAnswer(turn: Turn, context: AnswerContext): AsyncGenerator<ChatEvent> {
     const { input, trace } = turn;
     const { history, businessInfo, prompt, questionSignals, grounding, triggerWords } = context;
+    const { bestMatch, isCoveredByBusinessInfo } = context;
     let content = "";
     let chunkCount = 0;
     let totalTokens: number | undefined;
@@ -230,6 +233,7 @@ export function createChatService({
       trace.event("answer.assessment", assessAnswer({ answer: content, grounding, questionSignals }));
 
       saveAnswer(turn, content, prompt.sources);
+      if (content.trim()) insightService.recordAnswered({ message: input.message, bestMatch, isCoveredByBusinessInfo });
       trace.event("message.appended", {
         role: "assistant",
         contentChars: content.length,
@@ -321,7 +325,8 @@ export function createChatService({
 
       // Read once, before the first model call, so the whole turn sees the same settings and knowledge.
       const { prompts, triggerWords } = assistantSettingsService.get();
-      const { context: knowledge, matchedByWords, ...known } = await knowledgeService.buildContext(message);
+      const built = await knowledgeService.buildContext(message);
+      const { context: knowledge, matchedByWords, bestMatch, isCoveredByBusinessInfo, ...known } = built;
       const { businessInfo, qaPairs } = known;
 
       const intent = await classifyBusinessIntent({ ...known, history, message, llm });
@@ -342,7 +347,16 @@ export function createChatService({
         knowledgeChars: prompt.knowledgePrompt.length,
       });
       tracePrompt(trace, { businessInfo, qaTotal: qaPairs.length, prompt, grounding, prompts });
-      return streamAnswer(turn, { history, businessInfo, prompt, questionSignals, grounding, triggerWords });
+      return streamAnswer(turn, {
+        history,
+        businessInfo,
+        prompt,
+        bestMatch,
+        isCoveredByBusinessInfo,
+        questionSignals,
+        grounding,
+        triggerWords,
+      });
     },
   };
 }

@@ -3,6 +3,10 @@ import type { ChatChunk } from "../src/clients/llm/llm-types.js";
 import { openDatabase, type Database } from "../src/db/database.js";
 import { createAnswerTimeDao } from "../src/insight/answer-time-dao.js";
 import { createInsightService } from "../src/insight/insight-service.js";
+import { createKnowledgeMatchDao } from "../src/insight/knowledge-match-dao.js";
+import { createUnansweredQuestionDao } from "../src/insight/unanswered-question-dao.js";
+import { createPassageDao } from "../src/knowledge/passage-dao.js";
+import { createSourceDao } from "../src/knowledge/source-dao.js";
 import { chat, QuickLlm } from "./chat-fixtures.js";
 import { createTestApp } from "./test-app.js";
 
@@ -16,9 +20,24 @@ const timesOf = (db: Database) =>
     .prepare("SELECT day, measure, up_to_ms, count, total_ms FROM answer_times ORDER BY measure, up_to_ms")
     .all();
 
+const matchesOf = (db: Database) =>
+  db.$client.prepare("SELECT day, kind, key, label, count FROM knowledge_match_counts ORDER BY day, key").all();
+const questionsOf = (db: Database) =>
+  db.$client.prepare("SELECT day, id, question, count FROM unanswered_questions ORDER BY day, question").all();
+const columnsOf = (db: Database, table: string) =>
+  (db.$client.pragma(`table_info(${table})`) as Array<{ name: string }>).map(({ name }) => name);
+
+const NOON = () => new Date("2026-01-01T12:00:00Z");
+
 function setUp({ now }: { now: () => Date }) {
   const db = openDatabase(":memory:");
-  return { db, service: createInsightService({ answerTimeDao: createAnswerTimeDao(db), now }) };
+  const service = createInsightService({
+    answerTimeDao: createAnswerTimeDao(db),
+    knowledgeMatchDao: createKnowledgeMatchDao(db),
+    unansweredQuestionDao: createUnansweredQuestionDao(db),
+    now,
+  });
+  return { db, service };
 }
 
 /** Moves the clock before each answer, by the same time or by the next of several. Nothing really waits. */
@@ -138,10 +157,157 @@ describe("answer times", () => {
   it("answers when nothing can be recorded", async () => {
     const errorLog = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const { app, db } = createTestApp({ llm: new QuickLlm() });
-    db.$client.exec("DROP TABLE answer_times");
+    for (const table of ["answer_times", "knowledge_match_counts", "unanswered_questions"]) {
+      db.$client.exec(`DROP TABLE ${table}`);
+    }
 
-    expect(await chat(app, "What do you sell?")).toContain("event: done");
+    expect(await chat(app, "Do you ship to Canada?")).toContain("event: done");
+    expect(await chat(app, "What services do you offer?")).toContain("event: done");
 
-    expect(errorLog.mock.calls.join()).toContain("insight.failed");
+    const logged = errorLog.mock.calls.join();
+    for (const step of ["times", "match", "question"]) expect(logged).toContain(`"step":"${step}"`);
+    expect(logged).toContain("insight.failed");
+    expect(logged).not.toMatch(/canada|ship|services/i);
   });
+});
+
+describe("questions without an answer", () => {
+  it("keeps a question that nothing covers, and counts it again on the same day", async () => {
+    const { app, db } = createTestApp({ llm: new QuickLlm(), now: NOON });
+    await chat(app, "Do you ship to Canada?", { conversationId: "conv_1" });
+    await chat(app, "do you ship to canada", { conversationId: "conv_2" });
+
+    expect(questionsOf(db)).toEqual([
+      { day: "2026-01-01", id: expect.any(String), question: "do you ship to canada", count: 2 },
+    ]);
+    expect(matchesOf(db)).toEqual([]);
+  });
+
+  it("stores no conversation, visitor or time of a question", () => {
+    const db = openDatabase(":memory:");
+    expect(columnsOf(db, "unanswered_questions")).toEqual(["day", "id", "question", "count"]);
+  });
+
+  it("masks an address and a number before it stores the question", async () => {
+    const { app, db } = createTestApp({ llm: new QuickLlm(), now: NOON });
+    await chat(app, "Do you ship to Canada? ada+shop@mail.example.com, 0044 20 7946 0958");
+
+    expect(questionsOf(db)).toMatchObject([{ question: "Do you ship to Canada? [email], [number]" }]);
+  });
+
+  it.each(["When do you close?", "hello"])("keeps nothing of %s", async (message) => {
+    const { app, db } = createTestApp({ llm: new QuickLlm() });
+
+    expect(await chat(app, message)).toContain("event: done");
+
+    expect(questionsOf(db)).toEqual([]);
+    expect(matchesOf(db)).toEqual([]);
+  });
+
+  it("keeps nothing of a redirect, a repeated message, a refusal at the limit, or an answer that failed", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const redirected = createTestApp({ llm: new OffTopicLlm() });
+    const limited = createTestApp({ llm: new QuickLlm(), assistantSettings: { dailyAnswerLimit: 1 } });
+    const broken = createTestApp({ llm: new BreakingLlm() });
+    const silent = createTestApp({ llm: new SilentLlm() });
+
+    await chat(redirected.app, "Who won the match?");
+    await chat(limited.app, "Do you ship to Canada?");
+    expect(await chat(limited.app, "Do you ship to Canada?")).toContain("deduplicated");
+    expect(await chat(limited.app, "Do you ship to Mexico?")).toContain("answer_limit");
+    expect(await chat(broken.app, "Do you ship to Canada?")).toContain("event: error");
+    expect(await chat(silent.app, "Do you ship to Canada?")).toContain("event: done");
+
+    expect(questionsOf(limited.db)).toMatchObject([{ question: "Do you ship to Canada?", count: 1 }]);
+    for (const { db } of [redirected, broken, silent]) expect(questionsOf(db)).toEqual([]);
+  });
+
+  it("keeps 200 different questions a day, and still counts those", () => {
+    let now = NOON();
+    const { db, service } = setUp({ now: () => now });
+    const ask = (message: string) =>
+      service.recordAnswered({ message, bestMatch: null, isCoveredByBusinessInfo: false });
+    for (let index = 0; index < 201; index += 1) ask(`Do you ship parcel ${index}?`);
+    ask("Do you ship parcel 0?");
+
+    expect(questionsOf(db)).toHaveLength(200);
+    expect(questionsOf(db)).toContainEqual(expect.objectContaining({ question: "Do you ship parcel 0?", count: 2 }));
+    expect(questionsOf(db)).not.toContainEqual(expect.objectContaining({ question: "Do you ship parcel 200?" }));
+
+    now = new Date("2026-01-02T00:00:00Z");
+    ask("Do you ship parcel 200?");
+    expect(questionsOf(db)).toHaveLength(201);
+  });
+});
+
+describe("what questions match", () => {
+  it("counts the best match once, and does not keep the question", async () => {
+    const { app, db, services } = createTestApp({ llm: new QuickLlm(), now: NOON });
+    const faq = services.knowledgeService.createQaPair({
+      question: "Do you ship to Canada?",
+      answer: "Yes.",
+      tags: [],
+    });
+    await services.sourceService.add({ type: "text", name: "Notes", text: "We ship to Canada by post." });
+
+    await chat(app, "Do you ship to Canada?");
+
+    expect(matchesOf(db)).toEqual([
+      { day: "2026-01-01", kind: "faq", key: faq.id, label: "Do you ship to Canada?", count: 1 },
+    ]);
+    expect(questionsOf(db)).toEqual([]);
+  });
+
+  it("keeps the count and the label of an FAQ that was deleted", async () => {
+    const { app, db, services } = createTestApp({ llm: new QuickLlm(), now: NOON });
+    const faq = services.knowledgeService.createQaPair({
+      question: "Do you ship to Canada?",
+      answer: "Yes.",
+      tags: [],
+    });
+    await chat(app, "Do you ship to Canada?");
+    services.knowledgeService.deleteQaPair(faq.id);
+    await chat(app, "Do you ship to Canada?", { conversationId: "conv_2" });
+
+    expect(matchesOf(db)).toMatchObject([{ key: faq.id, label: "Do you ship to Canada?", count: 1 }]);
+    expect(questionsOf(db)).toMatchObject([{ question: "Do you ship to Canada?", count: 1 }]);
+  });
+
+  it("keeps the label of a page as it is now", async () => {
+    const { app, db } = createTestApp({ llm: new QuickLlm(), now: NOON });
+    const pageUrl = "https://shop.example/shipping";
+    const { id } = createSourceDao(db).create({
+      type: "website",
+      name: "shop.example",
+      url: "https://shop.example/",
+      status: "ready",
+    });
+    const setTitle = (pageTitle: string) =>
+      createPassageDao(db).replaceForSource(id, [{ pageUrl, pageTitle, heading: "", content: "We ship to Canada." }]);
+
+    setTitle("Shipping");
+    await chat(app, "Do you ship to Canada?");
+    setTitle("Delivery");
+    await chat(app, "Do you ship to Canada?", { conversationId: "conv_2" });
+
+    expect(matchesOf(db)).toEqual([{ day: "2026-01-01", kind: "page", key: pageUrl, label: "Delivery", count: 2 }]);
+  });
+});
+
+it("deletes questions after 30 days and matches after 90", () => {
+  let now = NOON();
+  const { db, service } = setUp({ now: () => now });
+  for (const daysBefore of [0, 29, 30, 89, 90]) {
+    now = new Date(NOON().getTime() - daysBefore * 24 * 60 * 60 * 1000);
+    const answered = { message: "Do you ship to Canada?", isCoveredByBusinessInfo: false };
+    service.recordAnswered({ ...answered, bestMatch: null });
+    service.recordAnswered({ ...answered, bestMatch: { kind: "faq", key: "qa_1", label: "Shipping" } });
+  }
+  now = NOON();
+
+  expect(service.cleanupExpired()).toEqual({ questionsDeleted: 3, matchesDeleted: 1 });
+
+  expect(questionsOf(db)).toMatchObject([{ day: "2025-12-03" }, { day: "2026-01-01" }]);
+  expect(matchesOf(db)).toHaveLength(4);
+  expect(service.cleanupExpired()).toEqual({ questionsDeleted: 0, matchesDeleted: 0 });
 });

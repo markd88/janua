@@ -50,6 +50,13 @@
       "when": 1798183414421,
       "tag": "0006_dapper_multiple_man",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1798183801152,
+      "tag": "0007_quick_selene",
+      "breakpoints": true
     }
   ]
 }

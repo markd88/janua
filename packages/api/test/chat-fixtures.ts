@@ -12,8 +12,8 @@ export function post(app: Hono, path: string, body: Record<string, string>) {
 }
 
 /** Sends a message and reads the whole answer. */
-export async function chat(app: Hono, message: string): Promise<string> {
-  return (await post(app, "/api/chat", { message })).text();
+export async function chat(app: Hono, message: string, body: Record<string, string> = {}): Promise<string> {
+  return (await post(app, "/api/chat", { message, ...body })).text();
 }
 
 /** Finds every message related, and answers at once. */

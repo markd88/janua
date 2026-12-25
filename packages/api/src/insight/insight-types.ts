@@ -6,3 +6,9 @@ export const OVER_LAST_EDGE = 0;
 /** Both begin with the visitor's message. docs/architecture.md says when each one ends. */
 export const ANSWER_MEASURES = ["first_token", "complete"] as const;
 export type AnswerMeasure = (typeof ANSWER_MEASURES)[number];
+
+/** How long each is kept, in days, today included. */
+export const QUESTION_DAYS = 30;
+export const MATCH_DAYS = 90;
+/** Different ones. A script could otherwise fill the table. */
+export const MAX_QUESTIONS_PER_DAY = 200;

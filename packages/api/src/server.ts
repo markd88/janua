@@ -6,7 +6,10 @@ import { NewerDatabaseError, openDatabase, OutdatedDatabaseError, type Database 
 import { recommendOllamaModel } from "./clients/llm/hardware-util.js";
 import { createApp, createServices, type AppDependencies } from "./app.js";
 import { ConfigError, loadConfig, type AppConfig } from "./common/config/config.js";
+import { logFailure } from "./common/error/log-failure.js";
 import { runFirstRunSetup } from "./site/first-run-service.js";
+
+const INSIGHT_CLEANUP_INTERVAL_MS = 60 * 60 * 1000;
 
 const config = loadConfigOrExit();
 const dependencies: AppDependencies = {
@@ -16,7 +19,7 @@ const dependencies: AppDependencies = {
   requestLogging: true,
 };
 const services = createServices(dependencies);
-const { adminAuthService, conversationService, jobService, siteService } = services;
+const { adminAuthService, conversationService, insightService, jobService, siteService } = services;
 const ollamaRuntime = createOllamaRuntime(config.llm);
 const hardwareRecommendation = detectHardwareRecommendation();
 const adminAccount = adminAuthService.ensureAccount();
@@ -33,6 +36,7 @@ await runFirstRunSetup(siteService, {
   usingDefaultCredentials,
 });
 startConversationCleanup(config.conversationCleanup);
+startInsightCleanup();
 
 const server = serve(
   {
@@ -180,4 +184,19 @@ function runConversationCleanup(): void {
       adminSessionsDeleted,
     }),
   );
+}
+
+/** Not turned off or timed by the settings for conversations: Janua promises to keep questions for 30 days only. */
+function startInsightCleanup(): void {
+  runInsightCleanup();
+  setInterval(runInsightCleanup, INSIGHT_CLEANUP_INTERVAL_MS).unref();
+}
+
+function runInsightCleanup(): void {
+  try {
+    const result = insightService.cleanupExpired();
+    console.log(JSON.stringify({ ts: new Date().toISOString(), level: "info", event: "insight.cleanup", ...result }));
+  } catch (error) {
+    logFailure("insight.failed", error, { step: "cleanup" });
+  }
 }
