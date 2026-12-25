@@ -429,6 +429,29 @@ describe("the job of a website", () => {
     expect(jobs()).toEqual([]);
   });
 
+  it("leaves no error behind when a full database refuses the result at first and takes it later", async () => {
+    const time = createFakeJobClock();
+    const { db, sourceService, crawl, source, jobs } = setUp({ jobClock: time.clock });
+    const { id } = sourceService.addWebsite(URL);
+    const { finish } = await crawl(0);
+    const sqlite = db.$client;
+    sqlite.pragma(`max_page_count = ${Number(sqlite.pragma("page_count", { simple: true })) + 50}`);
+
+    // There is space for the passage, and none for the warning. When a statement that changes one row finds no space,
+    // SQLite rolls back the whole transaction. The failure is then stored outside of it, and the job is not settled.
+    const warning = "x".repeat(1_000_000);
+    finish([MASSAGE], { warnings: [warning] });
+    await vi.waitFor(() => expect(source(id).status).toBe("failed"));
+    expect(source(id).error).toBe("Something went wrong in Janua while reading the website");
+    expect(jobs()).toEqual([{ key: id, attempts: 0 }]);
+
+    sqlite.pragma("max_page_count = 1000000");
+    await time.advance(10_000);
+    expect(source(id)).toMatchObject({ status: "ready", passageCount: 1, warnings: [warning] });
+    expect(source(id).error).toBeUndefined();
+    expect(jobs()).toEqual([]);
+  });
+
   it("waits without holding up the next website when the website cannot be loaded", async () => {
     const { db, sourceService, crawl, settled, jobs } = setUp();
     const [, broken, next] = ["a", "b", "c"].map((name) => sourceService.addWebsite(`https://${name}.example/`).id);
