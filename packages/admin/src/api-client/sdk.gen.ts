@@ -2,7 +2,7 @@
 
 import { client } from './client.gen.js';
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client/index.js';
-import type { AdminLoginData, AdminLoginErrors, AdminLoginResponses, AdminLogoutData, AdminLogoutErrors, AdminLogoutResponses, CountLeadsData, CountLeadsErrors, CountLeadsResponses, CreateContentSourceData, CreateContentSourceErrors, CreateContentSourceResponses, CreateQaPairData, CreateQaPairErrors, CreateQaPairResponses, DeleteContentSourceData, DeleteContentSourceErrors, DeleteContentSourceResponses, DeleteLeadData, DeleteLeadErrors, DeleteLeadResponses, DeleteQaPairData, DeleteQaPairErrors, DeleteQaPairResponses, DownloadBackupData, DownloadBackupErrors, DownloadBackupResponses, ExportLeadsData, ExportLeadsErrors, ExportLeadsResponses, GetAdminSessionData, GetAdminSessionErrors, GetAdminSessionResponses, GetAdminSettingsData, GetAdminSettingsErrors, GetAdminSettingsResponses, GetAssistantSettingsData, GetAssistantSettingsErrors, GetAssistantSettingsResponses, GetBusinessInfoData, GetBusinessInfoErrors, GetBusinessInfoResponses, GetContentSourceData, GetContentSourceErrors, GetContentSourceResponses, GetJobQueueData, GetJobQueueErrors, GetJobQueueResponses, GetLeadNotificationsData, GetLeadNotificationsErrors, GetLeadNotificationsResponses, GetSetupStatusData, GetSetupStatusErrors, GetSetupStatusResponses, GetSiteSettingsData, GetSiteSettingsErrors, GetSiteSettingsResponses, GetWidgetSettingsData, GetWidgetSettingsErrors, GetWidgetSettingsResponses, ListContentSourcesData, ListContentSourcesErrors, ListContentSourcesResponses, ListConversationMessagesData, ListConversationMessagesErrors, ListConversationMessagesResponses, ListLeadsData, ListLeadsErrors, ListLeadsResponses, ListQaPairsData, ListQaPairsErrors, ListQaPairsResponses, NotifyLeadData, NotifyLeadErrors, NotifyLeadResponses, RecrawlContentSourceData, RecrawlContentSourceErrors, RecrawlContentSourceResponses, SaveAssistantSettingsData, SaveAssistantSettingsErrors, SaveAssistantSettingsResponses, SaveLeadNotificationsData, SaveLeadNotificationsErrors, SaveLeadNotificationsResponses, SaveSetupStatusData, SaveSetupStatusErrors, SaveSetupStatusResponses, SaveWidgetSettingsData, SaveWidgetSettingsErrors, SaveWidgetSettingsResponses, TestLeadNotificationData, TestLeadNotificationErrors, TestLeadNotificationResponses, UpdateBusinessInfoData, UpdateBusinessInfoErrors, UpdateBusinessInfoResponses, UpdateContentSourceData, UpdateContentSourceErrors, UpdateContentSourceResponses, UpdateLeadStatusData, UpdateLeadStatusErrors, UpdateLeadStatusResponses, UpdateQaPairData, UpdateQaPairErrors, UpdateQaPairResponses } from './types.gen.js';
+import type { AdminLoginData, AdminLoginErrors, AdminLoginResponses, AdminLogoutData, AdminLogoutErrors, AdminLogoutResponses, CountLeadsData, CountLeadsErrors, CountLeadsResponses, CreateContentSourceData, CreateContentSourceErrors, CreateContentSourceResponses, CreateQaPairData, CreateQaPairErrors, CreateQaPairResponses, DeleteContentSourceData, DeleteContentSourceErrors, DeleteContentSourceResponses, DeleteLeadData, DeleteLeadErrors, DeleteLeadResponses, DeleteQaPairData, DeleteQaPairErrors, DeleteQaPairResponses, DeleteUnansweredQuestionData, DeleteUnansweredQuestionErrors, DeleteUnansweredQuestionResponses, DownloadBackupData, DownloadBackupErrors, DownloadBackupResponses, ExportLeadsData, ExportLeadsErrors, ExportLeadsResponses, GetAdminSessionData, GetAdminSessionErrors, GetAdminSessionResponses, GetAdminSettingsData, GetAdminSettingsErrors, GetAdminSettingsResponses, GetAssistantSettingsData, GetAssistantSettingsErrors, GetAssistantSettingsResponses, GetBusinessInfoData, GetBusinessInfoErrors, GetBusinessInfoResponses, GetContentSourceData, GetContentSourceErrors, GetContentSourceResponses, GetInsightsData, GetInsightsErrors, GetInsightsResponses, GetJobQueueData, GetJobQueueErrors, GetJobQueueResponses, GetLeadNotificationsData, GetLeadNotificationsErrors, GetLeadNotificationsResponses, GetSetupStatusData, GetSetupStatusErrors, GetSetupStatusResponses, GetSiteSettingsData, GetSiteSettingsErrors, GetSiteSettingsResponses, GetWidgetSettingsData, GetWidgetSettingsErrors, GetWidgetSettingsResponses, ListContentSourcesData, ListContentSourcesErrors, ListContentSourcesResponses, ListConversationMessagesData, ListConversationMessagesErrors, ListConversationMessagesResponses, ListLeadsData, ListLeadsErrors, ListLeadsResponses, ListQaPairsData, ListQaPairsErrors, ListQaPairsResponses, ListUnansweredQuestionsData, ListUnansweredQuestionsErrors, ListUnansweredQuestionsResponses, NotifyLeadData, NotifyLeadErrors, NotifyLeadResponses, RecrawlContentSourceData, RecrawlContentSourceErrors, RecrawlContentSourceResponses, SaveAssistantSettingsData, SaveAssistantSettingsErrors, SaveAssistantSettingsResponses, SaveLeadNotificationsData, SaveLeadNotificationsErrors, SaveLeadNotificationsResponses, SaveSetupStatusData, SaveSetupStatusErrors, SaveSetupStatusResponses, SaveWidgetSettingsData, SaveWidgetSettingsErrors, SaveWidgetSettingsResponses, TestLeadNotificationData, TestLeadNotificationErrors, TestLeadNotificationResponses, UpdateBusinessInfoData, UpdateBusinessInfoErrors, UpdateBusinessInfoResponses, UpdateContentSourceData, UpdateContentSourceErrors, UpdateContentSourceResponses, UpdateLeadStatusData, UpdateLeadStatusErrors, UpdateLeadStatusResponses, UpdateQaPairData, UpdateQaPairErrors, UpdateQaPairResponses } from './types.gen.js';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -137,6 +137,26 @@ export const listConversationMessages = <ThrowOnError extends boolean = true>(op
         { scheme: 'bearer', type: 'http' }
     ],
     url: '/api/admin/conversations/{id}/messages',
+    ...options
+});
+
+/**
+ * Get how the chat was used, and what questions matched most
+ *
+ * Counts per day in UTC. They hold nothing about a visitor.
+ */
+export const getInsights = <ThrowOnError extends boolean = true>(options?: Options<GetInsightsData, ThrowOnError>): RequestResult<GetInsightsResponses, GetInsightsErrors, ThrowOnError, 'data'> => (options?.client ?? client).get<GetInsightsResponses, GetInsightsErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    security: [
+        {
+            in: 'cookie',
+            name: 'janua_admin_session',
+            type: 'apiKey'
+        },
+        { name: 'X-API-Key', type: 'apiKey' },
+        { scheme: 'bearer', type: 'http' }
+    ],
+    url: '/api/admin/insights',
     ...options
 });
 
@@ -659,6 +679,46 @@ export const getSiteSettings = <ThrowOnError extends boolean = true>(options?: O
         { scheme: 'bearer', type: 'http' }
     ],
     url: '/api/admin/site',
+    ...options
+});
+
+/**
+ * List the questions of the last 30 days that the knowledge had nothing about
+ *
+ * Those asked most first, then those asked last. The assistant may still have replied. Janua does not store who asked, or when on that day.
+ */
+export const listUnansweredQuestions = <ThrowOnError extends boolean = true>(options?: Options<ListUnansweredQuestionsData, ThrowOnError>): RequestResult<ListUnansweredQuestionsResponses, ListUnansweredQuestionsErrors, ThrowOnError, 'data'> => (options?.client ?? client).get<ListUnansweredQuestionsResponses, ListUnansweredQuestionsErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    security: [
+        {
+            in: 'cookie',
+            name: 'janua_admin_session',
+            type: 'apiKey'
+        },
+        { name: 'X-API-Key', type: 'apiKey' },
+        { scheme: 'bearer', type: 'http' }
+    ],
+    url: '/api/admin/unanswered-questions',
+    ...options
+});
+
+/**
+ * Delete a question that had no answer
+ *
+ * Deletes it from every day. It comes back when somebody asks it again.
+ */
+export const deleteUnansweredQuestion = <ThrowOnError extends boolean = true>(options: Options<DeleteUnansweredQuestionData, ThrowOnError>): RequestResult<DeleteUnansweredQuestionResponses, DeleteUnansweredQuestionErrors, ThrowOnError, 'data'> => (options.client ?? client).delete<DeleteUnansweredQuestionResponses, DeleteUnansweredQuestionErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    security: [
+        {
+            in: 'cookie',
+            name: 'janua_admin_session',
+            type: 'apiKey'
+        },
+        { name: 'X-API-Key', type: 'apiKey' },
+        { scheme: 'bearer', type: 'http' }
+    ],
+    url: '/api/admin/unanswered-questions/{id}',
     ...options
 });
 

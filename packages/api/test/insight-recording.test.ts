@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChatChunk } from "../src/clients/llm/llm-types.js";
+import { createDailyCountDao } from "../src/daily-count/daily-count-dao.js";
+import { createDailyCountService } from "../src/daily-count/daily-count-service.js";
 import { openDatabase, type Database } from "../src/db/database.js";
 import { createAnswerTimeDao } from "../src/insight/answer-time-dao.js";
 import { createInsightService } from "../src/insight/insight-service.js";
@@ -35,6 +37,7 @@ function setUp({ now }: { now: () => Date }) {
     answerTimeDao: createAnswerTimeDao(db),
     knowledgeMatchDao: createKnowledgeMatchDao(db),
     unansweredQuestionDao: createUnansweredQuestionDao(db),
+    dailyCountService: createDailyCountService({ dailyCountDao: createDailyCountDao(db), now }),
     now,
   });
   return { db, service };

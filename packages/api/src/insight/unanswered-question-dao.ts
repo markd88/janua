@@ -1,6 +1,7 @@
-import { and, count, eq, lt, sql } from "drizzle-orm";
+import { and, asc, between, count, desc, eq, lt, max, sql } from "drizzle-orm";
 import type { Database } from "../db/database.js";
 import { unansweredQuestions } from "../db/schema.js";
+import type { UnansweredQuestion } from "./insight-types.js";
 
 export type UnansweredQuestionDao = ReturnType<typeof createUnansweredQuestionDao>;
 
@@ -19,6 +20,32 @@ export function createUnansweredQuestionDao(db: Database) {
       const total = db.select({ total: count() }).from(unansweredQuestions).where(isThatDay).get()?.total ?? 0;
       if (total >= maxPerDay) return;
       db.insert(unansweredQuestions).values({ day, id, question, count: 1 }).run();
+    },
+
+    /**
+     * Each question once, with its counts from `from` to `to`, both included, and its newest text: those asked most first,
+     * then those asked last, then by the text. Never in the order of arrival, because neighbours could come from one
+     * visitor.
+     */
+    list(from: string, to: string): UnansweredQuestion[] {
+      const { day, id, question } = unansweredQuestions;
+      const total = sql<number>`sum(${unansweredQuestions.count})`;
+      const lastAskedOn = sql<string>`${max(day)}`;
+      return (
+        db
+          // SQLite takes the text from the row that has the latest day.
+          .select({ id, question, count: total, lastAskedOn })
+          .from(unansweredQuestions)
+          .where(between(day, from, to))
+          .groupBy(id)
+          .orderBy(desc(total), desc(lastAskedOn), asc(question), asc(id))
+          .all()
+      );
+    },
+
+    /** Deletes a question from every day. False if there is none. */
+    delete(id: string): boolean {
+      return db.delete(unansweredQuestions).where(eq(unansweredQuestions.id, id)).run().changes > 0;
     },
 
     /** Deletes the days before this one, and says how many rows that were. */

@@ -37,6 +37,7 @@ import { createDailyCountDao } from "./daily-count/daily-count-dao.js";
 import { createDailyCountService } from "./daily-count/daily-count-service.js";
 import type { Database } from "./db/database.js";
 import { createAnswerTimeDao } from "./insight/answer-time-dao.js";
+import { createInsightApi } from "./insight/insight-api.js";
 import { createInsightService } from "./insight/insight-service.js";
 import { createKnowledgeMatchDao } from "./insight/knowledge-match-dao.js";
 import { createUnansweredQuestionDao } from "./insight/unanswered-question-dao.js";
@@ -170,6 +171,7 @@ export function createServices({
     answerTimeDao: createAnswerTimeDao(db),
     knowledgeMatchDao: createKnowledgeMatchDao(db),
     unansweredQuestionDao: createUnansweredQuestionDao(db),
+    dailyCountService,
     now,
   });
   const chatService = createChatService({
@@ -219,7 +221,7 @@ export function createApp(dependencies: AppDependencies, services = createServic
   const { rateLimit, chatRateLimit, adminRateLimit, adminLoginRateLimit } = config;
   const { jobService, adminAuthService, knowledgeService, sourceService, siteService } = services;
   const { conversationService, leadSettingsService, leadService } = services;
-  const { assistantSettingsService, chatService, backupService, setupService } = services;
+  const { assistantSettingsService, insightService, chatService, backupService, setupService } = services;
   adminAuthService.ensureAccount();
   knowledgeService.ensureDemoContent();
   leadSettingsService.adoptOldWebhookUrl(config.oldSettings.webhookUrl);
@@ -267,6 +269,7 @@ export function createApp(dependencies: AppDependencies, services = createServic
   app.route("/", createLeadApi({ leadService }));
   app.route("/", createAssistantSettingsApi({ assistantSettingsService }));
   app.route("/", createChatApi({ chatService }));
+  app.route("/", createInsightApi({ insightService }));
   app.route("/", createJobApi({ jobService }));
   app.route("/", createBackupApi({ backupService }));
   app.route("/", createSetupApi({ setupService }));

@@ -199,6 +199,65 @@ export type FieldRule = {
     required: boolean;
 };
 
+export type Insights = {
+    /**
+     * The first day with any count, also outside the period. Nothing is known about the days before it. Null if nothing was ever counted.
+     */
+    countedSince: string | null;
+    /**
+     * Every day of the period, oldest first. Null is a day before `countedSince`, about which nothing is known. 0 is a day on which nothing happened.
+     */
+    days: Array<{
+        conversations: number | null;
+        day: string;
+        newLeads: number | null;
+    }>;
+    /**
+     * The first day of the period.
+     */
+    from: string;
+    /**
+     * The first day with any match, also outside the period. Null if there is none. Kept for 90 days.
+     */
+    matchedSince: string | null;
+    /**
+     * The last day of the period: today, in UTC.
+     */
+    to: string;
+    /**
+     * What questions matched most in the period, the most frequent first. Each answered question counts once, for what matched it best.
+     */
+    topMatches: Array<{
+        count: number;
+        kind: 'faq' | 'page' | 'text';
+        /**
+         * The question of the FAQ, the title of the page or the name of the text, as it was at the last count. It may have been deleted since.
+         */
+        label: string;
+        /**
+         * The address of a page. Null for an FAQ and a text.
+         */
+        url: string | null;
+    }>;
+    /**
+     * Sums of the period.
+     */
+    totals: {
+        /**
+         * Conversations that got their first message, from the chat or the form.
+         */
+        conversations: number;
+        /**
+         * How often the server told the widget to show the form. One visitor can count more than once, and the widget also shows it by itself when the chat is unavailable, which is not counted.
+         */
+        leadFormsShown: number;
+        /**
+         * New leads, without updates of earlier ones.
+         */
+        newLeads: number;
+    };
+};
+
 export type JobQueue = {
     /**
      * Every kind, always in the same order.
@@ -394,6 +453,25 @@ export type SiteSettings = {
 export type TextSourceInput = {
     name: string;
     text: string;
+};
+
+export type UnansweredQuestion = {
+    /**
+     * How often it was asked in the last 30 days.
+     */
+    count: number;
+    /**
+     * Made from the words of the question, so it is the same on every day and says nothing about who asked.
+     */
+    id: string;
+    /**
+     * In UTC.
+     */
+    lastAskedOn: string;
+    /**
+     * Its newest text. Email addresses are replaced by `[email]`, and long numbers by `[number]`.
+     */
+    question: string;
 };
 
 export type WidgetSettings = {
@@ -680,6 +758,52 @@ export type ListConversationMessagesResponses = {
 };
 
 export type ListConversationMessagesResponse = ListConversationMessagesResponses[keyof ListConversationMessagesResponses];
+
+export type GetInsightsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * How many days, with today as the last one, in UTC.
+         */
+        days?: '7' | '30' | '90';
+    };
+    url: '/api/admin/insights';
+};
+
+export type GetInsightsErrors = {
+    /**
+     * The request is invalid.
+     */
+    400: Error;
+    /**
+     * The site token, session, API key or password is missing or wrong.
+     */
+    401: Error;
+    /**
+     * The request comes from another origin.
+     */
+    403: Error;
+    /**
+     * Too many requests. The X-RateLimit-Reset header says when to try again.
+     */
+    429: Error;
+    /**
+     * Unexpected server error.
+     */
+    500: Error;
+};
+
+export type GetInsightsError = GetInsightsErrors[keyof GetInsightsErrors];
+
+export type GetInsightsResponses = {
+    /**
+     * The counts of the period.
+     */
+    200: Insights;
+};
+
+export type GetInsightsResponse = GetInsightsResponses[keyof GetInsightsResponses];
 
 export type GetJobQueueData = {
     body?: never;
@@ -1910,6 +2034,102 @@ export type GetSiteSettingsResponses = {
 };
 
 export type GetSiteSettingsResponse = GetSiteSettingsResponses[keyof GetSiteSettingsResponses];
+
+export type ListUnansweredQuestionsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Page number, starting at 1.
+         */
+        page?: number;
+        /**
+         * Items per page.
+         */
+        limit?: number;
+    };
+    url: '/api/admin/unanswered-questions';
+};
+
+export type ListUnansweredQuestionsErrors = {
+    /**
+     * The request is invalid.
+     */
+    400: Error;
+    /**
+     * The site token, session, API key or password is missing or wrong.
+     */
+    401: Error;
+    /**
+     * The request comes from another origin.
+     */
+    403: Error;
+    /**
+     * Too many requests. The X-RateLimit-Reset header says when to try again.
+     */
+    429: Error;
+    /**
+     * Unexpected server error.
+     */
+    500: Error;
+};
+
+export type ListUnansweredQuestionsError = ListUnansweredQuestionsErrors[keyof ListUnansweredQuestionsErrors];
+
+export type ListUnansweredQuestionsResponses = {
+    /**
+     * One page of questions.
+     */
+    200: {
+        items: Array<UnansweredQuestion>;
+        pagination: Pagination;
+    };
+};
+
+export type ListUnansweredQuestionsResponse = ListUnansweredQuestionsResponses[keyof ListUnansweredQuestionsResponses];
+
+export type DeleteUnansweredQuestionData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/admin/unanswered-questions/{id}';
+};
+
+export type DeleteUnansweredQuestionErrors = {
+    /**
+     * The site token, session, API key or password is missing or wrong.
+     */
+    401: Error;
+    /**
+     * The request comes from another origin.
+     */
+    403: Error;
+    /**
+     * There is no such resource.
+     */
+    404: Error;
+    /**
+     * Too many requests. The X-RateLimit-Reset header says when to try again.
+     */
+    429: Error;
+    /**
+     * Unexpected server error.
+     */
+    500: Error;
+};
+
+export type DeleteUnansweredQuestionError = DeleteUnansweredQuestionErrors[keyof DeleteUnansweredQuestionErrors];
+
+export type DeleteUnansweredQuestionResponses = {
+    /**
+     * The question is deleted.
+     */
+    204: void;
+};
+
+export type DeleteUnansweredQuestionResponse = DeleteUnansweredQuestionResponses[keyof DeleteUnansweredQuestionResponses];
 
 export type GetWidgetSettingsData = {
     body?: never;

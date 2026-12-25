@@ -10,7 +10,8 @@ Each version begins with "What you must do". When you upgrade, read that part of
 - Janua now records how long answers take, as sums for each day. There is no entry for each answer, and nothing about a visitor.
 - **Janua now stores questions that your knowledge has no answer for, for 30 days, without who asked.** It stores the text, the day and how often it was asked: no conversation, visitor, address or time. What looks like an email address or a number of seven digits or more is hidden before anything is stored. A name cannot be recognised, so a question can hold one. Questions are deleted after 30 days, also with `JANUA_CONVERSATION_CLEANUP_ENABLED=false`. A backup keeps those that were there when you made it.
 - Janua now counts which FAQ, page or text fitted each answered question best, for each day, and keeps these counts for 90 days. If you delete the FAQ or the source, its counts and its name stay until then.
-- No page shows any of these yet.
+- New in the Admin API: `GET /api/admin/insights` gives the conversations, new leads and forms of the last 7, 30 or 90 days, and what questions matched most. `GET /api/admin/unanswered-questions` lists the questions without an answer, and `DELETE /api/admin/unanswered-questions/{id}` deletes one from every day.
+- No page of the Admin shows any of these yet.
 - The database has three new tables: `answer_times`, `knowledge_match_counts` and `unanswered_questions`. The first start after the upgrade creates them.
 
 ### Fixed

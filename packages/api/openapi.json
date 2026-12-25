@@ -603,6 +603,143 @@
         ],
         "type": "object"
       },
+      "Insights": {
+        "properties": {
+          "countedSince": {
+            "description": "The first day with any count, also outside the period. Nothing is known about the days before it. Null if nothing was ever counted.",
+            "format": "date",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "days": {
+            "description": "Every day of the period, oldest first. Null is a day before `countedSince`, about which nothing is known. 0 is a day on which nothing happened.",
+            "items": {
+              "properties": {
+                "conversations": {
+                  "minimum": 0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "day": {
+                  "format": "date",
+                  "type": "string"
+                },
+                "newLeads": {
+                  "minimum": 0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "day",
+                "conversations",
+                "newLeads"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "from": {
+            "description": "The first day of the period.",
+            "format": "date",
+            "type": "string"
+          },
+          "matchedSince": {
+            "description": "The first day with any match, also outside the period. Null if there is none. Kept for 90 days.",
+            "format": "date",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "to": {
+            "description": "The last day of the period: today, in UTC.",
+            "format": "date",
+            "type": "string"
+          },
+          "topMatches": {
+            "description": "What questions matched most in the period, the most frequent first. Each answered question counts once, for what matched it best.",
+            "items": {
+              "properties": {
+                "count": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "kind": {
+                  "enum": [
+                    "faq",
+                    "page",
+                    "text"
+                  ],
+                  "type": "string"
+                },
+                "label": {
+                  "description": "The question of the FAQ, the title of the page or the name of the text, as it was at the last count. It may have been deleted since.",
+                  "type": "string"
+                },
+                "url": {
+                  "description": "The address of a page. Null for an FAQ and a text.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "kind",
+                "label",
+                "url",
+                "count"
+              ],
+              "type": "object"
+            },
+            "maxItems": 10,
+            "type": "array"
+          },
+          "totals": {
+            "description": "Sums of the period.",
+            "properties": {
+              "conversations": {
+                "description": "Conversations that got their first message, from the chat or the form.",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "leadFormsShown": {
+                "description": "How often the server told the widget to show the form. One visitor can count more than once, and the widget also shows it by itself when the chat is unavailable, which is not counted.",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "newLeads": {
+                "description": "New leads, without updates of earlier ones.",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "conversations",
+              "newLeads",
+              "leadFormsShown"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "countedSince",
+          "totals",
+          "days",
+          "matchedSince",
+          "topMatches"
+        ],
+        "type": "object"
+      },
       "JobQueue": {
         "properties": {
           "kinds": {
@@ -1166,6 +1303,35 @@
         "required": [
           "name",
           "text"
+        ],
+        "type": "object"
+      },
+      "UnansweredQuestion": {
+        "properties": {
+          "count": {
+            "description": "How often it was asked in the last 30 days.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "id": {
+            "description": "Made from the words of the question, so it is the same on every day and says nothing about who asked.",
+            "type": "string"
+          },
+          "lastAskedOn": {
+            "description": "In UTC.",
+            "format": "date",
+            "type": "string"
+          },
+          "question": {
+            "description": "Its newest text. Email addresses are replaced by `[email]`, and long numbers by `[number]`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "question",
+          "count",
+          "lastAskedOn"
         ],
         "type": "object"
       },
@@ -1931,6 +2097,107 @@
         "summary": "List a conversation's messages, oldest first",
         "tags": [
           "Conversations"
+        ]
+      }
+    },
+    "/api/admin/insights": {
+      "get": {
+        "description": "Counts per day in UTC. They hold nothing about a visitor.",
+        "operationId": "getInsights",
+        "parameters": [
+          {
+            "description": "How many days, with today as the last one, in UTC.",
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": "30",
+              "description": "How many days, with today as the last one, in UTC.",
+              "enum": [
+                "7",
+                "30",
+                "90"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Insights"
+                }
+              }
+            },
+            "description": "The counts of the period."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The site token, session, API key or password is missing or wrong."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request comes from another origin."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Too many requests. The X-RateLimit-Reset header says when to try again."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unexpected server error."
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "adminApiKey": []
+          },
+          {
+            "adminBearer": []
+          }
+        ],
+        "summary": "Get how the chat was used, and what questions matched most",
+        "tags": [
+          "Insights"
         ]
       }
     },
@@ -4638,6 +4905,218 @@
         "summary": "Get what is needed to install the widget",
         "tags": [
           "Site"
+        ]
+      }
+    },
+    "/api/admin/unanswered-questions": {
+      "get": {
+        "description": "Those asked most first, then those asked last. The assistant may still have replied. Janua does not store who asked, or when on that day.",
+        "operationId": "listUnansweredQuestions",
+        "parameters": [
+          {
+            "description": "Page number, starting at 1.",
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "description": "Page number, starting at 1.",
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Items per page.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "description": "Items per page.",
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "items": {
+                      "items": {
+                        "$ref": "#/components/schemas/UnansweredQuestion"
+                      },
+                      "type": "array"
+                    },
+                    "pagination": {
+                      "$ref": "#/components/schemas/Pagination"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "pagination"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "One page of questions."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request is invalid."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The site token, session, API key or password is missing or wrong."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request comes from another origin."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Too many requests. The X-RateLimit-Reset header says when to try again."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unexpected server error."
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "adminApiKey": []
+          },
+          {
+            "adminBearer": []
+          }
+        ],
+        "summary": "List the questions of the last 30 days that the knowledge had nothing about",
+        "tags": [
+          "Insights"
+        ]
+      }
+    },
+    "/api/admin/unanswered-questions/{id}": {
+      "delete": {
+        "description": "Deletes it from every day. It comes back when somebody asks it again.",
+        "operationId": "deleteUnansweredQuestion",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The question is deleted."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The site token, session, API key or password is missing or wrong."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The request comes from another origin."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "There is no such resource."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Too many requests. The X-RateLimit-Reset header says when to try again."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unexpected server error."
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "adminApiKey": []
+          },
+          {
+            "adminBearer": []
+          }
+        ],
+        "summary": "Delete a question that had no answer",
+        "tags": [
+          "Insights"
         ]
       }
     },

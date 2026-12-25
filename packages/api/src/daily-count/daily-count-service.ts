@@ -43,5 +43,18 @@ export function createDailyCountService({
         return false;
       }
     },
+
+    /**
+     * The counts from `from` to `to`, both included. A metric without a count on a day has no entry. Unlike the others
+     * it throws when the counts cannot be read, because the Admin has to say so.
+     */
+    list(from: string, to: string): Array<{ day: string; metric: DailyMetric; count: number }> {
+      return dailyCountDao.list(from, to);
+    },
+
+    /** The first day with any count, or null. Throws as `list` does. */
+    firstDay(): string | null {
+      return dailyCountDao.firstDay();
+    },
   };
 }

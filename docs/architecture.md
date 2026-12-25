@@ -135,7 +135,7 @@ What the crawler does:
 
 ## Counts per day
 
-`daily-count/daily-count-service.ts` counts what happens on each day, in UTC. The table `daily_counts` has a row for each day and metric, and the counts hold nothing about a visitor. Two things read it: the Assistant page shows today's number of answers next to the limit, and [the first steps](#the-first-steps) ask whether `lead_captured` was ever counted. The other counts are not shown yet.
+`daily-count/daily-count-service.ts` counts what happens on each day, in UTC. The table `daily_counts` has a row for each day and metric, and the counts hold nothing about a visitor. Three things read it: the Assistant page shows today's number of answers next to the limit, [the first steps](#the-first-steps) ask whether `lead_captured` was ever counted, and `GET /api/admin/insights` gives the [conversations, leads and forms of a period](#reading-a-period). The other counts are not shown yet.
 
 | Metric                      | Counted when                                                                                                                                                               |
 | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -168,7 +168,7 @@ What the crawler does:
 
 ### What questions match, and which have no answer
 
-Right after an answer of the model is saved, `insight/insight-service.ts` records one of two things about the visitor's message, or nothing. A redirect, a replay, the text at the limit, an empty answer and one that broke off record nothing. No page shows either of these yet.
+Right after an answer of the model is saved, `insight/insight-service.ts` records one of two things about the visitor's message, or nothing. A redirect, a replay, the text at the limit, an empty answer and one that broke off record nothing. The API gives both, see [Reading a period](#reading-a-period). No page of the Admin shows them yet.
 
 **What matched best.** If the search found a match, the best one gets one count for the day, in `knowledge_match_counts`: an FAQ, a page of a website, or a text. The row has its name as it was at the last count. When the merchant deletes the FAQ or the source, its counts and that name stay until they are 90 days old, and nothing new is added.
 
@@ -186,6 +186,21 @@ This does not look at the answer. The model may still have answered, from an FAQ
 - **At most 200 different questions a day** are stored, so that a script cannot fill the table. Those that are there are still counted.
 - **For how long.** Questions are kept for 30 days and the counts of matches for 90, today included. `server.ts` deletes older ones at the start and then every hour, also with `JANUA_CONVERSATION_CLEANUP_ENABLED=false`, and logs `insight.cleanup` with the numbers. [Backups](#backups) hold what was there when they were made.
 - **The log** never has any part of a question.
+
+### Reading a period
+
+`insight/insight-api.ts` has three endpoints, all behind the Admin guard. No answer has a time finer than a day.
+
+| Endpoint                                      | Gives                                                                                                                         | Reads                                                                                                                                               |
+| --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/admin/insights`                     | conversations, new leads and forms of the last 7, 30 or 90 days, today in UTC included, and the ten entries that matched most | the rows of these days in `daily_counts` and `knowledge_match_counts`, by the day, which begins their primary keys, and the first day of each table |
+| `GET /api/admin/unanswered-questions`         | the questions of the last 30 days, each once, with its newest text, its count and the last day                                | the rows of these days in `unanswered_questions`, at most 200 a day                                                                                 |
+| `DELETE /api/admin/unanswered-questions/{id}` | nothing. Deletes the question from every day                                                                                  | that table once                                                                                                                                     |
+
+- **Not known is not 0.** A day before the first one with any count is `null`. A later day without a count is 0. `countedSince` and `matchedSince` say when the counts begin, also if that is before the period.
+- **An entry that was deleted** is still listed, with its last name, until its counts are 90 days old.
+- **The order of the questions says nothing about who asked:** by the count, then the last day, then the text. The order in which they were stored is never given, because neighbours could come from one visitor.
+- **A failure is a 500**, unlike when something is recorded or counted, so that nobody takes it for "nothing happened".
 
 ## The first steps
 
