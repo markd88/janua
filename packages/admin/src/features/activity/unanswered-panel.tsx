@@ -74,7 +74,9 @@ function QuestionRow({ item: { id, question, count, lastAskedOn } }: { item: Una
 
   return (
     <TableRow ref={focusCardHeadingOnRemoval}>
-      <TableRowHead className="min-w-50 wrap-anywhere">{question}</TableRowHead>
+      <TableRowHead dir="auto" className="min-w-50 wrap-anywhere">
+        {question}
+      </TableRowHead>
       <TableCell className="tabular-nums">{count.toLocaleString("en-US")}</TableCell>
       <TableCell className="whitespace-nowrap text-muted-foreground tabular-nums">{formatDay(lastAskedOn)}</TableCell>
       <TableCell>

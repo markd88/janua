@@ -54,12 +54,15 @@ export class OpenAiClient implements LlmClient {
       reading: while (true) {
         const { done, value } = await reader.read();
         buffer += decoder.decode(value, { stream: !done });
-        const events = buffer.split(/\r?\n\r?\n/);
+        const texts = buffer.split(/\r?\n\r?\n/);
         // The last event may have no empty line after it. Then it can also be cut off.
-        buffer = events.pop() ?? "";
-        const leftover = done ? readEvent(buffer, { mayBeCut: true }) : undefined;
+        buffer = texts.pop() ?? "";
+        const complete = texts.length;
+        if (done) texts.push(buffer);
 
-        for (const event of [...events.map((text) => readEvent(text)), leftover]) {
+        for (const [index, text] of texts.entries()) {
+          // One at a time: what comes after [DONE] is not read, also when it arrived together with it.
+          const event = readEvent(text, { mayBeCut: index === complete });
           if (!event) continue;
           if (event === "[DONE]") {
             isComplete = true;

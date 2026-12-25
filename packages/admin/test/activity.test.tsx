@@ -77,6 +77,36 @@ describe("the page Activity", () => {
     expect(within(chart).getByText("Grey days are not known.")).toBeVisible();
   });
 
+  it("draws a day that is not known apart from a day without any", async () => {
+    createFakeServer({ insights: countedInsights() });
+    renderAdmin({ route: "/activity" });
+    const chart = within(await screen.findByRole("figure", { name: "Conversations per day" }));
+    // The first shape of a day only catches the pointer.
+    const barOf = (title: string) => chart.getByText(title).parentElement!.querySelector("rect:last-of-type")!;
+
+    const unknown = barOf("Dec 22: Not known");
+    expect(unknown).toHaveAttribute("height", "100");
+    expect(barOf("Dec 24: 0")).toHaveAttribute("height", "0");
+    // As high as the highest day, so the colour has to tell them apart.
+    const highest = barOf("Dec 25: 30");
+    expect(highest).toHaveAttribute("height", "100");
+    expect(unknown.getAttribute("class")).not.toBe(highest.getAttribute("class"));
+  });
+
+  it("shows more leads than forms", async () => {
+    const insights = countedInsights();
+    createFakeServer({
+      insights: { ...insights, totals: { conversations: 5, newLeads: 2, leadFormsShown: 0 } },
+    });
+    renderAdmin({ route: "/activity" });
+
+    const panel = within(await findPanel("Lead form"));
+    expect(await panel.findByText("2")).toBeVisible();
+    expect(panel.getByText("0")).toBeVisible();
+    expect(panel.getByText(/So there can be more leads than forms\.$/)).toBeVisible();
+    expect(panel.queryByText("The form has not come up in this period")).not.toBeInTheDocument();
+  });
+
   it("describes a chart in a sentence", async () => {
     createFakeServer({ insights: countedInsights() });
     renderAdmin({ route: "/activity" });
@@ -262,7 +292,10 @@ describe("questions without an answer", () => {
     renderAdmin({ route: "/activity" });
 
     const panel = within(await findPanel("Questions without an answer"));
-    expect(await panel.findByRole("rowheader", { name: question })).toBeVisible();
+    const words = await panel.findByRole("rowheader", { name: question });
+    expect(words).toBeVisible();
+    // So that a question in Arabic or Hebrew has its question mark on the left.
+    expect(words).toHaveAttribute("dir", "auto");
     expect(panel.getByRole("cell", { name: "1,200" })).toBeVisible();
     expect(panel.getByRole("cell", { name: "Dec 25" })).toBeVisible();
     expect(panel.queryByRole("img")).not.toBeInTheDocument();

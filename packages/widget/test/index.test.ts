@@ -156,6 +156,7 @@ describe("widget settings", () => {
       ["token", { content: "From $20." }],
       ["sources", { sources: [{ type: "page", url: "https://shop.example/prices", title: "Prices" }] }],
       ["token", { content: " Anything else?" }],
+      ["done", {}],
     );
     await startWithConfig({ showSources }, { dataset, answers: { "/api/chat": answer } });
 
@@ -201,6 +202,10 @@ describe("chat", () => {
         ...window,
         setTimeout: (run: () => void, ms: number) => setTimeout(run, ms === 5_000 ? 0 : ms),
       });
+    const sources: [string, unknown] = [
+      "sources",
+      { sources: [{ type: "page", url: "https://shop.example/prices", title: "Prices" }] },
+    ];
     const failed: [string, unknown] = ["error", { message: "The AI service is unavailable." }];
 
     it("does not ask again once text of the answer has arrived, because each attempt is paid for", async () => {
@@ -216,6 +221,43 @@ describe("chat", () => {
       expect(requestsTo("/api/chat")).toHaveLength(1);
       expect(bubbles("assistant")).toEqual(["Hi", UNAVAILABLE]);
       expect(find("input")!.disabled).toBe(false);
+    });
+
+    it("takes the links away with the answer that broke off", async () => {
+      const answer = chatAnswer(["token", { content: "From $20." }], sources, failed);
+      await startWithConfig({ greeting: "Hi" }, { answers: { "/api/chat": answer } });
+
+      typeMessage("What does it cost?");
+      await vi.waitFor(() => expect(bubbles("assistant")).toEqual(["Hi", UNAVAILABLE]));
+
+      expect(find("sources")).toBeNull();
+    });
+
+    it("asks again when the answer stops without an end, as when the connection is cut", async () => {
+      const chatAnswers = [
+        chatAnswer(["token", { content: "We sell" }], sources),
+        chatAnswer(["token", { content: "We sell tea" }], ["done", {}]),
+      ];
+      await startWithConfig({ greeting: "Hi" }, { answers: { "/api/chat": () => chatAnswers.shift()!() } });
+      skipWaits();
+
+      typeMessage("What do you sell?");
+      await vi.waitFor(() => expect(bubbles("assistant")).toEqual(["Hi", "We sell tea"]));
+
+      expect(requestsTo("/api/chat")).toHaveLength(2);
+      expect(find("sources")).toBeNull();
+    });
+
+    it("never leaves half an answer when every attempt stops without an end", async () => {
+      const answer = chatAnswer(["token", { content: "We sell" }]);
+      await startWithConfig({ greeting: "Hi" }, { answers: { "/api/chat": answer } });
+      skipWaits();
+
+      typeMessage("What do you sell?");
+      await vi.waitFor(() => expect(find("lead-form")).not.toBeNull());
+
+      expect(requestsTo("/api/chat")).toHaveLength(4);
+      expect(bubbles("assistant")).toEqual(["Hi", UNAVAILABLE]);
     });
 
     it("asks again when it failed before any text, and shows the answer", async () => {
@@ -245,7 +287,7 @@ describe("chat", () => {
   it("shows every text as text, never as HTML", async () => {
     await startWithConfig(
       { greeting: `Hi ${HTML}`, suggestedQuestions: [`Ask ${HTML}`], siteName: `Shop ${HTML}` },
-      { answers: { "/api/chat": chatAnswer(["token", { content: `Answer ${HTML}` }]) } },
+      { answers: { "/api/chat": chatAnswer(["token", { content: `Answer ${HTML}` }], ["done", {}]) } },
     );
     expect(find("questions")!.children[0]!.textContent).toBe(`Ask ${HTML}`);
     expect(find("title")!.textContent).toBe(`Shop ${HTML}`);
@@ -313,7 +355,8 @@ describe("lead form", () => {
 
   /** Starts a chat that has come to the lead form, and fills it in. */
   async function openLeadForm(answers: Parameters<typeof serve>[0]): Promise<void> {
-    await startWithConfig({}, { answers: { "/api/chat": chatAnswer(["token", { content: "Sure." }], ["lead", {}]), ...answers } });
+    const answer = chatAnswer(["token", { content: "Sure." }], ["lead", {}], ["done", {}]);
+    await startWithConfig({}, { answers: { "/api/chat": answer, ...answers } });
     typeMessage("Call me");
     await vi.waitFor(() => expect(find("lead-form")).not.toBeNull());
     leadInput("name").value = " Ada ";

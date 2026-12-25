@@ -78,7 +78,9 @@ function DeliveryRow({ delivery }: { delivery: FailedDelivery }) {
 
   return (
     <TableRow ref={focusCardHeadingOnRemoval}>
-      <TableRowHead className="min-w-37.5 wrap-anywhere">{name}</TableRowHead>
+      <TableRowHead dir="auto" className="min-w-37.5 wrap-anywhere">
+        {name}
+      </TableRowHead>
       <TableCell className="min-w-50 wrap-anywhere">{reason}</TableCell>
       <TableCell className="whitespace-nowrap tabular-nums">
         {attempts === null ? NOT_KNOWN : attempts.toLocaleString("en-US")}

@@ -246,6 +246,8 @@ describe("the leads that could not be sent", () => {
 
     const row = within((await findButton()).closest("tr")!);
     expect(row.getByRole("rowheader", { name: "Ada Park" })).toBeVisible();
+    // A visitor typed it, perhaps from right to left.
+    expect(row.getByRole("rowheader", { name: "Ada Park" })).toHaveAttribute("dir", "auto");
     expect(row.getByRole("cell", { name: REASON })).toBeVisible();
     expect(row.getByRole("cell", { name: "5" })).toBeVisible();
     expect(row.getByRole("cell", { name: /^Dec 25/ })).toBeVisible();

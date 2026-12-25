@@ -22,6 +22,13 @@ const streamOf = (...pieces: string[]) =>
     }),
   );
 
+/** The same bytes as the network may cut them: as they are written, all at once, and in pieces of a few sizes. */
+function networkChunks(pieces: string[]): string[][] {
+  const whole = pieces.join("");
+  const cut = (size: number) => whole.match(new RegExp(`[^]{1,${size}}`, "g")) ?? [];
+  return [pieces, [whole], ...[1, 2, 3, 7, 16, 64].map(cut)];
+}
+
 const openAi = new OpenAiClient({ apiKey: "k", model: "m" });
 const ollama = new OllamaClient({ baseUrl: "http://ollama.local", model: "m" });
 const sse = (content: string) => `data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\n`;
@@ -52,13 +59,16 @@ describe("the stream of a model provider", () => {
       [sse("Hello"), 'data: {"choices":[{"finish_reason":"stop"}]}\n\n', 'data: {"choices":[],"usage":{"total_to'],
     ],
     ["OpenAI, with something else after its last line", openAi, [sse("Hello"), "data: [DONE]\n\n", "data: bye"]],
+    ["OpenAI, with a whole event after its last line", openAi, [sse("Hello"), "data: [DONE]\n\n", "data: bye\n\n"]],
     ["OpenAI, with a space after its last line", openAi, [sse("Hello"), "data: [DONE] "]],
     ["Ollama", ollama, [line("Hel"), line("lo"), '{"done":true}\n']],
     ["Ollama, without a line break at the end", ollama, [line("Hello"), '{"done":true}']],
   ])("is complete: %s", async (_, client, pieces) => {
-    vi.stubGlobal("fetch", async () => streamOf(...pieces));
+    for (const chunks of networkChunks(pieces)) {
+      vi.stubGlobal("fetch", async () => streamOf(...chunks));
 
-    expect(await read(client)).toBe("Hello");
+      expect(await read(client), JSON.stringify(chunks)).toBe("Hello");
+    }
   });
 
   describe.each([
@@ -91,10 +101,14 @@ describe("the stream of a model provider", () => {
     });
 
     it("and the error has no text of the provider", async () => {
-      const error = await read(client).catch((caught: unknown) => caught);
+      for (const chunks of networkChunks(pieces)) {
+        vi.stubGlobal("fetch", async () => streamOf(...chunks));
 
-      expect(error).toMatchObject({ name: "LlmStreamError" });
-      expect(String(error)).not.toContain("sk-secret");
+        const error = await read(client).catch((caught: unknown) => caught);
+
+        expect(error, JSON.stringify(chunks)).toMatchObject({ name: "LlmStreamError" });
+        expect(String(error)).not.toContain("sk-secret");
+      }
     });
 
     it("which counts once for each request, and ends the visitor's answer as any other failure", async () => {

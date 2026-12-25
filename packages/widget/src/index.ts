@@ -300,6 +300,7 @@ class JanuaWidget {
       }
 
       let content = "";
+      let isComplete = false;
       for await (const event of readSSE(response.body)) {
         if (event.event === "token") {
           if (!receivedFirstToken) {
@@ -319,6 +320,7 @@ class JanuaWidget {
         if (event.event === "lead") {
           this.showLeadForm(message);
         }
+        if (event.event === "done") isComplete = true;
         if (event.event === "error") {
           // The answer broke off. Each attempt is paid for, and the merchant's daily limit does not count it.
           if (content) {
@@ -332,6 +334,8 @@ class JanuaWidget {
           );
         }
       }
+      // As when the connection is cut: half an answer must not look like a whole one.
+      if (!isComplete) throw new Error("The answer ended too early");
       if (!content.trim()) {
         assistantBubble.removeAttribute("aria-label");
         assistantBubble.textContent = `I can help you learn about ${this.config.siteName}. What would you like to know?`;
@@ -348,12 +352,11 @@ class JanuaWidget {
   }
 
   private async retryOrFail(message: string, assistantBubble: HTMLDivElement, attempt: number): Promise<void> {
-    // The links of an answer that is being asked for again must not stay under what replaces it.
-    this.showSources(assistantBubble, { content: "" });
     if (attempt >= MAX_AUTO_RETRIES) {
       this.showUnavailable(message, assistantBubble);
       return;
     }
+    this.removeSources(assistantBubble);
     this.showTypingIndicator(assistantBubble);
     await delay(RETRY_DELAY_MS);
     this.showTypingIndicator(assistantBubble);
@@ -362,14 +365,20 @@ class JanuaWidget {
 
   /** In place of the answer, and of any part of it that has arrived. */
   private showUnavailable(message: string, assistantBubble: HTMLDivElement): void {
+    this.removeSources(assistantBubble);
     assistantBubble.removeAttribute("aria-label");
     assistantBubble.textContent = ASSISTANT_UNAVAILABLE_MESSAGE;
     this.showLeadForm(message);
   }
 
+  /** The links of an answer must not stay under what replaces it. */
+  private removeSources(bubble: HTMLDivElement): void {
+    if (bubble.nextElementSibling?.classList.contains("janua-widget__sources")) bubble.nextElementSibling.remove();
+  }
+
   /** Lists the pages an answer came from under its bubble, in place of any that were listed there. */
   private showSources(bubble: HTMLDivElement, answer: { content: string; sources?: unknown }): void {
-    if (bubble.nextElementSibling?.classList.contains("janua-widget__sources")) bubble.nextElementSibling.remove();
+    this.removeSources(bubble);
     const links = this.showsSources && this.config.showSources ? answerLinks(answer) : [];
     if (links.length === 0) return;
     const row = document.createElement("div");
