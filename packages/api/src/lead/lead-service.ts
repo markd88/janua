@@ -1,6 +1,7 @@
 import { BadRequestError, ConflictError, NotFoundError } from "../common/error/app-error.js";
 import type { Page, PaginationInput } from "../common/http/pagination.js";
 import type { ConversationService } from "../conversation/conversation-service.js";
+import type { DailyCountService } from "../daily-count/daily-count-service.js";
 import type { SiteService } from "../site/site-service.js";
 import { toCsv } from "./lead-csv-util.js";
 import type { LeadDao } from "./lead-dao.js";
@@ -29,6 +30,7 @@ export interface LeadServiceDependencies {
   conversationService: ConversationService;
   leadNotificationService: LeadNotificationService;
   leadDeliveryService: LeadDeliveryService;
+  dailyCountService: DailyCountService;
 }
 
 interface Resend {
@@ -45,6 +47,7 @@ export function createLeadService({
   conversationService,
   leadNotificationService,
   leadDeliveryService,
+  dailyCountService,
 }: LeadServiceDependencies) {
   const { kind } = leadNotificationService;
   /** The leads that the merchant is sending again right now. */
@@ -71,6 +74,7 @@ export function createLeadService({
       return stored;
     });
     for (const resend of resends) if (resend.leadId === result.id) resend.isOutdated = true;
+    if (!result.isUpdate) dailyCountService.count("lead_captured");
     return result;
   }
 

@@ -30,6 +30,16 @@ export function createConversationDao(db: Database) {
       return db.select().from(conversations).where(eq(conversations.id, id)).get();
     },
 
+    hasMessages(conversationId: string): boolean {
+      const first = db
+        .select({ id: messages.id })
+        .from(messages)
+        .where(eq(messages.conversationId, conversationId))
+        .limit(1)
+        .get();
+      return first !== undefined;
+    },
+
     appendMessage({ conversationId, message }: { conversationId: string; message: ConversationMessage }): void {
       const { role, content, sources = [], createdAt } = message;
       db.insert(messages)

@@ -13,6 +13,7 @@ import { createChatService } from "./chat/chat-service.js";
 import { crawlerUserAgent } from "./clients/crawler/crawler-client.js";
 import { createThreadedCrawler } from "./clients/crawler/threaded-crawler.js";
 import type { LlmClient } from "./clients/llm/llm-types.js";
+import { reportModelFailures } from "./clients/llm/report-model-failures.js";
 import { deliverWebhook } from "./clients/webhook/webhook-client.js";
 import type { AppConfig } from "./common/config/config-types.js";
 import { registerErrorHandler } from "./common/error/error-handler.js";
@@ -26,6 +27,8 @@ import { AgentTraceLogger } from "./common/trace/agent-trace.js";
 import { createConversationApi } from "./conversation/conversation-api.js";
 import { createConversationDao } from "./conversation/conversation-dao.js";
 import { createConversationService } from "./conversation/conversation-service.js";
+import { createDailyCountDao } from "./daily-count/daily-count-dao.js";
+import { createDailyCountService } from "./daily-count/daily-count-service.js";
 import type { Database } from "./db/database.js";
 import { createJobApi } from "./job/job-api.js";
 import { createJobDao } from "./job/job-dao.js";
@@ -70,7 +73,7 @@ export type AppServices = ReturnType<typeof createServices>;
 export function createServices({
   config,
   db,
-  llm,
+  llm: llmClient,
   notify = (url, payload) =>
     deliverWebhook(url, payload, { allowPrivateNetwork: config.leadCapture.webhookAllowPrivateNetwork }),
   jobClock,
@@ -81,6 +84,8 @@ export function createServices({
     includeRaw: config.trace.raw,
     logPath: config.trace.path,
   });
+  const dailyCountService = createDailyCountService({ dailyCountDao: createDailyCountDao(db) });
+  const llm = reportModelFailures(llmClient, () => dailyCountService.count("model_failure"));
   const jobService = createJobService({ jobDao: createJobDao(db), clock: jobClock });
   const adminAuthService = createAdminAuthService({ adminAuthDao: createAdminAuthDao(db), config });
   const knowledgeDao = createKnowledgeDao(db);
@@ -103,7 +108,11 @@ export function createServices({
   });
   const sourceService = createSourceService({ sourceDao, passageDao, retrievalService, jobService, crawler });
   const siteService = createSiteService({ settingsDao: createSettingsDao(db), knowledgeService, config });
-  const conversationService = createConversationService({ conversationDao: createConversationDao(db), siteService });
+  const conversationService = createConversationService({
+    conversationDao: createConversationDao(db),
+    siteService,
+    dailyCountService,
+  });
   const leadDao = createLeadDao(db);
   const leadNotificationService = createLeadNotificationService({
     notify,
@@ -117,8 +126,17 @@ export function createServices({
     conversationService,
     leadNotificationService,
     leadDeliveryService,
+    dailyCountService,
   });
-  const chatService = createChatService({ llm, siteService, knowledgeService, conversationService, config, trace });
+  const chatService = createChatService({
+    llm,
+    siteService,
+    knowledgeService,
+    conversationService,
+    dailyCountService,
+    config,
+    trace,
+  });
   return {
     jobService,
     adminAuthService,

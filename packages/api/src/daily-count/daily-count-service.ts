@@ -1,0 +1,25 @@
+import { logFailure } from "../common/error/log-failure.js";
+import type { DailyCountDao } from "./daily-count-dao.js";
+import type { DailyMetric } from "./daily-count-types.js";
+
+export type DailyCountService = ReturnType<typeof createDailyCountService>;
+
+/** `now` is the system's time unless a test sets it. */
+export function createDailyCountService({
+  dailyCountDao,
+  now = () => new Date(),
+}: {
+  dailyCountDao: DailyCountDao;
+  now?: () => Date;
+}) {
+  return {
+    /** Adds 1 to today's count, in UTC. Never throws. Call it after the transaction, not in it. */
+    count(metric: DailyMetric): void {
+      try {
+        dailyCountDao.increment(now().toISOString().slice(0, "YYYY-MM-DD".length), metric);
+      } catch (error) {
+        logFailure("daily_count.failed", error, { metric });
+      }
+    },
+  };
+}

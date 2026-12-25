@@ -127,6 +127,8 @@ How answers use this content:
 Limits:
 
 - A source holds up to 2,000 passages (pieces of up to 1,200 characters), and all sources together up to 10,000.
+- Of one website, Janua keeps at most 20 million characters of text, which only a very large one has. The source then has a warning.
+- Reading a very large website can take several hundred MB of memory for a while. The chat goes on meanwhile.
 - English only. Other languages, especially Chinese, Japanese and Korean, are found poorly by words.
 
 ## Add Janua To Your Website
@@ -328,7 +330,7 @@ JANUA_LLM_PROVIDER=openai OPENAI_API_KEY=sk-... OPENAI_MODEL=gpt-4o-mini docker 
 
 Without a provider setting, Janua uses `fake`, which returns a canned reply and is only meant for development.
 
-Janua finds FAQs and passages of your sources by the words of a question and, with Ollama or OpenAI, also by its meaning, so that "how much" finds a page about pricing. This takes a second, small model: `nomic-embed-text` for Ollama, which Janua downloads by itself (about 270 MB), and `text-embedding-3-small` for OpenAI. Set `JANUA_EMBEDDING_MODEL` to use another model of the same provider. `JANUA_SEARCH_MIN_SIMILARITY`, from 0 to 1, sets how similar in meaning a question and a text must be. Unset, it depends on the model: 0.35 for `text-embedding-3-small`, 0.5 for `nomic-embed-text` and 0.5 for others. Lower finds more, higher finds less that does not belong. A text that is this similar is given to the assistant; the page it comes from is only linked under the answer when it is 0.1 more similar than that, because no model tells related and unrelated texts apart cleanly. To see how well a value suits your model, run `pnpm --filter @janua/api measure:similarity` in a [development setup](#development), with the variables of your provider set. After a change of model or provider, Janua processes the FAQs and passages again at startup, and finds them by words only until that is done. If the model does not work, answers go on with the search by words, and Janua keeps trying to process what is missing.
+Janua finds FAQs and passages of your sources by the words of a question and, with Ollama or OpenAI, also by its meaning, so that "how much" finds a page about pricing. This takes a second, small model: `nomic-embed-text` for Ollama, which Janua downloads by itself (about 270 MB), and `text-embedding-3-small` for OpenAI. Set `JANUA_EMBEDDING_MODEL` to use another model of the same provider. `JANUA_SEARCH_MIN_SIMILARITY`, from 0 to 1, sets how similar in meaning a question and a text must be. Unset, it depends on the model: 0.35 for `text-embedding-3-small`, 0.5 for `nomic-embed-text` and 0.5 for others. Lower finds more, higher finds less that does not belong. A text that is this similar is given to the assistant; the page it comes from is only linked under the answer when it is 0.1 more similar than that, because no model tells related and unrelated texts apart cleanly. To see how well a value suits your model, run `pnpm --filter @janua/api measure:similarity` in a [development setup](#development), with the variables of your provider set. After a change of model or provider, Janua processes the FAQs and passages again at startup, and finds them by words only until that is done. If the model does not work, answers go on with the search by words, and Janua keeps trying to process what is missing. If the model service refuses the request, for example because the API key is wrong, Janua tries again only after a restart or after you save an FAQ or a source.
 
 The settings for reading websites are described in [Teach the assistant from your website](#teach-the-assistant-from-your-website).
 
@@ -390,7 +392,7 @@ Website widget -> Janua API -> SQLite + LLM provider -> Admin inbox and optional
 
 Read these before opening a pull request:
 
-- [Backend structure](./docs/coding-standards/backend-structure.md): where code goes, and how to add an endpoint.
+- [Backend structure](./docs/coding-standards/backend-structure.md): where code goes, and how to add an endpoint or background work.
 - [Frontend structure](./docs/coding-standards/frontend-structure.md): how the Admin UI is organized, and how to add a page.
 - [Practices](./docs/coding-standards/practices.md): naming, errors, tests, and dependencies.
 

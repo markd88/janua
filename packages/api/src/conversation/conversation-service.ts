@@ -1,4 +1,5 @@
 import { UnauthorizedError } from "../common/error/app-error.js";
+import type { DailyCountService } from "../daily-count/daily-count-service.js";
 import type { SiteService } from "../site/site-service.js";
 import type { ConversationDao } from "./conversation-dao.js";
 import type { ConversationMessage, ConversationRecord, VisitorRequest } from "./conversation-types.js";
@@ -11,9 +12,11 @@ export type ConversationService = ReturnType<typeof createConversationService>;
 export function createConversationService({
   conversationDao,
   siteService,
+  dailyCountService,
 }: {
   conversationDao: ConversationDao;
   siteService: SiteService;
+  dailyCountService: DailyCountService;
 }) {
   /**
    * Opens the conversation or extends its expiry.
@@ -52,7 +55,10 @@ export function createConversationService({
     appendMessage(input: { conversationId: string; visitorId: string; message: ConversationMessage }): void {
       const { conversationId, visitorId, message } = input;
       ensure({ conversationId, visitorId });
+      // Not when the conversation is created: the widget does that on every page, before anybody writes.
+      const isFirst = !conversationDao.hasMessages(conversationId);
       conversationDao.appendMessage({ conversationId, message });
+      if (isFirst) dailyCountService.count("conversation_started");
     },
 
     /** The last `limit` messages, oldest first. */

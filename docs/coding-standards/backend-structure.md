@@ -6,7 +6,7 @@ How code in `packages/api/src` is organised, and where new code goes. For what t
 
 | Folder                 | Holds                                                                                                                                          |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `<domain>/`            | One business area: `chat`, `conversation`, `lead`, `knowledge`, `job`, `admin-auth`, `site`                                                    |
+| `<domain>/`            | One business area: `chat`, `conversation`, `lead`, `knowledge`, `job`, `daily-count`, `admin-auth`, `site`                                     |
 | `clients/`             | Code that talks to external systems: `clients/llm/`, `clients/webhook/`, `clients/crawler/`                                                    |
 | `common/`              | Code shared by every domain: `common/config/`, `common/error/`, `common/http/`, `common/net/`, `common/text/`, `common/time/`, `common/trace/` |
 | `db/`                  | `db/schema.ts`, opening the database, generated migrations                                                                                     |
@@ -95,6 +95,21 @@ Run `pnpm gen:openapi` after changing a route or a schema and commit the result.
 8. **Changelog.** Describe the change in [`CHANGELOG.md`](../../CHANGELOG.md).
 
 For a new domain, also create its DAO and service in `createServices`, add the service to the returned object, and mount its API in `createApp` after `createAdminAuthApi`. Lint covers the new folder without configuration.
+
+## Checklist: add a kind of background work
+
+For work that must survive a restart or be tried again. [Background work](../architecture.md#background-work) describes the queue.
+
+1. **Kind.** Add it to `JOB_KINDS` in `job/job-types.ts` and to the `kind` column of `jobs` in `db/schema.ts`. That needs no migration, because the column is plain text in SQLite. `GET /api/admin/jobs` then lists it, so generate the contract and the Admin's client again.
+2. **Handler.** The service of the domain that owns the work calls `jobService.register` when it is created. `job/` imports no other domain.
+   - `run` makes one attempt. It reads its subject by the key, so that it works on the newest state, and does nothing if the subject is gone. It turns every failure that it expects into a result, and writes the result in `store`, not before.
+   - `retryWaitMs` says how long to wait after a failure, or that there is no further attempt.
+   - `onStop` is `wait` if cutting the work off would do harm, and only for short work, because the shutdown waits for it. Otherwise it is `abort`, and `run` has to respect its signal.
+3. **Queue.** Call `enqueue` in the transaction that causes the work. The job starts after it.
+4. **Cancel.** Call `cancel` in the transaction that deletes the subject. No foreign key does that.
+5. **`prepare`.** At the start, make the queue and the domain agree: add the jobs that are missing, and clear the queue if the configuration no longer allows the work.
+6. **Tests.** Pass a `jobClock` that the test moves (`fake-job-clock.ts`). Cover a failure that is tried again, a restart, a deletion while the job runs, and a shutdown.
+7. **Docs.** Add the kind to the table in the architecture overview, and describe the change in [`CHANGELOG.md`](../../CHANGELOG.md).
 
 ## Database changes
 

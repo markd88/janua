@@ -5,6 +5,7 @@ import { logFailure } from "../common/error/log-failure.js";
 import type { AgentTraceLogger, AgentTraceTurn } from "../common/trace/agent-trace.js";
 import type { ConversationService } from "../conversation/conversation-service.js";
 import type { ConversationMessage } from "../conversation/conversation-types.js";
+import type { DailyCountService } from "../daily-count/daily-count-service.js";
 import type { KnowledgeService } from "../knowledge/knowledge-service.js";
 import type { BusinessInfo, KnowledgeSource } from "../knowledge/knowledge-types.js";
 import type { SiteService } from "../site/site-service.js";
@@ -30,6 +31,7 @@ export interface ChatServiceDependencies {
   siteService: SiteService;
   knowledgeService: KnowledgeService;
   conversationService: ConversationService;
+  dailyCountService: DailyCountService;
   config: AppConfig;
   trace: AgentTraceLogger;
 }
@@ -54,6 +56,7 @@ export function createChatService({
   siteService,
   knowledgeService,
   conversationService,
+  dailyCountService,
   config,
   trace: traceLogger,
 }: ChatServiceDependencies) {
@@ -91,6 +94,7 @@ export function createChatService({
       visitorId: input.visitorId,
       message,
     });
+    dailyCountService.count("visitor_message");
     trace.event("message.appended", { role: "user", contentChars: input.message.length });
     return [...recentMessages, message].slice(-HISTORY_LIMIT);
   }
@@ -101,6 +105,7 @@ export function createChatService({
       visitorId: input.visitorId,
       message: { role: "assistant", content, sources, createdAt: new Date().toISOString() },
     });
+    dailyCountService.count("answer");
   }
 
   async function* replayAnswer({ input, trace }: Turn, answer: ConversationMessage): AsyncGenerator<ChatEvent> {
@@ -180,7 +185,10 @@ export function createChatService({
 
       const decision = await leadFlow.decideCapture({ message: input.message, history, businessInfo, llm });
       trace.event("lead.decision", { shouldCapture: decision.shouldCapture, reason: decision.reason });
-      if (decision.shouldCapture) yield { type: "lead", ...decision };
+      if (decision.shouldCapture) {
+        dailyCountService.count("lead_form_shown");
+        yield { type: "lead", ...decision };
+      }
 
       yield { type: "done", ok: true };
       trace.event("chat.done", {
