@@ -134,6 +134,40 @@ describe("JobService", () => {
     expect(rows()).toEqual([]);
   });
 
+  it("remembers since when a job is owed that is queued again", async () => {
+    const { db, time, jobService } = setUp();
+    jobService.register("lead_delivery", holdJobs().handler);
+    const times = () => db.$client.prepare("SELECT created_at, run_at FROM jobs").get();
+    jobService.enqueue("lead_delivery", "a");
+    const createdAt = new Date(time.clock.now()).toISOString();
+    expect(times()).toEqual({ created_at: createdAt, run_at: createdAt });
+
+    await time.advance(5 * SECOND);
+    jobService.enqueue("lead_delivery", "a");
+
+    expect(times()).toEqual({ created_at: createdAt, run_at: new Date(time.clock.now()).toISOString() });
+  });
+
+  it("looks again after 30 minutes when the next job is due hours later", async () => {
+    const { db, time, jobService, rows } = setUp();
+    const { runs, handler } = holdJobs({ retryWaitMs: () => 5 * 3_600 * SECOND });
+    jobService.register("lead_delivery", handler);
+    jobService.start();
+    jobService.enqueue("lead_delivery", "a");
+    await nextTurn();
+    runs[0].resolve({ mayRetry: true });
+    await jobService.whenIdle("lead_delivery");
+    expect(rows()).toMatchObject([{ key: "a", attempts: 1 }]);
+    // As if the system's clock had been set back since: the job is due, but the timer does not know.
+    db.$client.prepare("UPDATE jobs SET run_at = ?").run(new Date(time.clock.now()).toISOString());
+
+    await time.advance(1_800 * SECOND - 1);
+    expect(runs).toHaveLength(1);
+    await time.advance(1);
+
+    expect(runs).toHaveLength(2);
+  });
+
   it("stores the result and the end of the job together, and keeps the result while that fails", async () => {
     const errorLog = muteErrorLog();
     const { time, jobService, rows } = setUp();

@@ -5,7 +5,7 @@ import type { Job, JobClock, JobHandler, JobKind, JobResult } from "./job-types.
 /** How long a kind does nothing after an error of the runner's own, such as a full disk. */
 const PAUSE_AFTER_ERROR_MS = 10_000;
 
-/** How long a job waits after its handler threw for the first time. Twice as long after each further attempt. */
+/** How long a job waits after its handler threw, if no attempt had failed before. Twice as long for each that had. */
 const FIRST_WAIT_AFTER_THROW_MS = 10_000;
 const MAX_WAIT_AFTER_THROW_MS = 10 * 60_000;
 

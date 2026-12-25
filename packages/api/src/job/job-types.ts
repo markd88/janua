@@ -30,7 +30,11 @@ export interface JobHandler {
    * ignored, and it must not write anything.
    */
   run(job: Job, signal: AbortSignal): Promise<JobResult>;
-  /** How long to wait after a failed attempt, given how many had failed before it. Undefined: that was the last one. */
+  /**
+   * How long to wait after a failed attempt, given how many had failed before it. Undefined: that was the last one.
+   * Not asked after an attempt that threw: the job stays, and the runner chooses the wait. But that attempt counts as
+   * failed as well, so it uses up one of a kind that has a limit.
+   */
   retryWaitMs(attempts: number): number | undefined;
   /** What stopping the server does to a running job. An aborted one starts from the beginning at the next start. */
   onStop: "wait" | "abort";
