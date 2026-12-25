@@ -179,6 +179,17 @@ All data is in one SQLite file, defined in `db/schema.ts`.
 
 A lead outlives its conversation: when the conversation is deleted, `conversation_id` becomes null. Deleting a lead (`DELETE /api/admin/leads/{id}`) leaves its conversation to expire as any other. The Admin API filters, searches and sorts the leads in SQL (`lead/lead-dao.ts`), before the page is cut. Search and the order by name use `toSearchText` (`common/text/search-text.ts`), which `db/database.ts` registers as an SQL function, because SQLite itself ignores case only for the letters A to Z. The export has all leads that match: `lead/lead-csv-util.ts` writes it and keeps visitors' values from running as spreadsheet formulas. The cleanup timer in `server.ts` deletes expired conversations and sessions at startup and then every hour by default.
 
+## Backups
+
+`GET /api/admin/backup` sends a copy of the database. The Admin's Backup page has a plain link to it, like the export of the leads. [Backup and restore](backup-and-restore.md) is the guide for the merchant.
+
+- **The copy** is made with SQLite's online backup (`backup/backup-dao.ts`), 100 pages at a time. Between two steps the server answers other requests. All writes go through the same connection, so SQLite carries those that happen meanwhile over into the copy, which is consistent at the moment it is complete. `VACUUM INTO` would block the server for the whole time. A copy of the files could be torn, or lack what is still in `janua.db-wal`.
+- **The temporary file** is in a folder of its own in `tmp` in the data directory, which only the server's user can open. `backup/backup-service.ts` deletes it when it has been sent, when the client goes away, also while the copy is still being made, and when the copy fails. `createApp` deletes what a run left behind that ended in the middle.
+- **One at a time.** Another request gets a 409 until the first file has been sent, so that backups cannot fill the disk.
+- **A failure** is a 500, and is logged as `backup.failed` with the error's type and code only, because its message could hold a path.
+
+A backup holds everything in the tables above, secrets included, and is not encrypted. There is no restore in the Admin: an upload that replaces the database is too easy to get wrong.
+
 ## Who calls the server, and how
 
 The JSON API is described in [`packages/api/openapi.json`](../packages/api/openapi.json), generated from the route schemas.

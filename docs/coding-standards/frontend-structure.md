@@ -4,17 +4,17 @@ How code in `packages/admin` is organised, and where new code goes. Paths are re
 
 ## Folders
 
-| Folder                  | Holds                                                                                                                                                      |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `routes/`               | Which address shows which page, and the check for a session around them                                                                                    |
-| `features/<name>/`      | One area of the Admin, with its page, components, hooks and schemas: `admin-login`, `lead-inbox`, `business-knowledge`, `assistant`, `website-widget`      |
-| `components/ui/`        | Basic controls in the style of shadcn/ui, built on Radix where one needs behaviour: `button`, `dialog`, `table`                                            |
-| `components/app-shell/` | The frame around every page: providers, sidebar, error bar, toast                                                                                          |
-| `components/`           | Other components that several features use: `card.tsx`, `table-pagination.tsx`, and for forms `form-section.tsx`, `field-error.tsx` and `form-actions.tsx` |
-| `lib/`                  | Shared code that renders nothing: the configured API client, the query client, `use-paged-query.ts`, `use-lead-counts.ts`                                  |
-| `api-client/`           | The generated API client. Never edit it                                                                                                                    |
-| `app.tsx` / `main.tsx`  | `app.tsx` is the whole Admin without a router, which tests render; `main.tsx` puts it on the page                                                          |
-| `styles.css`            | The theme. Its colours have the names that shadcn/ui components use, so a component added from there fits in                                               |
+| Folder                  | Holds                                                                                                                                                           |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `routes/`               | Which address shows which page, and the check for a session around them                                                                                         |
+| `features/<name>/`      | One area of the Admin, with its page, components, hooks and schemas: `admin-login`, `lead-inbox`, `business-knowledge`, `assistant`, `website-widget`, `backup` |
+| `components/ui/`        | Basic controls in the style of shadcn/ui, built on Radix where one needs behaviour: `button`, `dialog`, `table`                                                 |
+| `components/app-shell/` | The frame around every page: providers, sidebar, error bar, toast                                                                                               |
+| `components/`           | Other components that several features use: `card.tsx`, `table-pagination.tsx`, and for forms `form-section.tsx`, `field-error.tsx` and `form-actions.tsx`      |
+| `lib/`                  | Shared code that renders nothing: the configured API client, the query client, `use-paged-query.ts`, `use-lead-counts.ts`                                       |
+| `api-client/`           | The generated API client. Never edit it                                                                                                                         |
+| `app.tsx` / `main.tsx`  | `app.tsx` is the whole Admin without a router, which tests render; `main.tsx` puts it on the page                                                               |
+| `styles.css`            | The theme. Its colours have the names that shadcn/ui components use, so a component added from there fits in                                                    |
 
 **A feature has one exit, its `index.ts`.** It exports only what `routes/` needs, usually the page. Everything else in the folder can then change without looking for users elsewhere.
 
@@ -124,7 +124,7 @@ A request that the fake server has no route for fails the test.
 
 1. **Feature.** Create `features/<name>/` with `<name>-page.tsx`, and an `index.ts` that exports the page.
 2. **Route.** Add it in `routes/admin-routes.tsx`, inside `RequireSession` and `AdminLayout`. The server needs no change.
-3. **Navigation.** Add an entry to `navItems` in `components/app-shell/sidebar.tsx`, and its icon to `nav-icon.tsx`.
+3. **Navigation.** Add an entry to `navGroups` in `components/app-shell/sidebar.tsx`, and its icon to `nav-icon.tsx`.
 4. **Tests.** Create `test/<name>.test.tsx`, and add the page to `test/navigation.test.tsx`.
 
 ## Checklist: add a query

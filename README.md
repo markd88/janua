@@ -226,6 +226,14 @@ Janua has one address for leads, so they then go to that service instead of Slac
 
 In the export, a value that starts with `=`, `+`, `-` or `@` gets an apostrophe in front, so that a spreadsheet cannot run what a visitor typed as a formula. A phone number written with a `+`, such as `+1 555 0100`, is left as the visitor wrote it. If you open the file in a spreadsheet, such a number can lose its `+` or show as a sum: import the Phone column as text.
 
+## Back Up And Restore
+
+In Admin, open `Backup` and click `Download backup`. You get one file with your leads, conversations, business knowledge and the settings from the Admin. It does not have `.env` and `config/agent-config.json`, so keep a copy of them too.
+
+The database and its backups hold secrets: your visitors' details, the address that leads are sent to, and the Admin's sign-in data. Keep them as safe as `.env`.
+
+[Backup and restore](./docs/backup-and-restore.md) says how to put a backup back, and how to make one without the Admin.
+
 ## Before You Go Live
 
 Before exposing Janua publicly:
@@ -238,7 +246,7 @@ Before exposing Janua publicly:
 - Set `JANUA_ALLOWED_ORIGINS` to the website origins that are allowed to use the widget.
 - Keep rate limiting on, especially for public chat requests.
 - Set the [daily limit of answers](#change-how-the-assistant-behaves) in Admin under `Assistant` to suit a busy day, and a spending limit with your model provider if it bills you.
-- Before upgrades, read the [changelog](./CHANGELOG.md), stop Janua, and back up the `data` folder, `.env` and `config/agent-config.json`. The database holds your leads, the conversations and the address that leads are sent to, so keep a backup as secret as `.env`.
+- [Back up](#back-up-and-restore) regularly and before every upgrade, and read the [changelog](./CHANGELOG.md) before you upgrade.
 - Test the full lead flow from widget question to `Lead Inbox`.
 
 The widget `data-token` is public and can be copied, so anyone can send chat requests to your server. Allowed origins only stop browsers on other websites. What slows down a script is the rate limits, which count per minute by default:
