@@ -19,7 +19,7 @@ export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends 
 };
 
 /**
- * Get the prompts and trigger words
+ * Get the prompts, the trigger words and the limit of answers per day
  */
 export const getAssistantSettings = <ThrowOnError extends boolean = true>(options?: Options<GetAssistantSettingsData, ThrowOnError>): RequestResult<GetAssistantSettingsResponses, GetAssistantSettingsErrors, ThrowOnError, 'data'> => (options?.client ?? client).get<GetAssistantSettingsResponses, GetAssistantSettingsErrors, ThrowOnError, 'data'>({
     responseStyle: 'data',
@@ -37,7 +37,7 @@ export const getAssistantSettings = <ThrowOnError extends boolean = true>(option
 });
 
 /**
- * Replace the prompts and trigger words
+ * Replace the prompts, the trigger words and the limit of answers per day
  *
  * Takes effect from the next message on.
  */

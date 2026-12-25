@@ -114,14 +114,22 @@ export const jobs = sqliteTable(
   (table) => [primaryKey({ columns: [table.kind, table.key] })],
 );
 
-/** How often something happened on a day. Nothing is deleted: there are at most six rows a day. */
+/** How often something happened on a day. Nothing is deleted: there are at most seven rows a day. */
 export const dailyCounts = sqliteTable(
   "daily_counts",
   {
     /** `YYYY-MM-DD`, in UTC. */
     day: text("day").notNull(),
     metric: text("metric", {
-      enum: ["conversation_started", "visitor_message", "answer", "lead_captured", "lead_form_shown", "model_failure"],
+      enum: [
+        "conversation_started",
+        "visitor_message",
+        "answer",
+        "lead_captured",
+        "lead_form_shown",
+        "model_failure",
+        "answer_limit_reached",
+      ],
     }).notNull(),
     count: integer("count").notNull(),
   },

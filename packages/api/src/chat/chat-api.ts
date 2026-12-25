@@ -13,7 +13,7 @@ const CHAT_DESCRIPTION = `Answers with server-sent events. The data of every eve
 
 - \`token\`: \`{ "content": string }\`. The next piece of the answer.
 - \`sources\`: \`{ "sources": KnowledgeSource[] }\`. The approved facts the answer was based on, once the answer is complete.
-- \`lead\`: \`{ "shouldCapture": true, "reason": "trigger_word" | "ai_judgement", "detail"?: string }\`. Sent only when the widget should show the lead form.
+- \`lead\`: \`{ "shouldCapture": true, "reason": "trigger_word" | "ai_judgement" | "answer_limit", "detail"?: string }\`. Sent only when the widget should show the lead form. With \`answer_limit\`, the limit of answers per day is reached, and the \`token\` before it asks for contact details instead of answering.
 - \`done\`: \`{ "ok": true, "deduplicated"?: true }\`. The last event of a successful turn. \`deduplicated\` marks the replay of an answer to a message repeated within 30 seconds.
 - \`error\`: \`{ "message": string }\`. The last event when the turn fails after the stream has started. The message is fixed; the cause is only logged on the server.
 

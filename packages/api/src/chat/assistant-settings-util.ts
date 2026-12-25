@@ -37,7 +37,11 @@ export function readStoredAssistantSettings(json: string | undefined): StoredAss
     return fallback;
   }
 
-  const { prompts: promptsSchema, triggerWords: triggerWordsSchema } = assistantSettingsSchema.shape;
+  const {
+    prompts: promptsSchema,
+    triggerWords: triggerWordsSchema,
+    dailyAnswerLimit: limitSchema,
+  } = assistantSettingsSchema.shape;
   const defaults = DEFAULT_ASSISTANT_SETTINGS;
   const storedPrompts = readField("prompts", recordSchema, stored.prompts, {});
   const prompts = Object.fromEntries(
@@ -47,11 +51,18 @@ export function readStoredAssistantSettings(json: string | undefined): StoredAss
     ]),
   ) as Prompts;
   const triggerWords = readField("triggerWords", triggerWordsSchema, stored.triggerWords, defaults.triggerWords);
-  return { settings: { prompts, triggerWords }, ...(error !== undefined && { error, invalidFields }) };
+  const dailyAnswerLimit = readField(
+    "dailyAnswerLimit",
+    limitSchema,
+    stored.dailyAnswerLimit,
+    defaults.dailyAnswerLimit,
+  );
+  const settings = { prompts, triggerWords, dailyAnswerLimit };
+  return { settings, ...(error !== undefined && { error, invalidFields }) };
 }
 
 /** What is stored: only what differs, so that a better default of a later version reaches everything else. */
-export function toOverrides({ prompts, triggerWords }: AssistantSettings): object {
+export function toOverrides({ prompts, triggerWords, dailyAnswerLimit }: AssistantSettings): object {
   const defaults = DEFAULT_ASSISTANT_SETTINGS;
   const changedPrompts = PROMPT_NAMES.filter((name) => prompts[name] !== defaults.prompts[name]);
   const hasOwnWords = JSON.stringify(triggerWords) !== JSON.stringify(defaults.triggerWords);
@@ -60,5 +71,6 @@ export function toOverrides({ prompts, triggerWords }: AssistantSettings): objec
       prompts: Object.fromEntries(changedPrompts.map((name) => [name, prompts[name]])),
     }),
     ...(hasOwnWords && { triggerWords }),
+    ...(dailyAnswerLimit !== defaults.dailyAnswerLimit && { dailyAnswerLimit }),
   };
 }

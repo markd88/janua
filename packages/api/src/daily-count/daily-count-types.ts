@@ -6,5 +6,6 @@ export const DAILY_METRICS = [
   "lead_captured",
   "lead_form_shown",
   "model_failure",
+  "answer_limit_reached",
 ] as const;
 export type DailyMetric = (typeof DAILY_METRICS)[number];

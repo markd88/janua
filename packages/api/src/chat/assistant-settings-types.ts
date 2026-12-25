@@ -58,6 +58,17 @@ export const assistantSettingsSchema = z
           "A message that contains one of them, ignoring case, brings up the lead form. If there is none, only the " +
           "model decides.",
       }),
+    dailyAnswerLimit: z
+      .number()
+      .int()
+      .min(1)
+      .max(1_000_000)
+      .nullable()
+      .meta({
+        description:
+          "How many messages are answered on a day, in UTC. After that, the chat asks for contact details instead. " +
+          "`null` is no limit.",
+      }),
   })
   .meta({ id: "AssistantSettings" });
 
@@ -66,12 +77,14 @@ export type AssistantSettings = z.infer<typeof assistantSettingsSchema>;
 export const DEFAULT_ASSISTANT_SETTINGS: AssistantSettings = {
   prompts: DEFAULT_PROMPTS,
   triggerWords: ["talk to someone", "get a quote", "interested", "contact me", "book", "appointment", "pricing"],
+  dailyAnswerLimit: 500,
 };
 
 export const assistantSettingsAnswerSchema = z
   .object({
     settings: assistantSettingsSchema,
     defaults: assistantSettingsSchema,
+    answersToday: z.number().int().meta({ description: "What counts towards `dailyAnswerLimit` so far." }),
   })
   .meta({
     id: "AssistantSettingsAnswer",

@@ -35,6 +35,10 @@ export type AdminSettings = {
 
 export type AssistantSettings = {
     /**
+     * How many messages are answered on a day, in UTC. After that, the chat asks for contact details instead. `null` is no limit.
+     */
+    dailyAnswerLimit: number | null;
+    /**
      * Joined in this order into one system prompt. Each may use `{{business_name}}`, `{{business_info_json}}`, `{{knowledge_context}}`, `{{user_message}}`; any other placeholder is refused.
      */
     prompts: {
@@ -69,6 +73,10 @@ export type AssistantSettings = {
  * `defaults` is what each setting is until the merchant changes it.
  */
 export type AssistantSettingsAnswer = {
+    /**
+     * What counts towards `dailyAnswerLimit` so far.
+     */
+    answersToday: number;
     defaults: AssistantSettings;
     settings: AssistantSettings;
 };
@@ -389,7 +397,7 @@ export type GetAssistantSettingsError = GetAssistantSettingsErrors[keyof GetAssi
 
 export type GetAssistantSettingsResponses = {
     /**
-     * The settings in use, and the defaults.
+     * The settings in use, the defaults, and today's number of answers.
      */
     200: AssistantSettingsAnswer;
 };
@@ -434,7 +442,7 @@ export type SaveAssistantSettingsError = SaveAssistantSettingsErrors[keyof SaveA
 
 export type SaveAssistantSettingsResponses = {
     /**
-     * The saved settings, and the defaults.
+     * The saved settings, the defaults, and today's number of answers.
      */
     200: AssistantSettingsAnswer;
 };

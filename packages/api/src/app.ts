@@ -67,6 +67,8 @@ export interface AppDependencies {
   notify?: LeadNotifier;
   /** When background work runs, and is tried again. Tests replace it. */
   jobClock?: JobClock;
+  /** The time by which days are counted. Tests replace it. */
+  now?: () => Date;
   /** Reads the pages of websites. Tests replace it. */
   crawler?: Crawler;
   requestLogging?: boolean;
@@ -82,6 +84,7 @@ export function createServices({
   notify = (url, payload) =>
     deliverWebhook(url, payload, { allowPrivateNetwork: config.leadCapture.webhookAllowPrivateNetwork }),
   jobClock,
+  now,
   crawler = createThreadedCrawler({ ...config.crawl, userAgent: crawlerUserAgent() }),
 }: AppDependencies) {
   const trace = new AgentTraceLogger({
@@ -89,7 +92,7 @@ export function createServices({
     includeRaw: config.trace.raw,
     logPath: config.trace.path,
   });
-  const dailyCountService = createDailyCountService({ dailyCountDao: createDailyCountDao(db) });
+  const dailyCountService = createDailyCountService({ dailyCountDao: createDailyCountDao(db), now });
   const llm = reportModelFailures(llmClient, () => dailyCountService.count("model_failure"));
   const jobService = createJobService({ jobDao: createJobDao(db), clock: jobClock });
   const adminAuthService = createAdminAuthService({ adminAuthDao: createAdminAuthDao(db), config });
@@ -145,6 +148,7 @@ export function createServices({
   });
   const assistantSettingsService = createAssistantSettingsService({
     assistantSettingsDao: createAssistantSettingsDao(db),
+    dailyCountService,
   });
   const chatService = createChatService({
     llm,

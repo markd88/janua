@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { Database } from "../db/database.js";
 import { dailyCounts } from "../db/schema.js";
 import type { DailyMetric } from "./daily-count-types.js";
@@ -16,6 +16,16 @@ export function createDailyCountDao(db: Database) {
           set: { count: sql`${dailyCounts.count} + 1` },
         })
         .run();
+    },
+
+    /** 0 if nothing was counted. The day is `YYYY-MM-DD`. */
+    get(day: string, metric: DailyMetric): number {
+      const row = db
+        .select()
+        .from(dailyCounts)
+        .where(and(eq(dailyCounts.day, day), eq(dailyCounts.metric, metric)))
+        .get();
+      return row?.count ?? 0;
     },
   };
 }

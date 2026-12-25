@@ -98,6 +98,15 @@
       "AssistantSettings": {
         "additionalProperties": false,
         "properties": {
+          "dailyAnswerLimit": {
+            "description": "How many messages are answered on a day, in UTC. After that, the chat asks for contact details instead. `null` is no limit.",
+            "maximum": 1000000,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "prompts": {
             "additionalProperties": false,
             "description": "Joined in this order into one system prompt. Each may use `{{business_name}}`, `{{business_info_json}}`, `{{knowledge_context}}`, `{{user_message}}`; any other placeholder is refused.",
@@ -155,13 +164,18 @@
         },
         "required": [
           "prompts",
-          "triggerWords"
+          "triggerWords",
+          "dailyAnswerLimit"
         ],
         "type": "object"
       },
       "AssistantSettingsAnswer": {
         "description": "`defaults` is what each setting is until the merchant changes it.",
         "properties": {
+          "answersToday": {
+            "description": "What counts towards `dailyAnswerLimit` so far.",
+            "type": "integer"
+          },
           "defaults": {
             "$ref": "#/components/schemas/AssistantSettings"
           },
@@ -171,7 +185,8 @@
         },
         "required": [
           "settings",
-          "defaults"
+          "defaults",
+          "answersToday"
         ],
         "type": "object"
       },
@@ -1277,7 +1292,7 @@
                 }
               }
             },
-            "description": "The settings in use, and the defaults."
+            "description": "The settings in use, the defaults, and today's number of answers."
           },
           "401": {
             "content": {
@@ -1331,7 +1346,7 @@
             "adminBearer": []
           }
         ],
-        "summary": "Get the prompts and trigger words",
+        "summary": "Get the prompts, the trigger words and the limit of answers per day",
         "tags": [
           "Chat"
         ]
@@ -1358,7 +1373,7 @@
                 }
               }
             },
-            "description": "The saved settings, and the defaults."
+            "description": "The saved settings, the defaults, and today's number of answers."
           },
           "400": {
             "content": {
@@ -1432,7 +1447,7 @@
             "adminBearer": []
           }
         ],
-        "summary": "Replace the prompts and trigger words",
+        "summary": "Replace the prompts, the trigger words and the limit of answers per day",
         "tags": [
           "Chat"
         ]
@@ -4495,7 +4510,7 @@
     },
     "/api/chat": {
       "post": {
-        "description": "Answers with server-sent events. The data of every event is a JSON object:\n\n- `token`: `{ \"content\": string }`. The next piece of the answer.\n- `sources`: `{ \"sources\": KnowledgeSource[] }`. The approved facts the answer was based on, once the answer is complete.\n- `lead`: `{ \"shouldCapture\": true, \"reason\": \"trigger_word\" | \"ai_judgement\", \"detail\"?: string }`. Sent only when the widget should show the lead form.\n- `done`: `{ \"ok\": true, \"deduplicated\"?: true }`. The last event of a successful turn. `deduplicated` marks the replay of an answer to a message repeated within 30 seconds.\n- `error`: `{ \"message\": string }`. The last event when the turn fails after the stream has started. The message is fixed; the cause is only logged on the server.\n\nFailures before the stream starts are normal JSON error responses.",
+        "description": "Answers with server-sent events. The data of every event is a JSON object:\n\n- `token`: `{ \"content\": string }`. The next piece of the answer.\n- `sources`: `{ \"sources\": KnowledgeSource[] }`. The approved facts the answer was based on, once the answer is complete.\n- `lead`: `{ \"shouldCapture\": true, \"reason\": \"trigger_word\" | \"ai_judgement\" | \"answer_limit\", \"detail\"?: string }`. Sent only when the widget should show the lead form. With `answer_limit`, the limit of answers per day is reached, and the `token` before it asks for contact details instead of answering.\n- `done`: `{ \"ok\": true, \"deduplicated\"?: true }`. The last event of a successful turn. `deduplicated` marks the replay of an answer to a message repeated within 30 seconds.\n- `error`: `{ \"message\": string }`. The last event when the turn fails after the stream has started. The message is fixed; the cause is only logged on the server.\n\nFailures before the stream starts are normal JSON error responses.",
         "operationId": "sendChatMessage",
         "requestBody": {
           "content": {

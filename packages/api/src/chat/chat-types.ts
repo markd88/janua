@@ -12,7 +12,7 @@ export type ChatRequest = z.infer<typeof chatRequestSchema>;
 
 export interface LeadCaptureDecision {
   shouldCapture: boolean;
-  reason: "trigger_word" | "ai_judgement" | "none";
+  reason: "trigger_word" | "ai_judgement" | "answer_limit" | "none";
   detail?: string;
 }
 

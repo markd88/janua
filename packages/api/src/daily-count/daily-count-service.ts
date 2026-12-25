@@ -12,13 +12,25 @@ export function createDailyCountService({
   dailyCountDao: DailyCountDao;
   now?: () => Date;
 }) {
+  const today = () => now().toISOString().slice(0, "YYYY-MM-DD".length);
+
   return {
     /** Adds 1 to today's count, in UTC. Never throws. Call it after the transaction, not in it. */
     count(metric: DailyMetric): void {
       try {
-        dailyCountDao.increment(now().toISOString().slice(0, "YYYY-MM-DD".length), metric);
+        dailyCountDao.increment(today(), metric);
       } catch (error) {
         logFailure("daily_count.failed", error, { metric });
+      }
+    },
+
+    /** Today's count, in UTC. Never throws: it is 0 when it cannot be read. */
+    countToday(metric: DailyMetric): number {
+      try {
+        return dailyCountDao.get(today(), metric);
+      } catch (error) {
+        logFailure("daily_count.failed", error, { metric });
+        return 0;
       }
     },
   };

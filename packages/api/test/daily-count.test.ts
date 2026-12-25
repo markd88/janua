@@ -58,8 +58,11 @@ describe("daily counts", () => {
     service.count("answer");
     service.count("lead_captured");
     now = new Date("2026-01-02T00:00:00.000Z");
+    expect(service.countToday("answer")).toBe(0);
     service.count("answer");
 
+    expect(service.countToday("answer")).toBe(1);
+    expect(service.countToday("lead_captured")).toBe(0);
     expect(rowsOf(db)).toEqual([
       { day: "2026-01-01", metric: "answer", count: 2 },
       { day: "2026-01-01", metric: "lead_captured", count: 1 },

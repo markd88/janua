@@ -1,6 +1,7 @@
 import type { AppConfig, OldSetting } from "../common/config/config-types.js";
 import { logMovedSetting } from "../common/config/moved-setting-log.js";
 import { logFailure } from "../common/error/log-failure.js";
+import type { DailyCountService } from "../daily-count/daily-count-service.js";
 import type { AssistantSettingsDao } from "./assistant-settings-dao.js";
 import {
   assistantSettingsSchema,
@@ -21,11 +22,13 @@ const OLD_PROMPT_KEYS: Record<PromptName, string> = {
 
 export type AssistantSettingsService = ReturnType<typeof createAssistantSettingsService>;
 
-/** The prompts and the trigger words. */
+/** The prompts, the trigger words and the limit of answers per day. */
 export function createAssistantSettingsService({
   assistantSettingsDao,
+  dailyCountService,
 }: {
   assistantSettingsDao: AssistantSettingsDao;
+  dailyCountService: DailyCountService;
 }) {
   let hasLoggedInvalidSettings = false;
 
@@ -43,6 +46,11 @@ export function createAssistantSettingsService({
   function save(settings: AssistantSettings): AssistantSettings {
     assistantSettingsDao.set(JSON.stringify(toOverrides(settings)));
     return get();
+  }
+
+  /** What counts towards the limit: every answer saved today, in UTC, also a redirect. */
+  function countAnswersToday(): number {
+    return dailyCountService.countToday("answer");
   }
 
   /** The old words, or the default ones if there are none or they break a rule. Logs the place. */
@@ -75,6 +83,13 @@ export function createAssistantSettingsService({
   return {
     get,
     save,
+    countAnswersToday,
+
+    /** False when today's count cannot be read, so that visitors get answers. */
+    hasReachedAnswerLimit(): boolean {
+      const { dailyAnswerLimit } = get();
+      return dailyAnswerLimit !== null && countAnswersToday() >= dailyAnswerLimit;
+    },
 
     /**
      * Call it at startup. Writes the row if there is none, also when there is nothing to copy: the row is the sign that
@@ -84,7 +99,11 @@ export function createAssistantSettingsService({
     adoptOldSettings({ triggerWords, prompts }: Pick<AppConfig["oldSettings"], "triggerWords" | "prompts">): void {
       let ignored: OldSetting<unknown>[] = [...triggerWords, ...prompts];
       if (assistantSettingsDao.get() === undefined) {
-        save({ prompts: copyPrompts(prompts[0]), triggerWords: copyTriggerWords(triggerWords[0]) });
+        save({
+          ...DEFAULT_ASSISTANT_SETTINGS,
+          prompts: copyPrompts(prompts[0]),
+          triggerWords: copyTriggerWords(triggerWords[0]),
+        });
         ignored = [...triggerWords.slice(1), ...prompts.slice(1)];
       }
       for (const { place } of ignored) logMovedSetting(place, "ignored");

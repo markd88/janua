@@ -68,6 +68,30 @@ describe("the assistant's settings", () => {
     expect(JSON.parse(createSettingsDao(db).get(KEY)!)).toEqual({});
   });
 
+  it("limit the answers to 500 a day until the merchant changes it, also to no limit", async () => {
+    const { app, db } = createTestApp();
+    expect(await read(app)).toMatchObject({
+      settings: { dailyAnswerLimit: 500 },
+      defaults: { dailyAnswerLimit: 500 },
+      answersToday: 0,
+    });
+
+    for (const dailyAnswerLimit of [1, 1_000_000, null]) {
+      expect((await save(app, { ...DEFAULTS, dailyAnswerLimit })).status).toBe(200);
+      expect(JSON.parse(createSettingsDao(db).get(KEY)!)).toEqual({ dailyAnswerLimit });
+      expect((await read(app)).settings.dailyAnswerLimit).toBe(dailyAnswerLimit);
+    }
+  });
+
+  it.each([0, -1, 1.5, 1_000_001, "5"])("refuses the limit %s", async (dailyAnswerLimit) => {
+    const { app } = createTestApp();
+
+    const response = await save(app, { ...DEFAULTS, dailyAnswerLimit });
+
+    expect(response.status).toBe(400);
+    expect((await response.json()).error.message).toMatch(/^dailyAnswerLimit: /);
+  });
+
   it("may have no trigger word", async () => {
     const { app } = createTestApp();
 
@@ -130,7 +154,7 @@ describe("the assistant's settings", () => {
     const errorLog = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const db = openDatabase(":memory:");
     const prompts = { system: "Hi from {{business_name}}.", knowledgeInjection: "No placeholder" };
-    createSettingsDao(db).set(KEY, JSON.stringify({ prompts, triggerWords: "book" }));
+    createSettingsDao(db).set(KEY, JSON.stringify({ prompts, triggerWords: "book", dailyAnswerLimit: 0 }));
 
     const { app } = createTestApp({ db });
 
@@ -138,7 +162,7 @@ describe("the assistant's settings", () => {
     expect(errorLog).toHaveBeenCalledTimes(1);
     expect(JSON.parse(String(errorLog.mock.calls[0]?.[0]))).toMatchObject({
       event: "assistant_settings.invalid",
-      fields: ["prompts.knowledgeInjection", "triggerWords"],
+      fields: ["prompts.knowledgeInjection", "triggerWords", "dailyAnswerLimit"],
     });
   });
 

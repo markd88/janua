@@ -26,6 +26,9 @@ import { buildPromptMessages, type BuiltPromptMessages } from "./prompt-config.j
 const DEDUPE_WINDOW_MS = 30_000;
 const HISTORY_LIMIT = 20;
 const TURN_FAILED_MESSAGE = "The assistant is unavailable right now. Please try again.";
+/** The widget shows the same text when it cannot reach the assistant. */
+const ANSWER_LIMIT_MESSAGE =
+  "I'm not able to answer that right now. Please leave your contact details and we'll follow up.";
 
 export interface ChatServiceDependencies {
   llm: LlmClient;
@@ -101,13 +104,50 @@ export function createChatService({
     return [...recentMessages, message].slice(-HISTORY_LIMIT);
   }
 
-  function saveAnswer({ input }: Turn, content: string, sources: KnowledgeSource[]): void {
+  function saveReply({ input }: Turn, content: string, sources: KnowledgeSource[]): void {
     conversationService.appendMessage({
       conversationId: input.conversationId,
       visitorId: input.visitorId,
       message: { role: "assistant", content, sources, createdAt: new Date().toISOString() },
     });
+  }
+
+  function saveAnswer(turn: Turn, content: string, sources: KnowledgeSource[]): void {
+    saveReply(turn, content, sources);
     dailyCountService.count("answer");
+  }
+
+  /** Saves the reply before the stream starts, so that a repeated message always finds it and is not counted again. */
+  function refuseAtLimit(turn: Turn): AsyncGenerator<ChatEvent> {
+    const content = ANSWER_LIMIT_MESSAGE;
+    saveReply(turn, content, []);
+    dailyCountService.count("answer_limit_reached");
+    dailyCountService.count("lead_form_shown");
+    turn.trace.event("message.appended", {
+      role: "assistant",
+      contentChars: content.length,
+      sourcesCount: 0,
+      reason: "answer_limit",
+    });
+    return streamRefusal(turn, content);
+  }
+
+  /** A normal end of a turn and not an `error`, which the widget would meet with more attempts before its form. */
+  async function* streamRefusal({ input, trace }: Turn, content: string): AsyncGenerator<ChatEvent> {
+    yield { type: "token", content };
+    yield { type: "sources", sources: [] };
+    yield { type: "lead", shouldCapture: true, reason: "answer_limit" };
+    yield { type: "done", ok: true };
+    trace.event("chat.done", {
+      inputChars: input.message.length,
+      outputChars: content.length,
+      chunkCount: 1,
+      sourcesCount: 0,
+      grounded: false,
+      riskLevel: "not_assessed",
+      leadTriggered: true,
+      answerLimitReached: true,
+    });
   }
 
   async function* replayAnswer({ input, trace }: Turn, answer: ConversationMessage): AsyncGenerator<ChatEvent> {
@@ -255,6 +295,9 @@ export function createChatService({
         },
         { history: history.map(({ role, content }) => ({ role, content })) },
       );
+
+      // Before the search, which can ask the model for a vector.
+      if (assistantSettingsService.hasReachedAnswerLimit()) return refuseAtLimit(turn);
 
       // Read once, before the first model call, so the whole turn sees the same settings and knowledge.
       const { prompts, triggerWords } = assistantSettingsService.get();

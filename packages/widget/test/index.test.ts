@@ -272,6 +272,30 @@ describe("lead form", () => {
     leadInput("email").value = "ada@example.com";
   }
 
+  it("appears at once when the limit of answers per day is reached", async () => {
+    const content = "I'm not able to answer that right now. Please leave your contact details and we'll follow up.";
+    await startWithConfig(
+      {},
+      {
+        answers: {
+          "/api/chat": chatAnswer(
+            ["token", { content }],
+            ["sources", { sources: [] }],
+            ["lead", { shouldCapture: true, reason: "answer_limit" }],
+            ["done", { ok: true }],
+          ),
+        },
+      },
+    );
+
+    typeMessage("What do you sell?");
+    await vi.waitFor(() => expect(find("input")!.disabled).toBe(false));
+
+    expect(find("lead-form")).not.toBeNull();
+    expect(bubbles("assistant").at(-1)).toBe(content);
+    expect(requestsTo("/api/chat")).toHaveLength(1);
+  });
+
   it("sends the trimmed values, and gives way to a confirmation", async () => {
     let answer!: (response: Response) => void;
     await openLeadForm({ "/api/lead": () => new Promise<Response>((resolve) => (answer = resolve)) });

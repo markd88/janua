@@ -30,11 +30,12 @@ export interface TestAppOverrides {
   /** The stored address for leads. An empty string stands for one that was removed. Unset, nothing is stored. */
   webhookUrl?: string;
   /** What is stored of the assistant's settings. The rest has its default. Unset, nothing is stored. */
-  assistantSettings?: { prompts?: Partial<Prompts>; triggerWords?: string[] };
+  assistantSettings?: { prompts?: Partial<Prompts>; triggerWords?: string[]; dailyAnswerLimit?: number | null };
   llm?: LlmClient;
   db?: Database;
   notify?: AppDependencies["notify"];
   jobClock?: AppDependencies["jobClock"];
+  now?: AppDependencies["now"];
   /** A crawler that never finishes unless set here, so that no test reaches the network. */
   crawler?: AppDependencies["crawler"];
   requestLogging?: boolean;
@@ -68,6 +69,7 @@ export function createTestApp(overrides: TestAppOverrides = {}): {
     llm: overrides.llm ?? new FakeLlmClient(),
     notify: overrides.notify,
     jobClock: overrides.jobClock,
+    now: overrides.now,
     crawler: overrides.crawler ?? new FakeCrawler(),
     requestLogging: overrides.requestLogging,
   };
