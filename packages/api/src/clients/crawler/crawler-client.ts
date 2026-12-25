@@ -24,6 +24,10 @@ export const CRAWL_TIMEOUT_MS = 5 * 60_000;
 const MAX_CONCURRENT_REQUESTS = 2;
 const DEFAULT_REQUEST_INTERVAL_MS = 250;
 const MIN_PAGE_CHARACTERS = 200;
+/** Of all pages together. The server holds all of it in memory, while a source uses at most 2.4 million characters. */
+const MAX_TEXT_CHARACTERS = 20_000_000;
+/** What a section counts on top of its characters, because very many short ones need more memory than their text. */
+const CHARACTERS_PER_SECTION = 100;
 const MAX_SITEMAPS = 50;
 const MAX_SITEMAP_ENTRIES_PER_PAGE = 10;
 const MAX_LINKS_PER_PAGE = 2_000;
@@ -75,6 +79,8 @@ export interface CrawlerOptions {
   userAgent: string;
   /** The least time between the starts of two requests: 250 ms unless a test sets it. */
   requestIntervalMs?: number;
+  /** How much text a crawl keeps: 20 million characters unless a test sets it. */
+  maxTextCharacters?: number;
 }
 
 type Fetch = (url: string, signal: AbortSignal) => Promise<SafeFetchResponse>;
@@ -114,7 +120,7 @@ export function createCrawler(options: CrawlerOptions) {
 
 /** The state of one crawl. */
 function createRun(start: URL, options: CrawlerOptions, hooks: CrawlHooks) {
-  const { maxPages, userAgent } = options;
+  const { maxPages, userAgent, maxTextCharacters = MAX_TEXT_CHARACTERS } = options;
   const fetchPolitely = createPoliteFetch(options);
   const scope: CrawlScope = { host: start.host, path: start.pathname };
   /** In the order in which they were found, with gaps for pages that could not be used. */
@@ -124,6 +130,9 @@ function createRun(start: URL, options: CrawlerOptions, hooks: CrawlHooks) {
   const disallowed = new Set<string>();
   let isAllowed: RobotsRules = () => true;
   let isLimitReached = false;
+  let textCharacters = 0;
+  /** The crawl has as much text as it keeps, so it reads no more pages. */
+  let isFull = false;
   let queued = 0;
   /** Pages that another address had already led to. */
   let duplicates = 0;
@@ -145,7 +154,7 @@ function createRun(start: URL, options: CrawlerOptions, hooks: CrawlHooks) {
     }
     // One level after the other, so that every page is reached on the shortest way.
     let links = followLinks(landed, page);
-    for (let depth = 1; depth <= MAX_DEPTH && links.length > 0; depth += 1) {
+    for (let depth = 1; depth <= MAX_DEPTH && links.length > 0 && !isFull; depth += 1) {
       links = await readPages(enqueue(links), depth < MAX_DEPTH, signal);
     }
   }
@@ -291,7 +300,7 @@ function createRun(start: URL, options: CrawlerOptions, hooks: CrawlHooks) {
     let hasFailed = false;
     const readPending = async () => {
       for (const [index, target] of pending) {
-        if (hasFailed) return;
+        if (hasFailed || isFull) return;
         try {
           links[index] = await readPage(target, isFollowing, signal);
         } catch (error) {
@@ -339,7 +348,7 @@ function createRun(start: URL, options: CrawlerOptions, hooks: CrawlHooks) {
     return isFollowing ? followLinks(landed, page) : [];
   }
 
-  /** Keeps the page if it has enough text. */
+  /** Keeps the page if it has enough text, or the part of it for which there is room. */
   function addPage(url: URL, position: number, html: string): PageText {
     const page = htmlToText(html);
     const { title, sections } = page;
@@ -349,9 +358,25 @@ function createRun(start: URL, options: CrawlerOptions, hooks: CrawlHooks) {
         `${url.href} is nearly empty: it has fewer than ${MIN_PAGE_CHARACTERS} characters of text without JavaScript`,
       );
     } else {
-      pages[position] = { url: url.href, title, sections };
+      const kept = takeWhatFits(sections);
+      if (kept.length > 0) pages[position] = { url: url.href, title, sections: kept };
     }
     return page;
+  }
+
+  /** The first sections, up to the one that would pass the limit for the text of all pages. */
+  function takeWhatFits(sections: PageText["sections"]): PageText["sections"] {
+    if (isFull) return [];
+    const end = sections.findIndex(({ heading, text }) => {
+      const characters = heading.length + text.length + CHARACTERS_PER_SECTION;
+      if (textCharacters + characters > maxTextCharacters) return true;
+      textCharacters += characters;
+      return false;
+    });
+    if (end === -1) return sections;
+    isFull = true;
+    addWarning("The website has more text than Janua reads, so the rest was left out");
+    return sections.slice(0, end);
   }
 
   /** The new pages that a page links to. */

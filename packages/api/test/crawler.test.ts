@@ -53,6 +53,7 @@ interface CrawlOptions {
   signal?: AbortSignal;
   allowPrivateNetwork?: boolean;
   requestIntervalMs?: number;
+  maxTextCharacters?: number;
 }
 
 function crawl(url: string, options: CrawlOptions = {}) {
@@ -601,6 +602,32 @@ describe("crawler: manners and limits", () => {
     expect(warnings).toEqual(["The time limit of 5 minutes was reached"]);
     expect(pages.length).toBeGreaterThan(150);
     expect(pages.length).toBeLessThan(250);
+  });
+
+  it("reads no more pages once it has as much text as it keeps, and says so once", async () => {
+    const site = await startSite({
+      "/": html("Home", "/a", "/b", "/c", "/d"),
+      ...Object.fromEntries(["/a", "/b", "/c", "/d"].map((path) => [path, html(path)])),
+    });
+
+    // Enough for one page, not for two.
+    const { pages, warnings } = await crawl(site.url, { maxTextCharacters: 500 });
+
+    expect(pathsOf(pages)).toEqual(["/"]);
+    expect(warnings).toEqual(["The website has more text than Janua reads, so the rest was left out"]);
+    expect(site.requests).not.toContain("/c");
+    expect(site.requests).not.toContain("/d");
+  });
+
+  it("keeps the first sections of a page that has too many, also when they are nearly empty", async () => {
+    const site = await startSite({ "/": "<main>" + "<h2>a</h2><p>b</p>".repeat(1_000) + "</main>" });
+
+    const { pages, warnings } = await crawl(site.url, { maxTextCharacters: 5_000 });
+
+    expect(pages).toHaveLength(1);
+    expect(pages[0]!.sections[0]).toEqual({ heading: "a", text: "b" });
+    expect(pages[0]!.sections.length).toBeLessThanOrEqual(50);
+    expect(warnings).toEqual(["The website has more text than Janua reads, so the rest was left out"]);
   });
 
   it("gives its version and the project's address in its name", () => {

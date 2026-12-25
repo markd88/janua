@@ -31,6 +31,8 @@ To add a setting: extend `envSchema` and the result of `loadConfig` in `common/c
 
 `packages/api/drizzle.config.ts` reads `process.env` because it configures a command-line tool, not the server.
 
+`clients/crawler/threaded-crawler.ts` reads it to choose which of Node.js's own variables its thread gets. They are not settings of Janua.
+
 ## Logging
 
 - **One JSON object per line**, with `ts`, `level` and `event`. Request lines have `requestId`, `method`, `path` and `status` in place of `event`.

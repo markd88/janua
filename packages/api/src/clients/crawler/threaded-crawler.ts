@@ -16,6 +16,12 @@ const CRAWL_WORKER = new URL("./crawl-worker.js", import.meta.url);
 const EXTRA_TIME_MS = 30_000;
 const MAX_MEMORY_MB = 512;
 
+/**
+ * The environment variables that the thread gets: those that Node.js itself reads again in each thread, for its options
+ * and for HTTPS certificates. The thread works on what strangers send, so it gets no other, such as an API key.
+ */
+const THREAD_VARIABLES = ["NODE_OPTIONS", "NODE_EXTRA_CA_CERTS", "NODE_USE_SYSTEM_CA", "NODE_TLS_REJECT_UNAUTHORIZED"];
+
 /** Like `createCrawler`, but each crawl has a thread of its own, so that parsing does not hold up the server. */
 export function createThreadedCrawler(
   options: CrawlerOptions,
@@ -43,7 +49,11 @@ export function createThreadedCrawler(
 
 /** Runs one crawl in a new thread, and ends the thread whatever happens. */
 async function runThread(entry: URL, workerData: CrawlWorkerData, hooks: CrawlHooks): Promise<CrawlResult> {
-  const worker = new Worker(entry, { workerData, resourceLimits: { maxOldGenerationSizeMb: MAX_MEMORY_MB } });
+  const worker = new Worker(entry, {
+    workerData,
+    env: threadEnvironment(),
+    resourceLimits: { maxOldGenerationSizeMb: MAX_MEMORY_MB },
+  });
   try {
     return await resultOf(worker, hooks);
   } finally {
@@ -85,6 +95,10 @@ function resultOf(worker: Worker, { signal, onProgress }: CrawlHooks): Promise<C
     worker.unref();
     signal.addEventListener("abort", () => fail(signal.reason), { once: true });
   });
+}
+
+function threadEnvironment(): NodeJS.ProcessEnv {
+  return Object.fromEntries(Object.entries(process.env).filter(([name]) => THREAD_VARIABLES.includes(name)));
 }
 
 function isOutOfMemory(error: unknown): boolean {

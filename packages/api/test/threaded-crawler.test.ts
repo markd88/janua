@@ -10,6 +10,7 @@ const TEXT = "Our shop sells sails and ropes for every boat. ".repeat(6).trim();
 const servers: http.Server[] = [];
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
   for (const server of servers.splice(0)) {
     server.close();
@@ -172,6 +173,25 @@ describe("threaded crawler", () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
 
     expect(own.onProgress).not.toHaveBeenCalled();
+  });
+
+  it("shows the thread the variables that Node.js reads, and no other", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "secret");
+    vi.stubEnv("JANUA_ADMIN_API_KEY", "secret");
+    vi.stubEnv("NODE_TLS_REJECT_UNAUTHORIZED", "1");
+    vi.stubEnv("NODE_EXTRA_CA_CERTS", undefined);
+    vi.stubEnv("NODE_USE_SYSTEM_CA", undefined);
+    vi.stubEnv("NODE_OPTIONS", "--no-deprecation");
+    const code = `import { parentPort } from "node:worker_threads";
+      const warnings = Object.keys(process.env).sort();
+      parentPort.postMessage({ type: "result", result: { pages: [], pagesFound: 0, warnings } });`;
+
+    const { warnings } = await createThreadedCrawler(OPTIONS, { entry: threadWith(code) }).crawl(
+      "https://spa.example/",
+      hooks(),
+    );
+
+    expect(warnings).toEqual(["NODE_OPTIONS", "NODE_TLS_REJECT_UNAUTHORIZED"]);
   });
 
   it("refuses a private address inside the thread", async () => {
