@@ -227,7 +227,10 @@ export function createLeadDao(db: Database) {
   };
 }
 
-/** The first versions stored the message of the error, which can quote the address. */
+/**
+ * Every reader of the column uses this. Very early versions stored the message of the error, which can quote the
+ * address, and those rows are left as they are.
+ */
 function toKnownReason(error: string | null): string {
   return error && KNOWN_NOTIFY_ERROR.test(error) ? error : "The reason is not known";
 }
@@ -245,7 +248,7 @@ function toLeadRecord(row: LeadRow): LeadRecord {
     source: row.source,
     status: row.status,
     notificationStatus: row.notificationStatus,
-    lastNotifyError: row.lastNotifyError ?? undefined,
+    lastNotifyError: row.lastNotifyError ? toKnownReason(row.lastNotifyError) : undefined,
     createdAt: row.createdAt,
   };
 }

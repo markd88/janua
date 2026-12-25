@@ -193,6 +193,55 @@ describe("chat", () => {
     expect(find("questions")).toBeNull();
   });
 
+  describe("when the assistant fails", () => {
+    const UNAVAILABLE = expect.stringMatching(/not able to answer that right now/);
+    /** The five seconds between two attempts pass at once. */
+    const skipWaits = () =>
+      vi.stubGlobal("window", {
+        ...window,
+        setTimeout: (run: () => void, ms: number) => setTimeout(run, ms === 5_000 ? 0 : ms),
+      });
+    const failed: [string, unknown] = ["error", { message: "The AI service is unavailable." }];
+
+    it("does not ask again once text of the answer has arrived, because each attempt is paid for", async () => {
+      await startWithConfig(
+        { greeting: "Hi" },
+        { answers: { "/api/chat": chatAnswer(["token", { content: "We sell" }], failed) } },
+      );
+      skipWaits();
+
+      typeMessage("What do you sell?");
+      await vi.waitFor(() => expect(find("lead-form")).not.toBeNull());
+
+      expect(requestsTo("/api/chat")).toHaveLength(1);
+      expect(bubbles("assistant")).toEqual(["Hi", UNAVAILABLE]);
+      expect(find("input")!.disabled).toBe(false);
+    });
+
+    it("asks again when it failed before any text, and shows the answer", async () => {
+      const chatAnswers = [chatAnswer(failed), chatAnswer(["token", { content: "We sell tea" }], ["done", {}])];
+      await startWithConfig({ greeting: "Hi" }, { answers: { "/api/chat": () => chatAnswers.shift()!() } });
+      skipWaits();
+
+      typeMessage("What do you sell?");
+      await vi.waitFor(() => expect(bubbles("assistant")).toEqual(["Hi", "We sell tea"]));
+
+      expect(requestsTo("/api/chat")).toHaveLength(2);
+      expect(find("lead-form")).toBeNull();
+    });
+
+    it("gives up after three more attempts without any text", async () => {
+      await startWithConfig({ greeting: "Hi" }, { answers: { "/api/chat": chatAnswer(failed) } });
+      skipWaits();
+
+      typeMessage("What do you sell?");
+      await vi.waitFor(() => expect(find("lead-form")).not.toBeNull());
+
+      expect(requestsTo("/api/chat")).toHaveLength(4);
+      expect(bubbles("assistant")).toEqual(["Hi", UNAVAILABLE]);
+    });
+  });
+
   it("shows every text as text, never as HTML", async () => {
     await startWithConfig(
       { greeting: `Hi ${HTML}`, suggestedQuestions: [`Ask ${HTML}`], siteName: `Shop ${HTML}` },

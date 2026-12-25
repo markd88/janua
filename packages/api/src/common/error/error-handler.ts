@@ -1,6 +1,7 @@
 import type { Context, Env, Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { ZodError } from "zod";
+import { loggedPath } from "../http/request-logging.js";
 import { AppError, BadRequestError, NotFoundError, type ApiErrorBody } from "./app-error.js";
 
 /** Makes every failed request answer with `{ error: { code, message } }`. */
@@ -40,7 +41,7 @@ function logUnhandledError(c: Context, error: Error): void {
       level: "error",
       event: "server.unhandled_error",
       method: c.req.method,
-      path: c.req.path,
+      path: loggedPath(c),
       error: error.message,
       stack: error.stack,
     }),

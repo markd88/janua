@@ -256,3 +256,24 @@ it.each([
   expect(JSON.parse(text)).toMatchObject({ error: { code: "SERVER_ERROR" } });
   expect(text).not.toMatch(/sql|table|daily_counts|knowledge_match|unanswered/i);
 });
+
+it.each([
+  ["deleted", 204, adminHeaders()],
+  ["refused", 401, undefined],
+  ["broken", 500, adminHeaders()],
+])("keeps the ID, which comes from the words of the question, out of the log: %s", async (_, status, headers) => {
+  const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+  const errorLog = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  ({ app, db } = createTestApp({ requestLogging: true, now: () => new Date("2026-01-31T12:00:00Z") }));
+  ask("2026-01-31", "hash_of_the_words", 1);
+  if (status === 500) db.$client.exec("DROP TABLE unanswered_questions");
+
+  const response = await app.request(`${QUESTIONS}/hash_of_the_words`, { method: "DELETE", headers });
+
+  expect(response.status).toBe(status);
+  expect(JSON.parse(log.mock.calls.at(-1)?.[0] as string)).toMatchObject({ path: `${QUESTIONS}/:id`, status });
+  expect(JSON.stringify([log.mock.calls, errorLog.mock.calls])).not.toContain("hash_of_the_words");
+  // Any other path is logged as it is: the ID of a lead says nothing by itself.
+  await app.request("/api/admin/leads/lead_1", { method: "DELETE", headers: adminHeaders() });
+  expect(JSON.parse(log.mock.calls.at(-1)?.[0] as string)).toMatchObject({ path: "/api/admin/leads/lead_1" });
+});

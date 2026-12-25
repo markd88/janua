@@ -46,6 +46,7 @@ To add a technical setting: extend `envSchema` and the result of `loadConfig` in
 
 - **Plain text is only for the person starting the server**: the banner in `site/first-run-service.ts`, the address the server listens on, the warning about the development site token in `site/site-service.ts`, and the configuration and database errors that stop startup.
 - **Log a failure that you catch and handle** with `logFailure` from `common/error/log-failure.ts`, because the request line shows a success. It records the error's type, status and code, and leaves out the message, which can quote a visitor.
+- **Log a path with `loggedPath`** from `common/http/request-logging.ts`, not `c.req.path`. If the path of a route says something that must not be in the log, give the route `createPatternLoggingMiddleware` in `app.ts`: its lines then have the pattern. `/api/admin/unanswered-questions/:id` has it, because the ID is a hash of what a visitor wrote.
 - **Never log secrets or what visitors write.** Log where a password came from, as above, not the password. The agent trace is off by default, and records messages and prompts only with `JANUA_AGENT_TRACE_RAW`.
 
 ## Tests

@@ -10,7 +10,7 @@ Each version begins with "What you must do". When you upgrade, read that part of
 - Janua now records how long answers take, as sums for each day. There is no entry for each answer, and nothing about a visitor.
 - **Janua now stores questions that your knowledge has no answer for, for 30 days, without who asked.** It stores the text, the day and how often it was asked: no conversation, visitor, address or time. Web addresses, and what looks like an email address or a number of seven digits or more, are hidden before anything is stored. A name cannot be recognised, so a question can hold one. Questions are deleted after 30 days, also with `JANUA_CONVERSATION_CLEANUP_ENABLED=false`. A backup keeps those that were there when you made it.
 - Janua now counts which FAQ, page or text fitted each answered question best, for each day, and keeps these counts for 90 days. If you delete the FAQ or the source, its counts and its name stay until then.
-- New in the Admin API: `GET /api/admin/insights` gives the conversations, new leads and forms of the last 7, 30 or 90 days, and what questions matched most. `GET /api/admin/unanswered-questions` lists the questions without an answer, and `DELETE /api/admin/unanswered-questions/{id}` deletes one from every day.
+- New in the Admin API: `GET /api/admin/insights` gives the conversations, new leads and forms of the last 7, 30 or 90 days, and what questions matched most. `GET /api/admin/unanswered-questions` lists the questions without an answer, and `DELETE /api/admin/unanswered-questions/{id}` deletes one from every day. The log has the path of such a deletion without the ID, which is made from the words of the question.
 - `GET /api/admin/model-status` gives the failed requests to the model by reason, and how long answers took, for the same periods.
 - `GET /api/admin/leads/failed-deliveries` lists the leads that could not be sent, with the reason, how often each was tried and when last. For leads from before this version, the number and the time are `null`: not known.
 - A source in `GET /api/admin/knowledge-sources` has `readFailure`: why its last reading failed, also while the passages of an earlier one are still in use.
@@ -25,6 +25,9 @@ Each version begins with "What you must do". When you upgrade, read that part of
 
 - **An answer that the model service breaks off is no longer taken for a complete one.** If the service reports an error in the middle of an answer, or stops without saying that it has finished, the visitor now sees that the assistant is unavailable, as for any other failure. Such an answer is not saved, and counts as a failed request. A provider with an interface like OpenAI's has to end an answer with `[DONE]` or a `finish_reason`.
 - Answers from providers that end their lines with CRLF are no longer empty.
+- **The chat widget no longer asks again for an answer that broke off after its first words.** Each attempt is paid for, and the limit of answers per day does not count failed ones. The visitor now sees at once that the assistant cannot answer, with the form. When the assistant fails before the first word, the widget still tries up to three more times.
+- The connection to the model service is closed when an answer fails, also if the service keeps it open.
+- **No answer of the Admin API gives an address for leads that a very early version stored with a failed delivery.** `lastNotifyError` is then "The reason is not known".
 
 ## 0.2.0 (2026-12-24)
 

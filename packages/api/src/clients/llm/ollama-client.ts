@@ -48,27 +48,32 @@ export class OllamaClient implements LlmClient {
     const decoder = new TextDecoder();
     let buffer = "";
 
-    while (true) {
-      const { done, value } = await reader.read();
-      buffer += decoder.decode(value, { stream: !done });
-      const lines = buffer.split("\n");
-      // The last line may have no line break.
-      buffer = done ? "" : (lines.pop() ?? "");
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        buffer += decoder.decode(value, { stream: !done });
+        const lines = buffer.split("\n");
+        // The last line may have no line break.
+        buffer = done ? "" : (lines.pop() ?? "");
 
-      for (const line of lines) {
-        if (!line.trim()) continue;
-        const parsed = JSON.parse(line) as { message?: { content?: string }; done?: boolean; error?: unknown };
-        // With status 200, because the answer had begun.
-        if (parsed.error) throw new LlmStreamError("Ollama reported an error during its answer");
-        if (parsed.message?.content) {
-          yield { content: parsed.message.content, done: false };
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          const parsed = JSON.parse(line) as { message?: { content?: string }; done?: boolean; error?: unknown };
+          // With status 200, because the answer had begun.
+          if (parsed.error) throw new LlmStreamError("Ollama reported an error during its answer");
+          if (parsed.message?.content) {
+            yield { content: parsed.message.content, done: false };
+          }
+          if (parsed.done) {
+            yield { content: "", done: true };
+            return;
+          }
         }
-        if (parsed.done) {
-          yield { content: "", done: true };
-          return;
-        }
+        if (done) throw new LlmStreamError("Ollama's answer ended too early");
       }
-      if (done) throw new LlmStreamError("Ollama's answer ended too early");
+    } finally {
+      // Otherwise a provider that keeps the connection open after an error would hold it. Fails if the stream did.
+      void reader.cancel().catch(() => undefined);
     }
   }
 

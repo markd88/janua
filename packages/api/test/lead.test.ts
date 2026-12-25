@@ -603,10 +603,14 @@ describe("Admin lead notifications", () => {
   });
 
   it("answers 409 when no address is configured, and leaves the lead as it is", async () => {
-    const { app, db } = createAppWithLeads([{ id: "lead_1", notificationStatus: "failed", lastNotifyError: "Before" }]);
+    const { app, db } = createAppWithLeads([
+      { id: "lead_1", notificationStatus: "failed", lastNotifyError: "Webhook delivery failed: HTTP 404" },
+    ]);
 
     await expect(resend(app, "lead_1")).resolves.toMatchObject({ status: 409, body: { error: { code: "CONFLICT" } } });
-    expect(createLeadDao(db).list()).toMatchObject([{ notificationStatus: "failed", lastNotifyError: "Before" }]);
+    expect(createLeadDao(db).list()).toMatchObject([
+      { notificationStatus: "failed", lastNotifyError: "Webhook delivery failed: HTTP 404" },
+    ]);
   });
 
   it.each([

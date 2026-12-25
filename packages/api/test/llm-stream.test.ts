@@ -46,6 +46,13 @@ describe("the stream of a model provider", () => {
       ['data: {"choices":[{"delta":{"content":"Hello"}}],"error":null}\n\n', "data: [DONE]\n\n"],
     ],
     ["OpenAI, with CRLF", openAi, [sse("Hel"), sse("lo"), "data: [DONE]\n\n"].map(withCrlf)],
+    [
+      "OpenAI, with a cut event after the finish reason",
+      openAi,
+      [sse("Hello"), 'data: {"choices":[{"finish_reason":"stop"}]}\n\n', 'data: {"choices":[],"usage":{"total_to'],
+    ],
+    ["OpenAI, with something else after its last line", openAi, [sse("Hello"), "data: [DONE]\n\n", "data: bye"]],
+    ["OpenAI, with a space after its last line", openAi, [sse("Hello"), "data: [DONE] "]],
     ["Ollama", ollama, [line("Hel"), line("lo"), '{"done":true}\n']],
     ["Ollama, without a line break at the end", ollama, [line("Hello"), '{"done":true}']],
   ])("is complete: %s", async (_, client, pieces) => {
@@ -57,7 +64,22 @@ describe("the stream of a model provider", () => {
   describe.each([
     ["OpenAI, an error", openAi, [sse("Hel"), `data: ${ERROR}\n\n`, "data: [DONE]\n\n"]],
     ["OpenAI, an error at the very end", openAi, [sse("Hel"), `data: ${ERROR}`]],
+    [
+      "OpenAI, an error as the finish reason",
+      openAi,
+      [
+        sse("Hel"),
+        'data: {"choices":[{"delta":{"content":""},"finish_reason":"error","error":{"message":"sk-secret"}}]}\n\n',
+        "data: [DONE]\n\n",
+      ],
+    ],
+    [
+      "OpenAI, an error in place of a piece",
+      openAi,
+      [sse("Hel"), 'data: {"object":"error","message":"sk-secret","code":50001}\n\n', "data: [DONE]\n\n"],
+    ],
     ["OpenAI, no end", openAi, [sse("Hel")]],
+    ["OpenAI, cut in the middle of a piece", openAi, [sse("Hel"), 'data: {"choices":[{"delta":{"content":"sk-secret']],
     ["OpenAI, nothing at all", openAi, []],
     ["Ollama, an error", ollama, [line("Hel"), '{"error":"sk-secret ran out of memory"}\n', '{"done":true}\n']],
     ["Ollama, an error at the very end", ollama, [line("Hel"), '{"error":"sk-secret ran out of memory"}']],
@@ -93,5 +115,23 @@ describe("the stream of a model provider", () => {
       expect(db.$client.prepare("SELECT * FROM answer_times").all()).toEqual([]);
       expect(errorLog.mock.calls.join()).not.toContain("sk-secret");
     });
+  });
+
+  it.each([
+    ["OpenAI", openAi, [sse("Hel"), `data: ${ERROR}\n\n`]],
+    ["Ollama", ollama, [line("Hel"), '{"error":"out of memory"}\n']],
+  ])("is given up after an error, also when the provider keeps it open: %s", async (_, client, pieces) => {
+    const cancel = vi.fn();
+    const body = new ReadableStream({
+      start(controller) {
+        for (const piece of pieces) controller.enqueue(encoder.encode(piece));
+      },
+      cancel,
+    });
+    vi.stubGlobal("fetch", async () => new Response(body));
+
+    await expect(read(client)).rejects.toMatchObject({ name: "LlmStreamError" });
+
+    expect(cancel).toHaveBeenCalledTimes(1);
   });
 });

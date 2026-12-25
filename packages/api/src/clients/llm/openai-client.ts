@@ -19,6 +19,12 @@ export interface OpenAiClientOptions {
   embeddingModel?: string;
 }
 
+interface StreamEvent {
+  object?: string;
+  choices?: Array<{ delta?: { content?: string }; finish_reason?: string | null; error?: unknown }>;
+  error?: unknown;
+}
+
 export class OpenAiClient implements LlmClient {
   readonly embeddingModel: string;
 
@@ -44,37 +50,36 @@ export class OpenAiClient implements LlmClient {
     let buffer = "";
     let isComplete = false;
 
-    while (true) {
-      const { done, value } = await reader.read();
-      buffer += decoder.decode(value, { stream: !done });
-      const events = buffer.split(/\r?\n\r?\n/);
-      // The last event may have no empty line after it.
-      buffer = done ? "" : (events.pop() ?? "");
+    try {
+      reading: while (true) {
+        const { done, value } = await reader.read();
+        buffer += decoder.decode(value, { stream: !done });
+        const events = buffer.split(/\r?\n\r?\n/);
+        // The last event may have no empty line after it. Then it can also be cut off.
+        buffer = events.pop() ?? "";
+        const leftover = done ? readEvent(buffer, { mayBeCut: true }) : undefined;
 
-      for (const event of events) {
-        const data = event
-          .split(/\r?\n/)
-          .filter((line) => line.startsWith("data:"))
-          .map((line) => line.replace(/^data:\s*/, ""))
-          .join("");
-        if (data === "[DONE]") isComplete = true;
-        if (!data || data === "[DONE]") continue;
-
-        const parsed = JSON.parse(data) as {
-          choices?: Array<{ delta?: { content?: string }; finish_reason?: string | null }>;
-          error?: unknown;
-        };
-        // With status 200, because the answer had begun.
-        if (parsed.error) throw new LlmStreamError("OpenAI reported an error during its answer");
-        const choice = parsed.choices?.[0];
-        // Not every compatible provider ends with [DONE].
-        if (choice?.finish_reason) isComplete = true;
-        const content = choice?.delta?.content;
-        if (content) {
-          yield { content, done: false };
+        for (const event of [...events.map((text) => readEvent(text)), leftover]) {
+          if (!event) continue;
+          if (event === "[DONE]") {
+            isComplete = true;
+            break reading;
+          }
+          const choice = event.choices?.[0];
+          // With status 200, because the answer had begun.
+          if (event.error || event.object === "error" || choice?.error || choice?.finish_reason === "error") {
+            throw new LlmStreamError("OpenAI reported an error during its answer");
+          }
+          // Not every compatible provider ends with [DONE].
+          if (choice?.finish_reason) isComplete = true;
+          const content = choice?.delta?.content;
+          if (content) yield { content, done: false };
         }
+        if (done) break;
       }
-      if (done) break;
+    } finally {
+      // Otherwise a provider that keeps the connection open after an error would hold it. Fails if the stream did.
+      void reader.cancel().catch(() => undefined);
     }
     if (!isComplete) throw new LlmStreamError("OpenAI's answer ended too early");
 
@@ -111,6 +116,23 @@ export class OpenAiClient implements LlmClient {
     const { status } = response;
     const { suffix, code } = await readErrorResponse(response);
     throw new LlmRequestError(`OpenAI request failed: ${status}${suffix}`, { status, code });
+  }
+}
+
+/** Undefined for an event without data, and for one that is cut off. */
+function readEvent(text: string, { mayBeCut = false } = {}): StreamEvent | "[DONE]" | undefined {
+  const data = text
+    .split(/\r?\n/)
+    .filter((line) => line.startsWith("data:"))
+    .map((line) => line.slice("data:".length).trim())
+    .join("");
+  if (!data) return undefined;
+  if (data === "[DONE]") return data;
+  try {
+    return JSON.parse(data) as StreamEvent;
+  } catch (error) {
+    if (mayBeCut) return undefined;
+    throw error;
   }
 }
 

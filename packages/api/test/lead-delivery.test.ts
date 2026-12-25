@@ -1020,6 +1020,33 @@ describe("The deliveries that have failed", () => {
     expect(JSON.stringify(failed) + errorLog.mock.calls.join()).not.toMatch(/hooks\.example|s3cr3t|invalid_token/);
   });
 
+  it.each(["failed", "pending"])("gives no answer with an old reason that quotes the address: %s", async (status) => {
+    const secret = "https://hooks.example/services/T0/B0/s3cr3t";
+    const { app, db } = createDeliveryApp(failWith());
+    db.$client
+      .prepare(
+        `INSERT INTO leads (id, name, message, source, status, notification_status, last_notify_error, created_at)
+         VALUES ('old', 'Old', '', 'janua-widget', 'new', ?, ?, '2025-12-22T00:00:00.000Z')`,
+      )
+      .run(status, `Failed to parse URL from ${secret}`);
+    const ask = async (path: string, init: RequestInit = {}) =>
+      (await app.request(`/api/admin/leads${path}`, { ...init, headers: adminHeaders() })).text();
+
+    const list = await ask("");
+    const answers = [
+      list,
+      await ask("/failed-deliveries"),
+      await ask("/export"),
+      await ask("/old/status", { method: "PATCH", body: JSON.stringify({ status: "contacted" }) }),
+    ];
+
+    expect((JSON.parse(list) as Page<LeadRecord>).items).toMatchObject([
+      { name: "Old", notificationStatus: status, lastNotifyError: "The reason is not known" },
+    ]);
+    expect(JSON.parse(answers[3])).toMatchObject({ lead: { status: "contacted" } });
+    expect(answers.join()).not.toMatch(/hooks\.example|s3cr3t/);
+  });
+
   it("keeps the attempts out of the lead", async () => {
     muteErrorLog();
     const notify = failWith(http(404));

@@ -320,6 +320,11 @@ class JanuaWidget {
           this.showLeadForm(message);
         }
         if (event.event === "error") {
+          // The answer broke off. Each attempt is paid for, and the merchant's daily limit does not count it.
+          if (content) {
+            this.showUnavailable(message, assistantBubble);
+            return;
+          }
           throw new Error(
             safeJson<{ message: string }>(event.data, {
             message: "The AI service is unavailable.",
@@ -333,9 +338,7 @@ class JanuaWidget {
       }
     } catch (error) {
       if (isAbortError(error)) {
-        assistantBubble.removeAttribute("aria-label");
-        assistantBubble.textContent = ASSISTANT_UNAVAILABLE_MESSAGE;
-        this.showLeadForm(message);
+        this.showUnavailable(message, assistantBubble);
         return;
       }
       await this.retryOrFail(message, assistantBubble, attempt);
@@ -348,15 +351,20 @@ class JanuaWidget {
     // The links of an answer that is being asked for again must not stay under what replaces it.
     this.showSources(assistantBubble, { content: "" });
     if (attempt >= MAX_AUTO_RETRIES) {
-      assistantBubble.removeAttribute("aria-label");
-      assistantBubble.textContent = ASSISTANT_UNAVAILABLE_MESSAGE;
-      this.showLeadForm(message);
+      this.showUnavailable(message, assistantBubble);
       return;
     }
     this.showTypingIndicator(assistantBubble);
     await delay(RETRY_DELAY_MS);
     this.showTypingIndicator(assistantBubble);
     await this.streamAssistant(message, assistantBubble, attempt + 1);
+  }
+
+  /** In place of the answer, and of any part of it that has arrived. */
+  private showUnavailable(message: string, assistantBubble: HTMLDivElement): void {
+    assistantBubble.removeAttribute("aria-label");
+    assistantBubble.textContent = ASSISTANT_UNAVAILABLE_MESSAGE;
+    this.showLeadForm(message);
   }
 
   /** Lists the pages an answer came from under its bubble, in place of any that were listed there. */

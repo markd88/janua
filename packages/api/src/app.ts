@@ -27,7 +27,7 @@ import { createApiRouter } from "./common/http/api-router.js";
 import { createBodyLimitMiddleware } from "./common/http/body-limit.js";
 import { createPublicCorsMiddleware } from "./common/http/cors.js";
 import { createRateLimitMiddleware } from "./common/http/rate-limit.js";
-import { createRequestLoggingMiddleware } from "./common/http/request-logging.js";
+import { createPatternLoggingMiddleware, createRequestLoggingMiddleware } from "./common/http/request-logging.js";
 import { createSecurityHeadersMiddleware } from "./common/http/security-headers.js";
 import { AgentTraceLogger } from "./common/trace/agent-trace.js";
 import { createConversationApi } from "./conversation/conversation-api.js";
@@ -237,6 +237,8 @@ export function createApp(dependencies: AppDependencies, services = createServic
   const app = createApiRouter();
   registerErrorHandler(app);
   if (requestLogging) app.use("*", createRequestLoggingMiddleware());
+  // The ID is a hash of the visitor's words, so whoever has the log could check a guess.
+  app.use("/api/admin/unanswered-questions/:id", createPatternLoggingMiddleware());
   app.use(
     "*",
     createSecurityHeadersMiddleware({
