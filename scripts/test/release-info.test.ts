@@ -1,9 +1,9 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, onTestFinished } from "vitest";
-import { releaseInfo } from "../release-info.js";
+import { releaseAction, releaseInfo } from "../release-info.js";
 
 const CHANGELOG = `# Changelog
 
@@ -74,6 +74,84 @@ describe("releaseInfo", () => {
       "- See [before](https://github.com/markd88/janua/blob/v0.2.0/CHANGELOG.md#010-2026-12-01).",
     );
   });
+
+  const notesOf = (section: string, after = "") =>
+    info({ changelog: `## 0.2.0 (2026-12-24)\n\n${section}\n\n## 0.1.10 (2026-12-01)\n\n- Older.\n${after}` }).notes;
+  const files = "https://github.com/markd88/janua/blob/v0.2.0";
+
+  it.each(["0.2.0 (unreleased)", "0.2.0", "0.2.0 (2026-12-24) and more", "0.2.0 (24.12.2026)"])(
+    "refuses the heading %s, which has no date or more than that",
+    (heading) => {
+      expect(() => info({ changelog: `## ${heading}\n\n- New.\n` })).toThrow(/## 0\.2\.0 \(YYYY-MM-DD\)/);
+    },
+  );
+
+  it("refuses a section that has only headings", () => {
+    expect(() => notesOf("### What you must do\n\n### Fixed")).toThrow(/CHANGELOG\.md is empty/);
+  });
+
+  it.each(["```", "~~~~"])("does not end the notes, or change a link, within a code block of %s", (fence) => {
+    const section = `- Before.\n\n${fence}md\n## 0.1.0 (2026-01-01)\n[a](./b.md) [c](http://)\n${fence}\n\n- After.`;
+
+    expect(notesOf(section)).toBe(section);
+  });
+
+  it("refuses a code block that does not end, which would hide the next version", () => {
+    expect(() => notesOf("```\ncode")).toThrow(/code block.*not closed/);
+  });
+
+  it("leaves a link in inline code as it is", () => {
+    expect(notesOf("- Write `[a](./b.md)`, not [a](./b.md).")).toBe(`- Write \`[a](./b.md)\`, not [a](${files}/b.md).`);
+  });
+
+  it("takes a link that begins with a slash as one from the top of the repository", () => {
+    expect(notesOf("- See [x](/docs/x.md#y).")).toBe(`- See [x](${files}/docs/x.md#y).`);
+  });
+
+  it("treats a link by reference like any other, wherever its address stands", () => {
+    const notes = notesOf(
+      "- See [x][guide], [y] and [z].\n\n[y]: ./docs/y.md",
+      "\n[Guide]: /docs/x.md\n[other]: ./o.md\n",
+    );
+
+    expect(notes).toBe(`- See [x][guide], [y] and [z].\n\n[y]: ${files}/docs/y.md\n\n[Guide]: ${files}/docs/x.md`);
+  });
+
+  it.each(["[a](http://)", "[a]: http://"])("names the link %s, which leads nowhere", (link) => {
+    expect(() => notesOf(`- Text\n\n${link}`)).toThrow(/CHANGELOG\.md.*"http:\/\/"/);
+  });
+});
+
+describe("releaseAction", () => {
+  const name = "ghcr.io/markd88/janua:0.2.0";
+  const sha = "a".repeat(40);
+  const other = "b".repeat(40);
+  const action = (published: Record<string, string>, isReleased = false) =>
+    releaseAction({ tag: "v0.2.0", sha, isReleased, name, published: new Map(Object.entries(published)) });
+
+  it("proceeds when nothing is published, or only images of this commit for one architecture", () => {
+    expect(action({})).toBe("proceed");
+    expect(action({ [`${name}-amd64`]: sha, [`${name}-arm64`]: sha })).toBe("proceed");
+  });
+
+  it("heals a run that published the image of this commit and no release", () => {
+    expect(action({ [name]: sha, [`${name}-amd64`]: sha })).toBe("heal");
+  });
+
+  it("refuses a version that has a release, also for the same commit", () => {
+    expect(() => action({}, true)).toThrow(/v0\.2\.0 already has a release.*new patch version/);
+    expect(() => action({ [name]: sha }, true)).toThrow(/already has a release/);
+  });
+
+  it.each([name, `${name}-arm64`])("refuses to replace %s of another commit, and says what to do", (existing) => {
+    expect(() => action({ [existing]: other })).toThrow(
+      new RegExp(`${existing} .*${other}.*${sha}.*never replaced.*new patch version`),
+    );
+  });
+
+  it("refuses to replace an image that does not say its commit", () => {
+    expect(() => action({ [name]: "" })).toThrow(/unknown commit.*never replaced/);
+  });
 });
 
 describe("the command", () => {
@@ -123,5 +201,80 @@ describe("the command", () => {
     execFileSync("git", ["clone", "--quiet", "--depth", "1", `file://${repo}`, shallow]);
 
     expect(run(shallow, "v0.2.0")).toMatchObject({ status: 1, stderr: expect.stringContaining("fetch-depth: 0") });
+  });
+
+  describe("--check", () => {
+    const IMAGE = "ghcr.io/markd88/janua";
+    const sha = "a".repeat(40);
+    const configOf = (revision: string) => ({
+      config: { Labels: { "org.opencontainers.image.revision": revision } },
+    });
+
+    /** Runs the check with a `gh` and a `docker` that answer from files. An image without an answer is not found. */
+    function check(
+      { releases = "", images = {}, error }: { releases?: string; images?: Record<string, unknown>; error?: string },
+      ...args: string[]
+    ) {
+      const { folder, repo } = createRepository();
+      const bin = join(folder, "bin");
+      mkdirSync(bin);
+      writeFileSync(join(folder, "releases"), releases);
+      for (const [name, image] of Object.entries(images)) {
+        writeFileSync(join(folder, name.replaceAll("/", "_")), JSON.stringify(image));
+      }
+      const fakes = {
+        gh: `cat "${folder}/releases"`,
+        docker: `for name; do :; done
+file="${folder}/$(printf %s "$name" | tr / _)"
+if [ -f "$file" ]; then cat "$file"; else echo "ERROR: ${error ?? "$name: not found"}" >&2; exit 1; fi`,
+      };
+      for (const [name, script] of Object.entries(fakes)) {
+        writeFileSync(join(bin, name), `#!/bin/sh\n${script}\n`);
+        chmodSync(join(bin, name), 0o755);
+      }
+      const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, GITHUB_SHA: sha };
+      const script = join(repo, "scripts/release-info.ts");
+      return spawnSync(process.execPath, [script, "v0.2.0", "--check", ...args], { encoding: "utf8", env });
+    }
+
+    it("proceeds when there is neither a release nor an image", () => {
+      expect(check({ releases: "v0.1.10\nv0.2.01\n" }, IMAGE, "amd64")).toMatchObject({
+        status: 0,
+        stdout: "action=proceed\n",
+      });
+    });
+
+    it("heals with the image of this commit, which holds one configuration for each architecture", () => {
+      const images = { [`${IMAGE}:0.2.0`]: { "linux/amd64": configOf(sha), "linux/arm64": configOf(sha) } };
+
+      expect(check({ images }, IMAGE, "amd64", "arm64").stdout).toBe("action=heal\n");
+    });
+
+    it("refuses an image of another commit, for one architecture or in one of several", () => {
+      const other = "b".repeat(40);
+      const single = check({ images: { [`${IMAGE}:0.2.0-arm64`]: configOf(other) } }, IMAGE, "amd64", "arm64");
+      const mixed = { "linux/amd64": configOf(sha), "linux/arm64": configOf(other) };
+
+      expect(single).toMatchObject({ status: 1, stdout: "", stderr: expect.stringContaining(other) });
+      expect(check({ images: { [`${IMAGE}:0.2.0`]: mixed } }, IMAGE)).toMatchObject({ status: 1, stdout: "" });
+    });
+
+    it("refuses an image without labels", () => {
+      const result = check({ images: { [`${IMAGE}:0.2.0`]: { config: {} } } }, IMAGE);
+
+      expect(result).toMatchObject({ status: 1, stderr: expect.stringContaining("unknown commit") });
+    });
+
+    it("refuses a version with a release, without a look at the images when none is named", () => {
+      const result = check({ releases: "v0.3.0\nv0.2.0\n", error: "must not be asked" });
+
+      expect(result).toMatchObject({ status: 1, stderr: expect.stringContaining("already has a release") });
+    });
+
+    it("stops when the registry cannot say whether the image is there", () => {
+      const result = check({ error: "failed to authorize: 403 Forbidden" }, IMAGE);
+
+      expect(result).toMatchObject({ status: 1, stdout: "", stderr: expect.stringContaining("403 Forbidden") });
+    });
   });
 });

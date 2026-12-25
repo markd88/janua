@@ -46,4 +46,35 @@ describe("the workflows", () => {
     for (const step of publishing.slice(0, 2)) expect(step).toContain("if: github.event_name == 'push'");
     expect(release).toMatch(/\n {2}publish:\n {4}if: github\.event_name == 'push'\n/);
   });
+
+  it("say in each published image which commit it is from", () => {
+    const release = read(".github/workflows/release.yml");
+
+    expect(release).toContain('--label "org.opencontainers.image.revision=$GITHUB_SHA"');
+  });
+
+  it("check what is published right before they push an image or give it a name", () => {
+    const steps = read(".github/workflows/release.yml").split(/\n {6}- /);
+    const before = (command: string) => steps[steps.findIndex((step) => step.includes(command)) - 1];
+
+    for (const command of ["docker push", "imagetools create"]) expect(before(command)).toContain('--check "$IMAGE"');
+  });
+
+  it("cancel the checks of the same event and branch only", () => {
+    const group = /group: (ci-.+)/.exec(read(".github/workflows/ci.yml"))![1]!;
+    const groupOf = (workflow: string, event_name: string, ref: string) =>
+      group.replace(/\$\{\{ github\.(\w+) \}\}/g, (_, key: string) => ({ workflow, event_name, ref })[key]!);
+    const release = groupOf("Release", "push", "refs/tags/v0.2.0");
+
+    expect(group).toMatch(/github\.ref \}\}$/);
+    // A rehearsal that was started with `--ref v0.2.0`.
+    expect(groupOf("Release", "workflow_dispatch", "refs/tags/v0.2.0")).not.toBe(release);
+    expect(groupOf("CI", "push", "refs/tags/v0.2.0")).not.toBe(release);
+    // Without anything that differs between two pushes, the later one takes the place of the earlier one.
+    expect(group.match(/\$\{\{ [^}]+ \}\}/g)).toEqual([
+      "${{ github.workflow }}",
+      "${{ github.event_name }}",
+      "${{ github.ref }}",
+    ]);
+  });
 });

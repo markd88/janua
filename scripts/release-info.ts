@@ -1,12 +1,15 @@
 // What a release is called and says. `.github/workflows/release.yml` publishes what this prints.
 // Usage: node scripts/release-info.ts <tag> [--notes]
+//        node scripts/release-info.ts <tag> --check [<image> [<architecture>...]]
+// The second asks GitHub and the registry whether the version may be published. It needs `gh`, `docker` and GITHUB_SHA.
 // Node.js runs this file as it is and before anything is installed: no packages, and only types that can be stripped.
 
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const REPOSITORY_URL = "https://github.com/markd88/janua";
+const ROOT = join(import.meta.dirname, "..");
 
 export interface ReleaseInfo {
   /** Without the `v`. */
@@ -55,22 +58,166 @@ function isLater(a: Version, b: Version): boolean {
   return (a[0] - b[0] || a[1] - b[1] || a[2] - b[2]) > 0;
 }
 
-function notesOf(version: string, tag: string, changelog: string): string {
-  const [, ...sections] = `\n${changelog}`.split("\n## ");
-  const section = sections.find((text) => text.startsWith(`${version} (`));
-  if (!section) throw new Error(`CHANGELOG.md has no section "## ${version} (<date>)"`);
+type Line = { text: string; isCode: boolean };
 
-  const notes = section.split("\n").slice(1).join("\n").trim();
-  if (!notes) throw new Error(`The section of ${version} in CHANGELOG.md is empty`);
-
-  // A complete address stays as it is.
-  const changelogUrl = `${REPOSITORY_URL}/blob/${tag}/CHANGELOG.md`;
-  return notes.replace(/\]\(([^)\s]+)/g, (_link, target: string) => `](${new URL(target, changelogUrl).href}`);
+/** A line in a code block looks like a heading or a link, and is none. */
+function linesOf(markdown: string): Line[] {
+  let fence: string | undefined;
+  const lines = markdown.split(/\r?\n/).map((text) => {
+    if (fence) {
+      const end = text.trim();
+      if (end.startsWith(fence) && end === fence[0]!.repeat(end.length)) fence = undefined;
+      return { text, isCode: true };
+    }
+    // Also in an entry of a list. Text with backticks after it is not a block but inline code.
+    fence = /^\s*(?:(?:[-*+]|\d+[.)])\s+)*(`{3,}(?=[^`]*$)|~{3,})/.exec(text)?.[1];
+    return { text, isCode: fence !== undefined };
+  });
+  if (fence) throw new Error("CHANGELOG.md has a code block that is not closed");
+  return lines;
 }
 
-function main([tag = "", option]: string[]): void {
-  const root = join(import.meta.dirname, "..");
-  const git = (...args: string[]) => execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
+function notesOf(version: string, tag: string, changelog: string): string {
+  const lines = linesOf(changelog);
+  const heading = /^## (\S+) \(\d{4}-\d{2}-\d{2}\)\s*$/;
+  const start = lines.findIndex(({ text, isCode }) => !isCode && heading.exec(text)?.[1] === version);
+  if (start === -1) throw new Error(`CHANGELOG.md has no section "## ${version} (YYYY-MM-DD)"`);
+
+  const length = lines.slice(start + 1).findIndex(({ text, isCode }) => !isCode && text.startsWith("## "));
+  const end = length === -1 ? lines.length : start + 1 + length;
+  const section = lines.slice(start + 1, end);
+  if (section.every(({ text, isCode }) => !isCode && /^(\s*|#+ .*)$/.test(text))) {
+    throw new Error(`The section of ${version} in CHANGELOG.md is empty`);
+  }
+
+  const others = [...lines.slice(0, start), ...lines.slice(end)];
+  const addresses = addressesFor(section, others);
+  const notes = withCompleteLinks(section, tag).trim();
+  return addresses.length > 0 ? `${notes}\n\n${withCompleteLinks(addresses, tag)}` : notes;
+}
+
+/** The lines such as `[guide]: ./docs/guide.md` that the section uses, and that stand elsewhere in the changelog. */
+function addressesFor(section: Line[], others: Line[]): Line[] {
+  const labelOf = ({ text, isCode }: Line) =>
+    isCode ? undefined : /^ {0,3}(\[[^\]]+\]):/.exec(text)?.[1]?.toLowerCase();
+  const known = new Set(section.map(labelOf));
+  const used = section
+    .filter(({ isCode }) => !isCode)
+    .map(({ text }) => text.toLowerCase())
+    .join("\n");
+  return others.filter((line) => {
+    const label = labelOf(line);
+    if (!label || known.has(label) || !used.includes(label)) return false;
+    known.add(label);
+    return true;
+  });
+}
+
+/** Leads every link to the files of the tag, except complete addresses. Code stays as it is. */
+function withCompleteLinks(lines: Line[], tag: string): string {
+  // Inline code first, so that a link in it is not taken for one.
+  const codeOrLink =
+    /(?<!`)(`+)(?!`)(?:(?!\n\s*\n)[^])*?(?<!`)\1(?!`)|(\]\(|^ {0,3}\[(?!\^)[^\]\n]+\]: *)(<[^>\n]*>|[^)\s]+)/gm;
+  const complete = (text: string) =>
+    text.replace(codeOrLink, (match, _ticks, before?: string, target?: string) =>
+      before && target ? before + addressOf(target.replace(/^<|>$/g, ""), tag) : match,
+    );
+
+  const parts: Line[] = [];
+  for (const { text, isCode } of lines) {
+    const last = parts.at(-1);
+    if (last?.isCode === isCode) last.text += `\n${text}`;
+    else parts.push({ text, isCode });
+  }
+  return parts.map(({ text, isCode }) => (isCode ? text : complete(text))).join("\n");
+}
+
+function addressOf(target: string, tag: string): string {
+  const top = `${REPOSITORY_URL}/blob/${tag}`;
+  // As on GitHub, a slash at the beginning is the top of the repository, not of the website.
+  const link = /^\/(?!\/)/.test(target) ? top + target : target;
+  if (!URL.canParse(link, `${top}/CHANGELOG.md`)) {
+    throw new Error(`CHANGELOG.md has a link that leads nowhere: ${JSON.stringify(target)}`);
+  }
+  return new URL(link, `${top}/CHANGELOG.md`).href;
+}
+
+/**
+ * What to do about a version, of which some may be published already. Throws an Error if nothing may be.
+ * - `proceed`: push the images and give them their names.
+ * - `heal`: an earlier run for this commit published the image and then failed. Leave the image as it is, because
+ *   people may have it, and do the rest.
+ */
+export function releaseAction(input: {
+  tag: string;
+  /** The commit that is being released. */
+  sha: string;
+  /** Whether the tag has a release, also a draft: GitHub makes one of a release whose tag was deleted. */
+  isReleased: boolean;
+  /** The name of the image that people use. */
+  name: string;
+  /** The commit of each image that exists, by the name of the image. Empty if the image does not say it. */
+  published: Map<string, string>;
+}): "proceed" | "heal" {
+  const { tag, sha, isReleased, name, published } = input;
+  const advice =
+    "A released version is never replaced. Release a new patch version: raise it in packages/api/package.json, " +
+    "add its section to CHANGELOG.md and push its tag";
+  if (isReleased) throw new Error(`${tag} already has a release, which may be a draft. ${advice}`);
+  for (const [image, revision] of published) {
+    if (revision === sha) continue;
+    const origin = revision ? `commit ${revision}` : "an unknown commit";
+    throw new Error(`${image} is already published, from ${origin}, and this is ${sha}. ${advice}`);
+  }
+  return published.has(name) ? "heal" : "proceed";
+}
+
+/** The commit of an image in the registry. Undefined if there is no such image, empty if it does not say its commit. */
+function publishedRevision(image: string): string | undefined {
+  const args = ["buildx", "imagetools", "inspect", "--format", "{{json .Image}}", image];
+  const { status, stdout, stderr, error } = spawnSync("docker", args, { encoding: "utf8" });
+  if (error) throw error;
+  if (status !== 0) {
+    if (stderr.trimEnd().endsWith(`${image}: not found`)) return undefined;
+    // Not "there is none": pushing could then replace an image that is there.
+    throw new Error(`Could not find out whether ${image} is published: ${stderr.trim()}`);
+  }
+
+  // One configuration, or one for each architecture by its name.
+  type Config = { config?: { Labels?: Record<string, string> } };
+  const answer = JSON.parse(stdout) as Config | Record<string, Config>;
+  const configs = "config" in answer ? [answer as Config] : Object.values(answer as Record<string, Config>);
+  const revisions = new Set(configs.map((image) => image.config?.Labels?.["org.opencontainers.image.revision"] ?? ""));
+  return [...revisions].join(" and ");
+}
+
+function check(tag: string, [image, ...architectures]: string[]): string {
+  const version = parseTag(tag)?.join(".");
+  if (!version) throw new Error(`The tag ${JSON.stringify(tag)} must look like v0.2.0`);
+  const sha = process.env.GITHUB_SHA;
+  if (!sha) throw new Error("GITHUB_SHA must be the commit that is being released");
+
+  const releases = execFileSync(
+    "gh",
+    ["release", "list", "--limit", "1000", "--json", "tagName", "--jq", ".[].tagName"],
+    { cwd: ROOT, encoding: "utf8" },
+  );
+  const name = `${image}:${version}`;
+  const published = new Map<string, string>();
+  for (const candidate of image ? [name, ...architectures.map((arch) => `${name}-${arch}`)] : []) {
+    const revision = publishedRevision(candidate);
+    if (revision !== undefined) published.set(candidate, revision);
+  }
+  return releaseAction({ tag, sha, isReleased: releases.split("\n").includes(tag), name, published });
+}
+
+function main([tag = "", option, ...rest]: string[]): void {
+  if (option === "--check") {
+    console.log(`action=${check(tag, rest)}`);
+    return;
+  }
+
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: ROOT, encoding: "utf8" }).trim();
   // Without all tags, a fix of an old version would become `latest`.
   if (git("rev-parse", "--is-shallow-repository") === "true") {
     throw new Error("This clone may lack tags. Check the repository out with fetch-depth: 0");
@@ -78,8 +225,8 @@ function main([tag = "", option]: string[]): void {
 
   const { version, aliases, notes } = releaseInfo({
     tag,
-    codeVersion: JSON.parse(readFileSync(join(root, "packages/api/package.json"), "utf8")).version,
-    changelog: readFileSync(join(root, "CHANGELOG.md"), "utf8"),
+    codeVersion: JSON.parse(readFileSync(join(ROOT, "packages/api/package.json"), "utf8")).version,
+    changelog: readFileSync(join(ROOT, "CHANGELOG.md"), "utf8"),
     tags: git("tag", "--list").split("\n"),
   });
   console.log(option === "--notes" ? notes : `version=${version}\naliases=${aliases.join(" ")}`);

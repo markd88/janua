@@ -11,8 +11,9 @@ permissions:
   contents: read
 
 concurrency:
-  # With the name of the workflow that calls this one, so that a release and a push do not cancel each other's checks.
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  # With the name and the event of the workflow that calls this one, so that a release, its rehearsal and a push do not
+  # cancel each other's checks.
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

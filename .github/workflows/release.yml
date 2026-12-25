@@ -47,12 +47,7 @@ jobs:
       - name: Refuse a version that is already released
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          released=$(gh release list --limit 1000 --json tagName --jq '.[].tagName')
-          if grep --quiet --line-regexp --fixed-strings "$TAG" <<< "$released"; then
-            echo "::error::$TAG is already released. Use a new version."
-            exit 1
-          fi
+        run: node scripts/release-info.ts "$TAG" --check
 
   checks:
     uses: ./.github/workflows/ci.yml
@@ -78,8 +73,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      # With the commit, so that a later run can tell whether an image is of the same one.
       - name: Build the image
-        run: docker build --build-arg JANUA_RELEASE=true -t "$IMAGE:$VERSION-$ARCH" .
+        run: |
+          docker build --build-arg JANUA_RELEASE=true --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            -t "$IMAGE:$VERSION-$ARCH" .
       - name: Smoke-test the container
         run: ./scripts/docker-smoke-test.sh "$IMAGE:$VERSION-$ARCH" "$VERSION"
       - name: Sign in to the registry
@@ -87,9 +88,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-      # Under a name of its own. The names that people use come last, when both images have passed.
-      - name: Push the image
+      # Again, because this job alone can be run again long after the job `version`.
+      - name: Refuse to replace a version that is published
+        id: check
         if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release-info.ts "$TAG" --check "$IMAGE" "$ARCH" >> "$GITHUB_OUTPUT"
+      # Under a name of its own. The names that people use come last, when both images have passed.
+      # Not on `heal`: the image that people use is there already, and stays.
+      - name: Push the image
+        if: github.event_name == 'push' && steps.check.outputs.action == 'proceed'
         run: docker push "$IMAGE:$VERSION-$ARCH"
 
   publish:
@@ -116,14 +125,26 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      # The token of this job also sees drafts. GitHub makes one of a release whose tag was deleted.
+      - name: Refuse to replace a version that is published
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release-info.ts "$TAG" --check "$IMAGE" amd64 arm64 >> "$GITHUB_OUTPUT"
       - name: Give the images their names
         env:
+          ACTION: ${{ steps.check.outputs.action }}
           VERSION: ${{ steps.info.outputs.version }}
           ALIASES: ${{ steps.info.outputs.aliases }}
         run: |
-          names=(--tag "$IMAGE:$VERSION")
+          names=()
           for alias in $ALIASES; do names+=(--tag "$IMAGE:$alias"); done
-          docker buildx imagetools create "${names[@]}" "$IMAGE:$VERSION-amd64" "$IMAGE:$VERSION-arm64"
+          images=("$IMAGE:$VERSION")
+          if [[ "$ACTION" != heal ]]; then
+            names+=(--tag "$IMAGE:$VERSION")
+            images=("$IMAGE:$VERSION-amd64" "$IMAGE:$VERSION-arm64")
+          fi
+          if (( ${#names[@]} > 0 )); then docker buildx imagetools create "${names[@]}" "${images[@]}"; fi
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
