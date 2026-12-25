@@ -258,6 +258,8 @@ Earlier versions had some of them in the configuration:
 
 **The copy after an upgrade.** `loadConfig` still reads these into `oldSettings`, without checking them against the rules of the Admin, and `createApp` copies them before the background work starts, if the database does not have the row yet. It writes the row in any case, also an empty one, so this happens once: what the merchant saved is never replaced, and an address that was removed does not come back. Each start logs one line `config.moved_to_admin` for each old place that has a value, with the place and `copied`, `ignored` or `invalid`, and never the value. If both the file and the environment have one, only the file's can be copied. A prompt that breaks a rule is left out, with a line of its own, and the others are copied.
 
+`JANUA_VERSION` and `JANUA_BIND_ADDRESS` are for Docker Compose and never reach the server. `JANUA_VERSION` picks the published image, `latest` if it is unset. Compose has one name for the image that it pulls and the one that it builds, so after `docker compose up -d --build`, the build has the name of the release on that machine. The version line tells them apart.
+
 The default model provider is `fake`. It returns a canned reply, so development and tests need no model.
 
 ## Where to go next

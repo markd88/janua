@@ -54,6 +54,8 @@ API tests are in `packages/api/test/`, one file per domain or shared concern. `c
 
 Admin tests are in `packages/admin/test/`. Most render the whole Admin against a fake server: see [frontend structure](frontend-structure.md#tests).
 
+Tests of the scripts are in `scripts/test/`. They copy the script into a temporary folder and put fakes of `docker`, `curl` and others first in `PATH`, so that no test reaches Docker, the network or the `.env` of this folder. `scripts/quickstart.sh` has to run with bash 3.2, which macOS has.
+
 Write tests for:
 
 - **Behaviour a caller can see**: `captures leads`.

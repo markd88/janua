@@ -40,5 +40,11 @@ COPY --from=build /app/packages/widget/dist ./packages/widget/dist
 COPY --from=build /app/packages/admin/dist ./packages/admin/dist
 COPY package.json pnpm-workspace.yaml ./
 RUN mkdir -p /app/data /app/config
+# Only the release workflow sets this. Without it, Janua says that it was built from source.
+ARG JANUA_RELEASE=false
+ENV JANUA_RELEASE=$JANUA_RELEASE
+LABEL org.opencontainers.image.source="https://github.com/markd88/janua" \
+  org.opencontainers.image.description="Self-hosted AI lead capture for your website" \
+  org.opencontainers.image.licenses="MIT"
 EXPOSE 3000
 CMD ["node", "packages/api/dist/server.js"]

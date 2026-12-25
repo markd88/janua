@@ -7,6 +7,8 @@ x-logging: &logging
 
 services:
   app:
+    # The published version, or the one that `docker compose up -d --build` builds from this folder.
+    image: ghcr.io/markd88/janua:${JANUA_VERSION:-latest}
     build: .
     # As the first process of the container, Node.js would not end on a signal that it sends to itself, as it does when
     # it has stopped its work.

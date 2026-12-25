@@ -65,6 +65,8 @@ From a checked-out repo:
 ./scripts/quickstart.sh
 ```
 
+It pulls the published image, and builds Janua from the source in the folder if that fails. With `--build` it always builds, which a fork needs.
+
 Open Admin:
 
 ```text
@@ -340,7 +342,7 @@ A setting is either in the Admin or on the server, never in both:
 The quickstart script sets Janua up with local AI through Ollama. OpenAI is also available when you prefer a hosted model:
 
 ```bash
-JANUA_LLM_PROVIDER=openai OPENAI_API_KEY=sk-... OPENAI_MODEL=gpt-4o-mini docker compose up -d --build
+JANUA_LLM_PROVIDER=openai OPENAI_API_KEY=sk-... OPENAI_MODEL=gpt-4o-mini docker compose up -d
 ```
 
 Without a provider setting, Janua uses `fake`, which returns a canned reply and is only meant for development.

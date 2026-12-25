@@ -16,7 +16,7 @@
     "check:api-client": "pnpm gen:api-client && git diff --exit-code packages/admin/src/api-client && ! git ls-files --others --exclude-standard packages/admin/src/api-client | grep .",
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
-    "test": "pnpm -r test",
+    "test": "pnpm -r test && vitest run --root scripts",
     "check": "pnpm build && pnpm -r --if-present typecheck && pnpm test"
   },
   "devDependencies": {

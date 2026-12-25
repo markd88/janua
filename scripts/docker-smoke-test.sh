@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 #
 # Starts a Janua image with an empty data volume and checks that it serves requests.
-# Usage: scripts/docker-smoke-test.sh <image>
+# Usage: scripts/docker-smoke-test.sh <image> [version]
+# With a version, the image must have that one and say that it is a release.
 
 set -euo pipefail
 
-image="${1:?usage: docker-smoke-test.sh <image>}"
+image="${1:?usage: docker-smoke-test.sh <image> [version]}"
+version="${2:-}"
 name="janua-smoke-$$"
 marker="smoke-marker-$$"
 timeout_seconds=30
@@ -42,6 +44,13 @@ until [[ "$(curl --silent --fail --max-time 2 "$base_url/health" || true)" == '{
   sleep 1
 done
 echo "OK /health"
+
+if [[ -n "$version" ]]; then
+  settings=$(curl --silent --fail --max-time 10 --header "X-API-Key: smoke-test-admin-key" "$base_url/api/admin/settings" || true)
+  [[ "$settings" == *"\"version\":\"$version\""* ]] || fail "the image is not version $version"
+  [[ "$settings" == *'"isRelease":true'* ]] || fail "the image does not say that it is a release"
+  echo "OK version $version"
+fi
 
 for path in /admin /admin/admin.js /api/widget.js; do
   status=$(curl --silent --output /dev/null --max-time 10 --write-out '%{http_code}' "$base_url$path" || true)

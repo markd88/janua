@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 #
 # Interactive Janua quickstart for Docker + Ollama.
+# Usage: scripts/quickstart.sh [--build]
+#
+# It runs the published image, and builds one from this folder if there is none to pull. --build always builds: for
+# changes of your own, and for a fork, which would otherwise run the original.
 #
 
 set -euo pipefail
@@ -15,6 +19,9 @@ fi
 TOTAL_STAGES=7
 _STAGE_INDEX=0
 ENV_FILE="${ENV_FILE:-.env}"
+# The same image as in docker-compose.yml.
+IMAGE_NAME="ghcr.io/markd88/janua"
+BUILD_FROM_SOURCE=false
 WRITTEN_ENV=()
 COMPOSE_AVAILABLE=false
 APP_RESPONDED=false
@@ -138,12 +145,24 @@ show_default_password() {
   printf '  Set JANUA_ADMIN_PASSWORD in %s before others can reach Janua.\n\n' "$ENV_FILE"
 }
 
+# Prints the version that runs, or nothing if it cannot be read.
+running_version() {
+  [[ "$COMPOSE_AVAILABLE" == "true" ]] || return 0
+  # Reads what is in the container, not in this folder, which can have another version.
+  compose --profile ollama exec -T app node -p \
+    'require("/app/packages/api/package.json").version + (process.env.JANUA_RELEASE === "true" ? "" : " (built from source)")' \
+    </dev/null 2>/dev/null || true
+}
+
 finish() {
+  local version
+  version=$(running_version)
   _clear
   printf '\n%s%s  Congratulations, Janua is running%s\n\n' "$BOLD" "$GREEN" "$RESET"
   if (( ${#WRITTEN_ENV[@]} )); then
     note "Updated $ENV_FILE: ${WRITTEN_ENV[*]}"
   fi
+  if [[ -n "$version" ]]; then printf '  Version: %s\n\n' "$version"; fi
   show_default_password
   printf '  Next steps:\n'
   printf '    1. Open Admin and fill in your business info:\n'
@@ -183,6 +202,52 @@ compose() {
 compose_service_running() {
   local service="$1"
   compose --profile ollama ps --status running --services 2>/dev/null | grep -qx "$service"
+}
+
+# Prints the version that Docker Compose uses: from the shell, also if it is empty there, then from the env file.
+wanted_version() {
+  local version
+  if [[ -n "${JANUA_VERSION+set}" ]]; then
+    version="$JANUA_VERSION"
+  else
+    version=$(_existing JANUA_VERSION || true)
+    # Compose takes these off too: a comment, spaces and quotes.
+    version="${version%%[[:space:]]#*}"
+    version="${version//[[:space:]\"\']/}"
+  fi
+  printf '%s' "${version:-latest}"
+}
+
+# Starts the published image, or one built from this folder. Never starts another version than the one asked for.
+start_janua() {
+  local image="$IMAGE_NAME:$JANUA_VERSION" errors reason
+  if [[ "$BUILD_FROM_SOURCE" == "true" ]]; then
+    compose --profile ollama up -d --build
+    return
+  fi
+
+  step "Pulling $image."
+  # Only the errors go to the file, so that the progress stays visible. Not `docker compose pull`: for a service that can
+  # also be built, its exit status does not say clearly that the pull failed.
+  errors=$(mktemp)
+  if docker pull "$image" 2>"$errors"; then
+    rm -f "$errors"
+    compose --profile ollama up -d --no-build
+    return
+  fi
+  reason=$(grep -v '^[[:space:]]*$' "$errors" | tail -n 1 || true)
+  reason="${reason#Error response from daemon: }"
+  rm -f "$errors"
+
+  if [[ "$JANUA_VERSION" == "latest" ]]; then
+    warn "Could not pull $image (${reason:-no reason given}). Building Janua from the source in this folder instead, which takes a few minutes."
+    compose --profile ollama up -d --build
+  elif docker image inspect "$image" >/dev/null 2>&1; then
+    warn "Could not pull $image (${reason:-no reason given}). Starting the copy that is on this machine."
+    compose --profile ollama up -d --no-build
+  else
+    fail "Could not pull $image (${reason:-no reason given}). Correct JANUA_VERSION in $ENV_FILE or in your shell: it is a published version without a v, such as 0.2.0. Or remove it to run the latest version."
+  fi
 }
 
 check_for_updates() {
@@ -430,6 +495,13 @@ verify_app_ready() {
   fail "Janua did not become reachable at $url. Run: docker compose --profile ollama logs app"
 }
 
+for option in "$@"; do
+  case "$option" in
+    --build) BUILD_FROM_SOURCE=true ;;
+    *) fail "Unknown option: $option. Usage: ./scripts/quickstart.sh [--build]" ;;
+  esac
+done
+
 repo_root
 banner
 
@@ -517,15 +589,27 @@ if compose_service_running app && compose_service_running ollama; then
   COMPOSE_AVAILABLE=true
   say "Janua and Ollama containers are already running."
 fi
-say "This runs: docker compose --profile ollama up -d --build"
+# Exported, so that Compose starts exactly the image that is pulled here.
+JANUA_VERSION=$(wanted_version)
+export JANUA_VERSION
+if [[ "$BUILD_FROM_SOURCE" == "true" ]]; then
+  say "This builds Janua from the source in this folder: docker compose --profile ollama up -d --build"
+else
+  say "This pulls $IMAGE_NAME:$JANUA_VERSION and runs: docker compose --profile ollama up -d"
+fi
 if confirm_yes "Start or update Docker Compose now?"; then
-  compose --profile ollama up -d --build
+  start_janua
   COMPOSE_AVAILABLE=true
 else
   if [[ "$COMPOSE_AVAILABLE" == "true" ]]; then
     warn "Skipped update; using the running containers."
   else
-    warn "Skipped start. Run later: docker compose --profile ollama up -d --build"
+    if [[ "$BUILD_FROM_SOURCE" == "true" ]]; then
+      warn "Skipped start. Run later: docker compose --profile ollama up -d --build"
+    else
+      warn "Skipped start. Run later: docker compose --profile ollama up -d"
+      note "That pulls the image if there is none on this machine, and builds it if the pull fails."
+    fi
   fi
 fi
 pause "Continue?"
