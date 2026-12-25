@@ -79,7 +79,7 @@ describe("loadConfig", () => {
       staticDirs: {},
     });
     expect(config.leadCapture.triggerWords).toContain("pricing");
-    expect(config.oldSettings.webhookUrl).toBeUndefined();
+    expect(config.oldSettings.webhookUrl).toEqual([]);
     expect(config.sourcePath).toBeUndefined();
     // Each provider has its own default.
     expect(config.llm.embeddingModel).toBeUndefined();
@@ -125,7 +125,7 @@ describe("loadConfig", () => {
       adminLoginRateLimit: { max: 3, trustProxy: true },
       admin: { apiKey: "api-secret" },
       leadCapture: { triggerWords: ["demo", "quote"], webhookAllowPrivateNetwork: true },
-      oldSettings: { webhookUrl: { value: "https://hooks.example/env", place: "JANUA_LEAD_WEBHOOK_URL" } },
+      oldSettings: { webhookUrl: [{ value: "https://hooks.example/env", place: "JANUA_LEAD_WEBHOOK_URL" }] },
       llm: { embeddingModel: "all-minilm" },
       search: { minSimilarity: 0.6 },
       crawl: { maxPages: 500, allowPrivateNetwork: true },
@@ -327,10 +327,11 @@ describe("loadConfig", () => {
       triggerWords: ["book demo"],
       webhookAllowPrivateNetwork: false,
     });
-    expect(config.oldSettings.webhookUrl).toEqual({
-      value: "https://hooks.example/file",
-      place: "agent-config.json: leadCapture.webhookUrl",
-    });
+    // The first one wins.
+    expect(config.oldSettings.webhookUrl).toEqual([
+      { value: "https://hooks.example/file", place: "agent-config.json: leadCapture.webhookUrl" },
+      { value: "https://hooks.example/env", place: "JANUA_LEAD_WEBHOOK_URL" },
+    ]);
     expect(config.prompts["prompt.system"]).toBe("Internal prompt for {{business_name}}.");
     expect(config.prompts["prompt.handoff"]).toBe(DEFAULT_PROMPT_TEMPLATES["prompt.handoff"]);
   });
@@ -344,14 +345,12 @@ describe("loadConfig", () => {
     );
 
     expect(config.admin.password).toBe("");
-    expect(config.oldSettings.webhookUrl?.value).toBe("https://hooks.example/env");
+    expect(config.oldSettings.webhookUrl.map(({ value }) => value)).toEqual(["https://hooks.example/env"]);
   });
 
   test("the old variable names are ignored", () => {
     expect(loadConfig({ ADMIN_API_KEY: "old" }, { cwd: dir }).admin.apiKey).toBeUndefined();
-    expect(
-      loadConfig({ LEAD_WEBHOOK_URL: "https://old.example" }, { cwd: dir }).oldSettings.webhookUrl,
-    ).toBeUndefined();
+    expect(loadConfig({ LEAD_WEBHOOK_URL: "https://old.example" }, { cwd: dir }).oldSettings.webhookUrl).toEqual([]);
   });
 
   test("uses the admin key file, and the environment variable over it", () => {

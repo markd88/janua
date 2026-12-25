@@ -64,15 +64,18 @@ export function createLeadSettingsService({
     /**
      * Call it at startup, before the background work starts. Writes the row if there is none, also an empty one: the row
      * is the sign that nothing is copied any more, so that an address that the merchant removed does not come back.
+     * Only the first of `oldPlaces` can be copied, also when it cannot be used. Each of them is logged.
      */
-    adoptOldWebhookUrl(old: OldSetting<string> | undefined): void {
-      if (leadSettingsDao.get() !== undefined) {
-        if (old) logMovedSetting(old.place, "ignored");
-        return;
+    adoptOldWebhookUrl(oldPlaces: OldSetting<string>[]): void {
+      let ignored = oldPlaces;
+      if (leadSettingsDao.get() === undefined) {
+        const [first, ...others] = oldPlaces;
+        const isUsable = first !== undefined && reasonToRefuse(first.value) === undefined;
+        setWebhookUrl(isUsable ? first.value : "");
+        if (first) logMovedSetting(first.place, isUsable ? "copied" : "invalid");
+        ignored = others;
       }
-      const isUsable = old !== undefined && reasonToRefuse(old.value) === undefined;
-      setWebhookUrl(isUsable ? old.value : "");
-      if (old) logMovedSetting(old.place, isUsable ? "copied" : "invalid");
+      for (const { place } of ignored) logMovedSetting(place, "ignored");
     },
   };
 }

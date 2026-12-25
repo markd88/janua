@@ -230,9 +230,10 @@ export function loadConfig(env: NodeJS.ProcessEnv, options: { cwd?: string } = {
     },
     prompts: mergePrompts(file.prompts),
     oldSettings: {
-      webhookUrl:
-        oldSetting(file.leadCapture?.webhookUrl, "agent-config.json: leadCapture.webhookUrl") ??
-        oldSetting(vars.JANUA_LEAD_WEBHOOK_URL, "JANUA_LEAD_WEBHOOK_URL"),
+      webhookUrl: [
+        ...oldSetting("agent-config.json: leadCapture.webhookUrl", file.leadCapture?.webhookUrl),
+        ...oldSetting("JANUA_LEAD_WEBHOOK_URL", vars.JANUA_LEAD_WEBHOOK_URL),
+      ],
     },
     trace: {
       enabled: vars.JANUA_AGENT_TRACE ?? false,
@@ -289,8 +290,9 @@ function readKeyFile(path: string, issues: string[]): string | undefined {
   }
 }
 
-function oldSetting<T>(value: T | undefined, place: string): OldSetting<T> | undefined {
-  return value === undefined ? undefined : { value, place };
+/** A list of one, or an empty one if the place has no value. */
+function oldSetting<T>(place: string, value: T | undefined): OldSetting<T>[] {
+  return value === undefined ? [] : [{ value, place }];
 }
 
 function splitList(value: string | undefined): string[] | undefined {

@@ -196,6 +196,31 @@ describe("an address in its old place", () => {
   });
 
   it.each([
+    ["the file's is copied", "https://file.example/leads", "copied", { webhookHint: "file.example" }],
+    ["none is copied when the file's cannot be used", "http://10.0.0.1/leads", "invalid", { kind: "none" }],
+  ])("is logged for each old place at every start: %s", async (_case, fileUrl, result, expected) => {
+    const moves = spyOnMoves();
+    const FILE = "agent-config.json: leadCapture.webhookUrl";
+    const webhookUrl = [
+      { value: fileUrl, place: FILE },
+      { value: OLD, place: NAME },
+    ];
+    const db = openDatabase(":memory:");
+
+    for (let start = 0; start < 2; start++) {
+      const { app } = createTestApp({ db, config: { oldSettings: { webhookUrl } } });
+      expect(await read(app)).toMatchObject(expected);
+    }
+
+    expect(moves()).toEqual([
+      [FILE, result],
+      [NAME, "ignored"],
+      [FILE, "ignored"],
+      [NAME, "ignored"],
+    ]);
+  });
+
+  it.each([
     ["is private", `http://10.0.0.1/${MARKER}`],
     ["is no address", `not an address ${MARKER}`],
     ["has a password", `https://bob:${MARKER}@hooks.example/lead`],

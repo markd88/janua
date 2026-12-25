@@ -52,8 +52,11 @@ export interface AppConfig {
   crawl: { maxPages: number; allowPrivateNetwork: boolean };
   leadCapture: { triggerWords: string[]; webhookAllowPrivateNetwork: boolean };
   prompts: PromptTemplates;
-  /** Only read to copy them into the database once. The file wins over the environment. An empty value is none. */
-  oldSettings: { webhookUrl?: OldSetting<string> };
+  /**
+   * Only read to copy them into the database once. Each lists every old place that has a value, the one that wins
+   * first: the file before the environment. An empty value is none.
+   */
+  oldSettings: { webhookUrl: OldSetting<string>[] };
   trace: { enabled: boolean; raw: boolean; path?: string };
   conversationCleanup: { enabled: boolean; intervalMs: number };
   staticDirs: { admin?: string; widget?: string };
