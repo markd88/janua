@@ -51,7 +51,7 @@ The other rules in this document are for review to catch.
 
 **After a mutation, invalidate the queries it affects.** The hook that loads a list exports the start of its query key, such as `sourcesQueryKey`, and the mutations of that list use it. Every mutation of a lead calls `reloadLeads` in `features/lead-inbox/lead-cache.ts`, which also covers the counts in the sidebar. The business info form is an exception, see [Forms](#forms). So is the widget settings form, which takes over the settings that the server returns. The address for leads puts the server's answer into the cache with `setQueryData`, and first cancels a load that is running, whose answer could be older.
 
-**A mutation that sends a secret must not leave it in the cache.** TanStack Query keeps what a mutation was called with for five minutes. Set `gcTime: 0` and call `reset()` after a success, as `use-save-lead-notifications.ts` does.
+**A mutation that sends a secret must not leave it in the cache.** TanStack Query keeps what a mutation was called with for five minutes. So do not call it with the secret: keep that in a ref, and let the mutation function take it from there once, as `use-save-lead-notifications.ts` does. `gcTime: 0` is no way out: when the component is gone while the request runs, TanStack Query sets a timer of 0 ms again and again until the answer arrives.
 
 **Load lists whose pages the user turns with `usePagedQuery`** from `lib/use-paged-query.ts`. It handles what is easy to get wrong:
 
@@ -68,7 +68,7 @@ A conversation has pages too, but is shown as a whole. `use-conversation-message
 
 - **A failed request shows its message in the error bar**, without any code in the feature. The message goes away when a request sent later succeeds. Do not add `onError` to repeat it.
 - **A query that is asked for again and again by itself** sets `meta: { isPolled: true }`, as `use-sources.ts` and `lib/use-lead-counts.ts` do. `usePagedQuery` sets it itself while its `refetchInterval` asks for the page again. Once it has loaded, its successes clear only the message of its own failure. Without this, polling would take the message of a failed action off the page within seconds.
-- **A dialog covers the error bar, so it has to show its own failures.** Render the `error` of its hook in the dialog, as `add-faq-dialog.tsx` does. The error bar may show the message as well.
+- **A dialog covers the error bar, so it has to show its own failures.** Render the `error` of its hook in the dialog, as `add-faq-dialog.tsx` does. The error bar may show the message as well, and has to if the merchant can close the dialog while the request is running and needs to know that it failed. The message then says by itself what failed, as that of `use-save-lead-notifications.ts` does.
 - **If a failure should stay out of the error bar**, set `meta: { showsOwnError: true }`, as `use-conversation-messages.ts` does. The component then has to show it, because nothing else will.
 - **A success that the page does not make obvious gets a toast**: call `showToast` from `useToast()` in the mutation's `onSuccess`.
 - **Features do not handle the 401 of an expired session.** On a 401 `AUTH_INVALID`, the query client brings up the sign-in page and removes the loaded data. Only `features/admin-login/` treats a 401 differently: there it means that nobody is signed in yet, or that the password is wrong. Code that sends a request later, without a click, can ask `isSignedOut` from `lib/session.ts` first: `use-save-business-info.ts` does so to skip a save that would be refused.

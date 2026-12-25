@@ -1240,6 +1240,7 @@ describe("deleting a lead", () => {
 });
 
 describe("the Notifications dialog", () => {
+  const PATH = "/api/admin/lead-notifications";
   const notSetUp = "Notifications are not set up. New leads are only in the Lead Inbox.";
   const address = (dialog: Awaited<ReturnType<typeof openDialog>>) =>
     dialog.getByRole("textbox", { name: "Webhook address" });
@@ -1547,6 +1548,103 @@ describe("the Notifications dialog", () => {
 
     expect(await dialog.findByText(/^Notifications are not set up/)).toBeVisible();
     expect(dialog.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("cannot be told to keep an address that is being removed", async () => {
+    const { server, failNext } = createFakeServer({ notificationKind: "slack" });
+    const { release } = holdAnswer(server, "put", PATH);
+    failNext("PUT", PATH, 500, "SERVER_ERROR", "The database is unavailable");
+    const { user } = renderAdmin();
+    const dialog = await openDialog(user);
+    await user.click(await dialog.findByRole("button", { name: "Remove" }));
+    await user.click(dialog.getByRole("button", { name: "Remove address" }));
+
+    await waitFor(() => expect(dialog.getByRole("button", { name: "Keep address" })).toBeDisabled());
+    release();
+
+    expect(await dialog.findByRole("alert")).toHaveTextContent("The database is unavailable");
+    await user.click(dialog.getByRole("button", { name: "Keep address" }));
+    await user.click(dialog.getByRole("button", { name: "Remove" }));
+    // Nothing is left of the attempt before.
+    expect(dialog.getByRole("button", { name: "Remove address" })).toBeEnabled();
+    expect(dialog.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("keeps the focus in the question about the address, and returns it to where it was", async () => {
+    createFakeServer({ notificationKind: "slack" });
+    const { user } = renderAdmin();
+    const dialog = await openDialog(user);
+    await user.click(await dialog.findByRole("button", { name: "Remove" }));
+
+    const keep = dialog.getByRole("button", { name: "Keep address" });
+    expect(keep).toHaveFocus();
+    expect(keep).toHaveAccessibleDescription(/^Janua cannot show the address again/);
+    await user.keyboard("{Enter}");
+
+    expect(dialog.getByRole("button", { name: "Remove" })).toHaveFocus();
+  });
+
+  it("marks the field when the server refuses the address, but not when the server fails", async () => {
+    const { failNext } = createFakeServer();
+    failNext("PUT", PATH, 500, "SERVER_ERROR", "The database is unavailable");
+    const { user } = renderAdmin();
+    const dialog = await openDialog(user);
+    await user.type(await dialog.findByRole("textbox", { name: "Webhook address" }), "hooks.example/lead");
+
+    await user.click(dialog.getByRole("button", { name: "Save address" }));
+    expect(await dialog.findByText(/The database is unavailable/)).toBeVisible();
+    expect(address(dialog)).toBeValid();
+
+    await user.click(dialog.getByRole("button", { name: "Save address" }));
+    await waitFor(() => expect(address(dialog)).toBeInvalid());
+    expect(address(dialog)).toHaveAccessibleDescription(/Enter an address that starts with http/);
+  });
+
+  it.each(["save", "removal"])("says on the page that a %s failed after the dialog was closed", async (what) => {
+    const { server, failNext } = createFakeServer({ notificationKind: "slack" });
+    const { release } = holdAnswer(server, "put", PATH);
+    failNext("PUT", PATH, 500, "SERVER_ERROR", "The database is unavailable");
+    const { user } = renderAdmin();
+    const dialog = await openDialog(user);
+    if (what === "save") {
+      await user.type(await dialog.findByRole("textbox", { name: "Webhook address" }), slackUrl);
+      await user.click(dialog.getByRole("button", { name: "Save address" }));
+    } else {
+      await user.click(await dialog.findByRole("button", { name: "Remove" }));
+      await user.click(dialog.getByRole("button", { name: "Remove address" }));
+    }
+    await user.click(dialog.getByRole("button", { name: "Close" }));
+    release();
+
+    const message = `The address for leads could not be ${what === "save" ? "saved" : "removed"}: The database is unavailable`;
+    expect(await screen.findByText(message)).toBeVisible();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("holds the address in no cache while it is being saved, and sets no timers over and over", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const mount = vi.spyOn(QueryClient.prototype, "mount");
+    const { server, requests } = createFakeServer();
+    const { release } = holdAnswer(server, "put", PATH);
+    const { user } = renderAdmin();
+    const dialog = await openDialog(user);
+    await user.type(await dialog.findByRole("textbox", { name: "Webhook address" }), slackUrl);
+    await user.click(dialog.getByRole("button", { name: "Save address" }));
+    const client = mount.mock.contexts[0] as QueryClient;
+    await waitFor(() => expect(client.isMutating()).toBe(1));
+    expect(cachedStates(client)).not.toContain("s3cret-marker");
+    await user.click(dialog.getByRole("button", { name: "Close" }));
+
+    // A timer that is set again and again with no delay would hold the clock where it is.
+    const before = Date.now();
+    for (let count = 0; count < 20; count++) await vi.advanceTimersToNextTimerAsync();
+    expect(Date.now() - before).toBeGreaterThan(5_000);
+    expect(cachedStates(client)).not.toContain("s3cret-marker");
+
+    release();
+    await waitFor(() => expect(client.isMutating()).toBe(0));
+    expect(savesOf(requests).map(({ body }) => body)).toEqual([{ webhookUrl: slackUrl }]);
+    expect(cachedStates(client)).not.toContain("s3cret-marker");
   });
 
   it("keeps what was saved when an answer from before the save arrives late", async () => {

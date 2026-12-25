@@ -82,11 +82,20 @@ function NotificationSettings() {
 /** The "Remove" button, which asks before it does anything. */
 function RemoveAddress({ onRemoved }: { onRemoved: () => void }) {
   const [isAsking, setIsAsking] = useState(false);
-  const { save, isPending, error } = useSaveLeadNotifications();
+  const [hasKept, setHasKept] = useState(false);
+  const { save, isPending, error, reset } = useSaveLeadNotifications();
+
+  function keep(): void {
+    // Or the error of a failed attempt would be back with the next question.
+    reset();
+    setHasKept(true);
+    setIsAsking(false);
+  }
 
   if (!isAsking) {
     return (
-      <Button variant="outline" onClick={() => setIsAsking(true)}>
+      // Gets the focus back from "Keep address", which is gone then.
+      <Button variant="outline" autoFocus={hasKept} onClick={() => setIsAsking(true)}>
         Remove
       </Button>
     );
@@ -100,7 +109,13 @@ function RemoveAddress({ onRemoved }: { onRemoved: () => void }) {
           Remove address
         </Button>
         {/* Has the focus, because the button that was clicked is gone. */}
-        <Button variant="outline" autoFocus onClick={() => setIsAsking(false)}>
+        <Button
+          variant="outline"
+          autoFocus
+          disabled={isPending}
+          aria-describedby="remove-address-question"
+          onClick={keep}
+        >
           Keep address
         </Button>
       </div>

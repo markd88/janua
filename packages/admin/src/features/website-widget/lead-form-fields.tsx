@@ -1,6 +1,6 @@
 import { useWatch, type UseFormReturn } from "react-hook-form";
 import { Checkbox } from "../../components/ui/checkbox.js";
-import { FieldError } from "./field-error.js";
+import { FieldError } from "../../components/field-error.js";
 import type { WidgetSettingsFormValues } from "./widget-settings-schema.js";
 
 const leadFields = [

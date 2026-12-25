@@ -3,7 +3,7 @@ import { useRef } from "react";
 import { useFieldArray, type UseFormReturn } from "react-hook-form";
 import { Button } from "../../components/ui/button.js";
 import { Input } from "../../components/ui/input.js";
-import { FieldError } from "./field-error.js";
+import { FieldError } from "../../components/field-error.js";
 import { MAX_QUESTIONS, type WidgetSettingsFormValues } from "./widget-settings-schema.js";
 
 /** The questions a visitor can click instead of typing. */

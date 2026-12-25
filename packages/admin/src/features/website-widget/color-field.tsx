@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useWatch, type UseFormReturn } from "react-hook-form";
 import { Input } from "../../components/ui/input.js";
 import { Label } from "../../components/ui/label.js";
-import { FieldError } from "./field-error.js";
+import { FieldError } from "../../components/field-error.js";
 import { isColor, type WidgetSettingsFormValues } from "./widget-settings-schema.js";
 
 /** The brand colour, as the browser's colour input and as text. The text is the field of the form. */

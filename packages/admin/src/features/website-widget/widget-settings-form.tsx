@@ -7,7 +7,7 @@ import { Label } from "../../components/ui/label.js";
 import { Textarea } from "../../components/ui/textarea.js";
 import type { WidgetSettings } from "../../lib/api.js";
 import { ColorField } from "./color-field.js";
-import { FieldError } from "./field-error.js";
+import { FieldError } from "../../components/field-error.js";
 import { FormSection } from "./form-section.js";
 import { LeadFormFields } from "./lead-form-fields.js";
 import { RadioField } from "./radio-field.js";

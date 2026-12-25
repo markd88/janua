@@ -2,6 +2,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { ErrorMessage } from "../../components/error-message.js";
+import { FieldError } from "../../components/field-error.js";
 import { Button } from "../../components/ui/button.js";
 import { Input } from "../../components/ui/input.js";
 import { Label } from "../../components/ui/label.js";
@@ -18,7 +19,9 @@ export function WebhookForm({ hasWebhook, onSaved }: { hasWebhook: boolean; onSa
     defaultValues: { webhookUrl: "" },
   });
   const { save, isPending, error } = useSaveLeadNotifications();
-  const message = formState.errors.webhookUrl?.message ?? error?.message;
+  // Any other failure is not about what is in the field.
+  const isRefused = error?.status === 400;
+  const fieldMessage = formState.errors.webhookUrl?.message ?? (isRefused ? error.message : undefined);
 
   function saveAddress({ webhookUrl }: { webhookUrl: string }): void {
     save(webhookUrl, () => {
@@ -37,16 +40,18 @@ export function WebhookForm({ hasWebhook, onSaved }: { hasWebhook: boolean; onSa
           autoComplete="off"
           spellCheck={false}
           required
-          aria-describedby="webhook-address-help"
+          aria-invalid={fieldMessage !== undefined}
+          aria-describedby="webhook-address-error webhook-address-help"
           {...register("webhookUrl")}
         />
+        <FieldError id="webhook-address-error" message={fieldMessage} />
         <p id="webhook-address-help" className="text-sm text-muted-foreground">
           {hasWebhook
             ? "Paste a new address to replace the one in use."
             : "Paste the webhook address from Slack, Discord or another service. The README has the steps."}
         </p>
       </div>
-      {message ? <ErrorMessage message={message} /> : null}
+      {error && !fieldMessage ? <ErrorMessage message={error.message} /> : null}
       <div className="flex flex-wrap items-center gap-3">
         <Button type="submit" disabled={isPending}>
           Save address
