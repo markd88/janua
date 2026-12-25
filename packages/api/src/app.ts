@@ -228,6 +228,7 @@ export function createApp(dependencies: AppDependencies, services = createServic
   knowledgeService.ensureDemoContent();
   leadSettingsService.adoptOldWebhookUrl(config.oldSettings.webhookUrl);
   assistantSettingsService.adoptOldSettings(config.oldSettings);
+  leadService.removeOldReasons();
   // Read once now, so that a stored value that cannot be used is logged at startup.
   siteService.getWidgetSettings();
   leadSettingsService.getWebhookUrl();

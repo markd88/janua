@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gte, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, isNotNull, or, sql, type SQL } from "drizzle-orm";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import type { Page, PaginationInput } from "../common/http/pagination.js";
 import { toSearchText } from "../common/text/search-text.js";
@@ -224,15 +224,31 @@ export function createLeadDao(db: Database) {
         .where(eq(leads.notificationStatus, "pending"))
         .run();
     },
+
+    /** Empties every reason that Janua does not write today, and says how many there were. The rest stays as it is. */
+    removeUnknownReasons(): number {
+      return db.transaction(() => {
+        const unknown = db
+          .select({ id: leads.id, error: leads.lastNotifyError })
+          .from(leads)
+          .where(isNotNull(leads.lastNotifyError))
+          .all()
+          .filter(({ error }) => !isKnownReason(error));
+        for (const { id } of unknown) db.update(leads).set({ lastNotifyError: null }).where(eq(leads.id, id)).run();
+        return unknown.length;
+      });
+    },
   };
 }
 
-/**
- * Every reader of the column uses this. Very early versions stored the message of the error, which can quote the
- * address, and those rows are left as they are.
- */
+/** Very early versions stored the message of the error, which can quote the address. */
+function isKnownReason(error: string | null): error is string {
+  return error !== null && KNOWN_NOTIFY_ERROR.test(error);
+}
+
+/** Every reader of the column uses this, also after `removeUnknownReasons`: a program can write to the database. */
 function toKnownReason(error: string | null): string {
-  return error && KNOWN_NOTIFY_ERROR.test(error) ? error : "The reason is not known";
+  return isKnownReason(error) ? error : "The reason is not known";
 }
 
 /** Without the attempts, which are not part of the lead for the API, the export and the webhook. */

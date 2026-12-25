@@ -1047,6 +1047,41 @@ describe("The deliveries that have failed", () => {
     expect(answers.join()).not.toMatch(/hooks\.example|s3cr3t/);
   });
 
+  it("removes old reasons from the database at the start, once, and no reason of its own", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const secret = "https://ada:s3cr3t@hooks.example/leads";
+    const { db } = createDeliveryApp(failWith());
+    const insert = db.$client.prepare(
+      `INSERT INTO leads (id, name, message, source, status, notification_status, last_notify_error, created_at)
+       VALUES (?, 'Ada', '', 'janua-widget', 'new', ?, ?, '2025-12-22T00:00:00.000Z')`,
+    );
+    const raw = `Request cannot be constructed from a URL that includes credentials: ${secret}`;
+    const kept = ["HTTP 404", "ECONNREFUSED", "TypeError"].map((reason) => `Webhook delivery failed: ${reason}`);
+    insert.run("raw_failed", "failed", raw);
+    insert.run("raw_pending", "pending", `Webhook delivery failed: ${raw}`);
+    kept.forEach((reason, index) => insert.run(`kept_${index}`, "failed", reason));
+    insert.run("none", "sent", null);
+    const stored = () => db.$client.prepare("SELECT id, notification_status, last_notify_error FROM leads").all();
+    const removals = () => log.mock.calls.flat().filter((line) => String(line).includes("lead.old_reasons_removed"));
+    const before = stored();
+    expect(removals()).toEqual([]);
+
+    createDeliveryApp(failWith(), { db });
+
+    const after = before.map((row) => {
+      const { id } = row as { id: string };
+      return id.startsWith("raw") ? { ...(row as object), last_notify_error: null } : row;
+    });
+    expect(stored()).toEqual(after);
+    expect(removals()).toHaveLength(1);
+    expect(JSON.parse(String(removals()[0]))).toMatchObject({ level: "info", count: 2 });
+    expect(log.mock.calls.join()).not.toMatch(/s3cr3t|hooks\.example/);
+
+    createDeliveryApp(failWith(), { db });
+    expect(stored()).toEqual(after);
+    expect(removals()).toHaveLength(1);
+  });
+
   it("keeps the attempts out of the lead", async () => {
     muteErrorLog();
     const notify = failWith(http(404));

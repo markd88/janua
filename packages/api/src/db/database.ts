@@ -57,7 +57,8 @@ export function openDatabase(filename: string, options: OpenDatabaseOptions = {}
   }
   client.pragma("journal_mode = WAL");
   client.pragma("foreign_keys = ON");
-  // Otherwise the text of a deleted row stays in the file, and so in every backup, until something else needs the space.
+  // Overwrites most of a deleted row at once. Otherwise all of its text stays in the file, and so in every backup, until
+  // something else needs the space. Some can stay all the same: see "Data" in docs/architecture.md.
   client.pragma("secure_delete = ON");
   // SQLite's own lower() and LIKE ignore case for the letters A to Z only.
   client.function("search_text", { deterministic: true }, (value) =>

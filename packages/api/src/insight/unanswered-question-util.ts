@@ -14,18 +14,31 @@ const PART_OF_PLACEHOLDER = /\[[a-z]{0,6}$/;
 const INVISIBLE = /[\p{Cf}\p{Default_Ignorable_Code_Point}\u20E3]/gu;
 const SPACES = /[\s\p{Cc}]+/gu;
 
+/**
+ * What a web address or a written-out email address usually ends with. Without it, "node.js/react", "Dr.Smith/Jones" and
+ * "at polka dot cafe" look the same as an address.
+ */
+const KNOWN_ENDINGS =
+  "com|net|org|info|biz|edu|gov|io|co|ai|app|dev|me|tv|shop|store|online|site|eu|uk|ie|us|ca|mx|br|de|at|ch|fr|be|nl|lu|it|es|pt|dk|se|no|fi|pl|cz|gr|ru|ua|tr|il|ae|za|in|cn|hk|tw|jp|kr|sg|au|nz";
+
 // Visitors choose the text, up to 4,000 characters, and NFKC can make it 18 times as long. So each part of these has a
 // limit, or can begin only after a fixed text, and none can match in many ways.
-/** With its scheme or "www.", or a host with a path. Leaves the punctuation after it, so that a question mark survives. */
-const LINK =
-  /(?:\bhttps?:\/\/|\bwww\.)\S*[^\s.,;:!?)]|(?<![\w.@-])(?:[\w-]{1,63}\.){1,4}[a-z]{2,24}\/(?:\S*[^\s.,;:!?)])?/giu;
+/**
+ * With its scheme or "www.", or a host with a known ending and a path. Leaves the punctuation after it, so that a
+ * question mark survives.
+ */
+const LINK = new RegExp(
+  String.raw`(?:\bhttps?:\/\/|\bwww\.)\S*[^\s.,;:!?)]|(?<![\w.@-])(?:[\w-]{1,63}\.){1,4}(?:${KNOWN_ENDINGS})\/(?:\S*[^\s.,;:!?)])?`,
+  "giu",
+);
 /** Leaves the punctuation after the address too. */
 const EMAIL = /[^\s@]{1,64}@{1,3}[^\s@]{0,252}[^\s@.,;:!?)]/gu;
 /** Such as "ada @ example.com". The dot tells it from "open @ noon". */
 const SPACED_EMAIL = /[^\s@]{1,64} ?@ ?[^\s@.]{1,63}\.[^\s@]{0,252}[^\s@.,;:!?)]/gu;
 /**
  * Such as "ada(at)example.com", "ada [at] example [dot] com" and "ada at example dot com". Without brackets around "at"
- * it needs a written "dot", because "Can I pay at shop.example" is no address.
+ * it needs a written "dot", because "Can I pay at shop.example" is no address, and then a known ending or a name before
+ * "at" that no word looks like, because "Can we meet at polka dot cafe" is none either.
  */
 const WRITTEN_EMAIL = writtenEmail();
 /** Seven digits or more, of any script, with what people write between the digits of a phone number. */
@@ -77,6 +90,15 @@ function writtenEmail(): RegExp {
   const inBrackets = (word: string) => String.raw` ?[(\[{] ?${word} ?[)\]}] ?`;
   const dotWord = `(?:${inBrackets("dot")}| dot )`;
   const dot = String.raw`(?:\.|${dotWord})`;
-  const host = `(?:${inBrackets("at")}${label}(?:${dot}${label}){1,4}| at ${label}(?:${dot}${label}){0,3}${dotWord}${label})`;
-  return new RegExp(`${wordStart}(?:${label}${dot}){0,3}${label}${host}`, "giu");
+  const wordEnd = String.raw`(?![\p{L}\p{N}_])`;
+  const local = `(?:${label}${dot}){0,3}${label}`;
+  // With "dot", or with a digit or a sign inside. Not one that begins with a digit, such as "7pm".
+  const clearLocal = String.raw`(?:(?:${label}${dot}){1,3}${label}|\p{L}[\p{L}-]{0,61}[\p{N}_%+][\p{L}\p{N}_%+-]{0,62})`;
+  const hostUpTo = (ending: string) => ` at ${label}(?:${dot}${label}){0,3}${dotWord}(?:${ending})${wordEnd}`;
+  const forms = [
+    `${local}${inBrackets("at")}${label}(?:${dot}${label}){1,4}`,
+    `${local}${hostUpTo(KNOWN_ENDINGS)}`,
+    `${clearLocal}${hostUpTo(String.raw`\p{L}{2,63}`)}`,
+  ];
+  return new RegExp(`${wordStart}(?:${forms.join("|")})`, "giu");
 }

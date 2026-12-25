@@ -42,6 +42,14 @@ it.each([
   ["Is https://shop.example/item?id=3&size=m in stock?", "Is [link] in stock?"],
   ["Is (www.shop.example/item) in stock?", "Is ([link]) in stock?"],
   ["Is facebook.com/ada.park your page?", "Is [link] your page?"],
+  ["Is mail.shop.co.uk/ada your page?", "Is [link] your page?"],
+  // With a scheme or "www.", whatever the ending.
+  ["Is http://intranet.museum/ada your page?", "Is [link] your page?"],
+  ["Is www.ada.museum your page?", "Is [link] your page?"],
+  // The name before "at" can only be a mailbox, whatever the ending.
+  ["Can you send the menu to ada_park at example dot museum?", "Can you send the menu to [email]?"],
+  ["Can you send the menu to ada dot park at example dot museum?", "Can you send the menu to [email]?"],
+  ["Can you send the menu to ada84 at example dot museum?", "Can you send the menu to [email]?"],
   ["Do you ship to https://ada@shop.example/?", "Do you ship to [link]?"],
   ["Is ５５５０１０１２３４ your number?", "Is [number] your number?"],
   // A number of seven digits is hidden whatever it is, also a date.
@@ -62,6 +70,12 @@ it.each([
   "Is there a red dot at the door?",
   "Do you sell and/or repair bikes?",
   "Is support available 24/7?",
+  "Can we meet at polka dot cafe?",
+  "Do you have a table at 7 dot 30?",
+  "Is there a table for 4 at polka dot cafe?",
+  "Can we come 7pm at polka dot cafe?",
+  "Do you use node.js/react?",
+  "Is Dr.Smith/Jones in?",
 ])("masks nothing in %s", (message) => expect(toUnansweredQuestion(message)?.question).toBe(message));
 
 it.each([

@@ -2,7 +2,7 @@
 
 Janua stores everything in one SQLite database, `data/janua.db`: leads, conversations, questions without an answer, business knowledge, the settings from the Admin, and the Admin's sign-in data.
 
-**A backup holds secrets.** It is not encrypted. Whoever has the file can read your visitors' names, contact details and messages, and the address that new leads are sent to. It also has the hash of the Admin password. Keep it like a password: not in a shared folder, and not in an email.
+**A backup holds secrets.** It is not encrypted. Whoever has the file can read your visitors' names, contact details and messages, and the address that new leads are sent to. It also has the hash of the Admin password. It can still contain leads that you deleted recently, although the Admin no longer shows them. Keep it like a password: not in a shared folder, and not in an email.
 
 ## When to back up
 

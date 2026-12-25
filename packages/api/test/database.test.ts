@@ -231,7 +231,9 @@ describe("openDatabase", () => {
     ]);
   });
 
-  it("leaves nothing readable of what was deleted, in the file or in a backup", async () => {
+  // One simple case, and no guarantee: after many changes, some deleted text can still be found. See "Data" in
+  // docs/architecture.md.
+  it("overwrites the text of a few rows that are deleted, in the file and in a backup", async () => {
     const directory = temporaryDirectory();
     const file = join(directory, "janua.db");
     const db = open(file);

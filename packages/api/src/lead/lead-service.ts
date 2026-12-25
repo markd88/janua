@@ -143,6 +143,18 @@ export function createLeadService({
       return leadDao.listFailedDeliveries(input);
     },
 
+    /**
+     * Very early versions stored why a delivery failed in the words of the error, which can quote the address for leads.
+     * Removes these texts, so that new backups do not hold them. Call it at every start: usually there are none.
+     */
+    removeOldReasons(): void {
+      const count = leadDao.removeUnknownReasons();
+      if (count === 0) return;
+      console.log(
+        JSON.stringify({ ts: new Date().toISOString(), level: "info", event: "lead.old_reasons_removed", count }),
+      );
+    },
+
     countByStatus(): LeadCounts {
       return leadDao.countByStatus();
     },

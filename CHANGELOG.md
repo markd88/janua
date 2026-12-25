@@ -20,7 +20,7 @@ Each version begins with "What you must do". When you upgrade, read that part of
 
 ### Changed
 
-- **What is deleted can no longer be read in the database file.** Janua now overwrites a deleted lead, conversation or question, and a backup that you download afterwards does not hold it. Before, its text stayed in the file until something else needed the space. This does not cover what you deleted before this version, which stays until its space is used again, earlier backups, or the file `janua.db-wal`, which can hold a deleted text for a while longer. So a copy that you make by hand can hold it too.
+- **Most of what is deleted is now overwritten in the database file at once.** Before, the text of a deleted lead, conversation or question stayed in the file until something else needed the space. Some of it can still stay in the file, in `janua.db-wal` and in backups, until SQLite uses the space again. This also goes for what you deleted before this version.
 
 ### Fixed
 
@@ -28,7 +28,8 @@ Each version begins with "What you must do". When you upgrade, read that part of
 - Answers from providers that end their lines with CRLF are no longer empty.
 - **The chat widget no longer asks again for an answer that broke off after its first words.** Each attempt is paid for, and the limit of answers per day does not count failed ones. The visitor now sees at once that the assistant cannot answer, with the form. When the assistant fails before the first word, the widget still tries up to three more times.
 - The connection to the model service is closed when an answer fails, also if the service keeps it open.
-- **No answer of the Admin API gives an address for leads that a very early version stored with a failed delivery.** `lastNotifyError` is then "The reason is not known".
+- **No answer of the Admin API gives an address for leads that a very early version stored with a failed delivery.** `lastNotifyError` is then missing, or "The reason is not known".
+- **The first start removes these old reasons from the database.** They were the raw text of the error, which can quote the address, and a backup would still have held them. The leads themselves stay, and so do the reasons that Janua writes today, such as `Webhook delivery failed: HTTP 404`. The log says how many were removed (`lead.old_reasons_removed`). Backups from before this version can still hold them: if your address has a password or a token in it, delete old backups or change the address.
 
 ## 0.2.0 (2026-12-24)
 
