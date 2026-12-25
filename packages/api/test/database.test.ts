@@ -114,12 +114,38 @@ describe("openDatabase", () => {
     closeDatabase(newer);
 
     expect(() => openDatabase(file)).toThrow(NewerDatabaseError);
-    expect(() => openDatabase(file)).toThrow(/newer version of Janua.*docs\/upgrading\.md/);
+    expect(() => openDatabase(file)).toThrow(/newer or different version of Janua.*docs\/upgrading\.md/);
 
     const raw = new SqliteDatabase(file, { readonly: true });
     onTestFinished(() => void raw.close());
     expect(raw.prepare("SELECT value FROM settings WHERE key = 'site_token'").pluck().get()).toBe("kept-token");
     expect(raw.prepare("SELECT max(created_at) FROM __drizzle_migrations").pluck().get()).toBe(9999999999999);
+  });
+
+  it("refuses a database of a fork, with a migration of its own that is dated before our last one", () => {
+    const file = join(temporaryDirectory(), "janua.db");
+    const fork = openDatabase(file);
+    fork.run(sql`INSERT INTO __drizzle_migrations (hash, created_at) VALUES ('from-a-fork', 1798100000000)`);
+    closeDatabase(fork);
+
+    expect(() => openDatabase(file)).toThrow(NewerDatabaseError);
+    expect(() => openDatabase(file)).toThrow(/newer or different version of Janua/);
+  });
+
+  it("refuses a database of a fork that lacks our last migration, before it adds that one", () => {
+    const file = join(temporaryDirectory(), "janua.db");
+    const fork = openDatabase(file);
+    fork.run(sql`
+      UPDATE __drizzle_migrations SET hash = 'from-a-fork', created_at = 1798100000000
+      WHERE created_at = (SELECT max(created_at) FROM __drizzle_migrations)`);
+    fork.run(sql`DROP TABLE daily_counts`);
+    closeDatabase(fork);
+
+    expect(() => openDatabase(file)).toThrow(NewerDatabaseError);
+
+    const raw = new SqliteDatabase(file, { readonly: true });
+    onTestFinished(() => void raw.close());
+    expect(raw.prepare("SELECT name FROM sqlite_master WHERE name = 'daily_counts'").get()).toBeUndefined();
   });
 
   it("does not change a byte of a newer database, also of a restored backup, and says what it has and knows", () => {

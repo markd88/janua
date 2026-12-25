@@ -7,7 +7,9 @@ x-logging: &logging
 
 services:
   app:
-    # The published version, or the one that `docker compose up -d --build` builds from this folder.
+    # The published version, or the one that `docker compose up -d --build` builds from this folder. Both have this name,
+    # so `docker compose pull` replaces your build with the published image. A fork should change the name here, and
+    # IMAGE_NAME in scripts/quickstart.sh, or a pull gets the original Janua.
     image: ghcr.io/markd88/janua:${JANUA_VERSION:-latest}
     build: .
     # As the first process of the container, Node.js would not end on a signal that it sends to itself, as it does when

@@ -26,11 +26,14 @@ export class OutdatedDatabaseError extends Error {
   }
 }
 
-/** The file holds migrations that this version does not know, so this version could store something wrong in it. */
+/**
+ * The file holds migrations that this version does not know, from a newer version or a fork, so this version could
+ * store something wrong in it.
+ */
 export class NewerDatabaseError extends Error {
   constructor(filename: string, migrations: { applied: number; known: number }) {
     super(
-      `The database ${filename} was last used by a newer version of Janua. Start that version or a newer one, or restore a backup from before the upgrade; see docs/upgrading.md. The database has ${migrations.applied} migrations, and Janua ${readVersion()} knows ${migrations.known}.`,
+      `The database ${filename} was made by a newer or different version of Janua. Start the version that last used it, or one that is based on it, or restore a backup from before the upgrade; see docs/upgrading.md. The database has ${migrations.applied} migrations, and Janua ${readVersion()} knows ${migrations.known}.`,
     );
     this.name = "NewerDatabaseError";
   }
@@ -39,7 +42,7 @@ export class NewerDatabaseError extends Error {
 /**
  * Opens the database, creating the file and its directory if needed, and applies pending migrations.
  * Throws OutdatedDatabaseError for a database from before the first migration, and NewerDatabaseError, without changing
- * anything, for one that a newer version has migrated.
+ * anything, for one that a newer or different version has migrated.
  */
 export function openDatabase(filename: string, options: OpenDatabaseOptions = {}): Database {
   if (filename !== ":memory:") mkdirSync(dirname(filename), { recursive: true });
@@ -68,16 +71,19 @@ export function openDatabase(filename: string, options: OpenDatabaseOptions = {}
   return db;
 }
 
-/** Drizzle ignores migrations that it does not know, and would go on with a database of a newer version. */
+/**
+ * Drizzle ignores migrations that it does not know, and would go on with a database of a newer version or of a fork.
+ * One from before our first migration is not looked at here: such a database gets an OutdatedDatabaseError.
+ */
 function assertNotNewer(client: SqliteDatabase.Database, filename: string, migrationsFolder: string): void {
   const isMigrated = client.prepare("SELECT 1 FROM sqlite_master WHERE name = '__drizzle_migrations'").get();
   if (!isMigrated) return;
-  const { applied, latest } = client
-    .prepare("SELECT count(*) AS applied, max(created_at) AS latest FROM __drizzle_migrations")
-    .get() as { applied: number; latest: number | null };
-  const known = readMigrationFiles({ migrationsFolder });
-  const latestKnown = Math.max(0, ...known.map(({ folderMillis }) => folderMillis));
-  if (Number(latest) > latestKnown) throw new NewerDatabaseError(filename, { applied, known: known.length });
+  const applied = client.prepare("SELECT created_at FROM __drizzle_migrations").pluck().all().map(Number);
+  const known = readMigrationFiles({ migrationsFolder }).map(({ folderMillis }) => folderMillis);
+  const isUnknown = (date: number) => !known.includes(date) && date > Math.min(...known);
+  if (applied.length > known.length || applied.some(isUnknown)) {
+    throw new NewerDatabaseError(filename, { applied: applied.length, known: known.length });
+  }
 }
 
 /** A migration that creates a table which is already there. Drizzle wraps the SQLite error. */

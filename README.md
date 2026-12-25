@@ -65,7 +65,7 @@ From a checked-out repo:
 ./scripts/quickstart.sh
 ```
 
-It pulls the published image, and builds Janua from the source in the folder if that fails. With `--build` it always builds, which a fork needs.
+It pulls the published image. If that fails, it starts the release that is already on your machine, or builds Janua from the source in the folder. With `--build` it always builds, which a fork needs.
 
 Open Admin:
 

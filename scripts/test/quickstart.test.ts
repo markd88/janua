@@ -19,8 +19,21 @@ const LATEST = "ghcr.io/markd88/janua:latest";
 const FAKES = {
   docker: `echo "$*" >> "$FAKE_LOG"
 case "$*" in
-  "pull "*) [[ "$FAKE_PULL" == ok ]] || { echo "Error response from daemon: denied" >&2; exit 1; } ;;
-  "image inspect "*) [[ "$FAKE_HAS_IMAGE" == true ]] ;;
+  "pull "*)
+    # What Ctrl-C does: the script gets the signal too, and docker ends by itself with an ordinary failure.
+    [[ "$FAKE_PULL" != interrupted ]] || kill -INT "$PPID"
+    [[ "$FAKE_PULL" == ok ]] || { echo "Error response from daemon: denied" >&2; exit 1; }
+    ;;
+  "image inspect "*)
+    [[ "$FAKE_IMAGE" != none ]] || exit 1
+    echo "NODE_ENV=production"
+    echo "JANUA_RELEASE=$([[ "$FAKE_IMAGE" != release ]] || echo true)"
+    ;;
+  "compose "*" config")
+    [[ -z "\${FAKE_REAL_DOCKER:-}" ]] || HOME="$FAKE_REAL_HOME" exec "$FAKE_REAL_DOCKER" "$@"
+    version="\${JANUA_VERSION-$(sed -n 's/^JANUA_VERSION=//p' .env)}"
+    sed "s/[$]{JANUA_VERSION[^}]*}/\${version:-latest}/" docker-compose.yml
+    ;;
   "info --format"*) echo 8589934592 ;;
   *"exec -T app node"*) echo "0.2.0" ;;
 esac`,
@@ -30,16 +43,40 @@ esac`,
   sleep: "exit 0",
 };
 
-type Options = { args?: string[]; dotEnv?: string; canPull?: boolean; hasImage?: boolean; shellVersion?: string };
+// Reading a Compose file needs neither the daemon nor the network.
+const hasCompose = spawnSync("docker", ["compose", "version"]).status === 0;
+const realDocker = hasCompose ? spawnSync("which", ["docker"], { encoding: "utf8" }).stdout.trim() : "";
+
+type Options = {
+  args?: string[];
+  dotEnv?: string;
+  pull?: "ok" | "fail" | "interrupted";
+  /** The image on the machine that has the name of the one asked for. */
+  image?: "none" | "release" | "built from source";
+  shellVersion?: string;
+  /** Lets the real Docker Compose read `.env`. The rest of `docker` stays fake. */
+  realConfig?: boolean;
+  composeFile?: (text: string) => string;
+};
 
 /** Runs a copy of the script in a folder of its own and presses Enter at each question. */
-function runQuickstart({ args = [], dotEnv, canPull = true, hasImage = false, shellVersion }: Options = {}) {
+function runQuickstart({
+  args = [],
+  dotEnv,
+  pull = "ok",
+  image = "none",
+  shellVersion,
+  realConfig = false,
+  composeFile = (text) => text,
+}: Options = {}) {
   const folder = mkdtempSync(join(tmpdir(), "janua-quickstart-"));
   onTestFinished(() => rmSync(folder, { recursive: true, force: true }));
   for (const name of ["scripts", "bin"]) mkdirSync(join(folder, name));
   for (const name of ["scripts/quickstart.sh", "package.json", "docker-compose.yml", ".env.example"]) {
     copyFileSync(join(REPO, name), join(folder, name));
   }
+  const composePath = join(folder, "docker-compose.yml");
+  writeFileSync(composePath, composeFile(readFileSync(composePath, "utf8")));
   if (dotEnv) writeFileSync(join(folder, ".env"), dotEnv);
   for (const [name, body] of Object.entries(FAKES)) {
     writeFileSync(join(folder, "bin", name), `#!/usr/bin/env bash\n${body}\n`);
@@ -55,8 +92,9 @@ function runQuickstart({ args = [], dotEnv, canPull = true, hasImage = false, sh
       HOME: folder,
       TMPDIR: folder,
       FAKE_LOG: log,
-      FAKE_PULL: canPull ? "ok" : "fail",
-      FAKE_HAS_IMAGE: String(hasImage),
+      FAKE_PULL: pull,
+      FAKE_IMAGE: image,
+      ...(realConfig ? { FAKE_REAL_DOCKER: realDocker, FAKE_REAL_HOME: process.env.HOME } : {}),
       ...(shellVersion === undefined ? {} : { JANUA_VERSION: shellVersion }),
     },
   });
@@ -82,7 +120,7 @@ describe("scripts/quickstart.sh", () => {
   });
 
   it("builds from source when the image cannot be pulled", () => {
-    const { status, starts, output } = runQuickstart({ canPull: false });
+    const { status, starts, output } = runQuickstart({ pull: "fail" });
 
     expect(status).toBe(0);
     expect(starts).toEqual([`${UP} --build`]);
@@ -118,7 +156,7 @@ describe("scripts/quickstart.sh", () => {
   });
 
   it("does not build another version in place of a pinned one", () => {
-    const { status, starts, output } = runQuickstart({ dotEnv: "JANUA_VERSION=v0.2.0\n", canPull: false });
+    const { status, starts, output } = runQuickstart({ dotEnv: "JANUA_VERSION=v0.2.0\n", pull: "fail" });
 
     expect(status).toBe(1);
     expect(starts).toEqual([]);
@@ -126,17 +164,72 @@ describe("scripts/quickstart.sh", () => {
   });
 
   it("starts a pinned version that is on the machine when it cannot be pulled", () => {
-    const { status, starts } = runQuickstart({ dotEnv: "JANUA_VERSION=0.2.0\n", canPull: false, hasImage: true });
+    const { status, starts } = runQuickstart({ dotEnv: "JANUA_VERSION=0.2.0\n", pull: "fail", image: "release" });
 
     expect(status).toBe(0);
     expect(starts).toEqual([`${UP} --no-build`]);
   });
 
   it("tells what to do about a pinned version that cannot be pulled, and why it could not", () => {
-    const { output } = runQuickstart({ dotEnv: 'JANUA_VERSION="9.9.9" # the one we tested\n', canPull: false });
+    const { output } = runQuickstart({
+      dotEnv: 'JANUA_VERSION="9.9.9" # the one we tested\n',
+      pull: "fail",
+      realConfig: hasCompose,
+    });
 
     expect(output).toContain("Could not pull ghcr.io/markd88/janua:9.9.9 (denied)");
     expect(output).toContain("without a v");
+  });
+
+  it("does not start a build in place of a pinned version, although it has that name", () => {
+    const { status, starts, output } = runQuickstart({
+      dotEnv: "JANUA_VERSION=0.2.0\n",
+      pull: "fail",
+      image: "built from source",
+    });
+
+    expect(status).toBe(1);
+    expect(starts).toEqual([]);
+    expect(output).toContain("was built from source");
+  });
+
+  it("refuses to build under the name of a pinned version, and says what to do", () => {
+    const { status, pulls, starts, output } = runQuickstart({ args: ["--build"], dotEnv: "JANUA_VERSION=0.2.0\n" });
+
+    expect(status).toBe(1);
+    expect([...pulls, ...starts]).toEqual([]);
+    expect(output).toMatch(/ERROR:.*JANUA_VERSION.*0\.2\.0.*Remove JANUA_VERSION/);
+  });
+
+  it("starts the release that is on the machine when the latest one cannot be pulled", () => {
+    const { status, starts, output } = runQuickstart({ pull: "fail", image: "release" });
+
+    expect(status).toBe(0);
+    expect(starts).toEqual([`${UP} --no-build`]);
+    expect(output).toContain("Starting the release that is on this machine");
+  });
+
+  it("builds again when only an earlier build is on the machine", () => {
+    const { starts } = runQuickstart({ pull: "fail", image: "built from source" });
+
+    expect(starts).toEqual([`${UP} --build`]);
+  });
+
+  it("stops on Ctrl-C during the pull, and builds nothing", () => {
+    const { status, starts } = runQuickstart({ pull: "interrupted" });
+
+    expect(status).toBe(130);
+    expect(starts).toEqual([]);
+  });
+
+  it("stops when docker-compose.yml names another image than the script pulls", () => {
+    const { status, pulls, starts, output } = runQuickstart({
+      composeFile: (text) => text.replace("ghcr.io/markd88/janua", "ghcr.io/fork/janua"),
+    });
+
+    expect(status).toBe(1);
+    expect([...pulls, ...starts]).toEqual([]);
+    expect(output).toContain("IMAGE_NAME");
   });
 
   it("refuses an option that it does not know", () => {
@@ -144,6 +237,30 @@ describe("scripts/quickstart.sh", () => {
 
     expect(status).toBe(1);
     expect(output).toContain("--build");
+  });
+
+  describe.skipIf(!hasCompose)("reads JANUA_VERSION as Docker Compose does", () => {
+    it.each([
+      ["JANUA_VERSION = 0.2.0", "0.2.0"],
+      ["export JANUA_VERSION=0.2.0", "0.2.0"],
+      ["  JANUA_VERSION: '0.2.0' # tested", "0.2.0"],
+      ["JANUA_VERSION=0.1.0\nJANUA_VERSION=0.2.0", "0.2.0"],
+      ["TESTED=0.2.0\nJANUA_VERSION=${TESTED}", "0.2.0"],
+      ["JANUA_VERSION=", "latest"],
+      ["# JANUA_VERSION=0.2.0", "latest"],
+    ])("%j", (line, version) => {
+      const { pulls } = runQuickstart({ dotEnv: `${line}\n`, realConfig: true });
+
+      expect(pulls).toEqual([`pull ghcr.io/markd88/janua:${version}`]);
+    });
+
+    it.each(["JANUA_VERSION 0.2.0", 'JANUA_VERSION="0.2.0'])("stops on a line that cannot be read: %s", (line) => {
+      const { status, pulls, starts, output } = runQuickstart({ dotEnv: `${line}\n`, realConfig: true });
+
+      expect(status).toBe(1);
+      expect([...pulls, ...starts]).toEqual([]);
+      expect(output).toMatch(/ERROR: Docker Compose cannot read .*\.env.*line \d+/);
+    });
   });
 
   it("names the same image as docker-compose.yml", () => {
