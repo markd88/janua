@@ -16,7 +16,7 @@ const SAUNA = fakePage("/sauna", "A sauna costs $20.");
 function setUp(overrides: TestAppOverrides = {}) {
   const crawler = new FakeCrawler();
   const { db, services } = createTestApp({ crawler, ...overrides });
-  const { sourceService, knowledgeService, retrievalService } = services;
+  const { sourceService, knowledgeService } = services;
   const sourceDao = createSourceDao(db);
   const passageDao = createPassageDao(db);
 
@@ -42,7 +42,7 @@ function setUp(overrides: TestAppOverrides = {}) {
   };
   const find = (question: string) => passageDao.searchByWords(question, 20).map(({ passage }) => passage.content);
   return {
-    ...{ db, crawler, sourceService, knowledgeService, retrievalService, sourceDao, passageDao },
+    ...{ db, crawler, sourceService, knowledgeService, sourceDao, passageDao },
     ...{ crawl, source, settled, addRead, find },
   };
 }
@@ -283,7 +283,7 @@ describe("reading a website", () => {
   it("is ready with a warning when embedding fails", async () => {
     const llm = new FakeEmbedder();
     llm.failure = new Error("down");
-    const { addRead, source, retrievalService } = setUp({ llm });
+    const { addRead, source } = setUp({ llm });
 
     const { id } = await addRead();
 
@@ -293,7 +293,6 @@ describe("reading a website", () => {
       passageCount: 1,
       warnings: [expect.stringMatching(/^Search by meaning is off for this source: /)],
     });
-    retrievalService.stop();
   });
 
   it("gives the passages their vectors", async () => {
@@ -302,6 +301,17 @@ describe("reading a website", () => {
     await addRead();
 
     await vi.waitFor(() => expect(passageDao.hasVectors("text-embedding-3-small")).toBe(true));
+  });
+
+  it("stores no passages when it cannot queue the making of their vectors", async () => {
+    const { db, sourceService, crawl, settled, passageDao } = setUp({ llm: new FakeEmbedder() });
+    db.run(sql`CREATE TRIGGER fail BEFORE INSERT ON jobs BEGIN SELECT RAISE(ABORT, 'full'); END`);
+    const { id } = sourceService.addWebsite(URL);
+
+    (await crawl(0)).finish([MASSAGE]);
+
+    expect(await settled(id)).toMatchObject({ status: "failed", passageCount: 0 });
+    expect(passageDao.countAll()).toBe(0);
   });
 
   it("keeps the demo content in answers until the first reading has succeeded", async () => {

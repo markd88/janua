@@ -118,16 +118,20 @@ export function createKnowledgeService({
     },
 
     createQaPair(input: QaPairInput): QaPair {
-      const pair = knowledgeDao.create(input);
-      void retrievalService.embedFaqs();
-      return pair;
+      return knowledgeDao.inTransaction(() => {
+        const pair = knowledgeDao.create(input);
+        retrievalService.requestFaqs();
+        return pair;
+      });
     },
 
     updateQaPair(id: string, input: QaPairInput): QaPair {
-      const pair = knowledgeDao.update(id, input);
-      if (!pair) throw new NotFoundError("FAQ not found");
-      void retrievalService.embedFaqs();
-      return pair;
+      return knowledgeDao.inTransaction(() => {
+        const pair = knowledgeDao.update(id, input);
+        if (!pair) throw new NotFoundError("FAQ not found");
+        retrievalService.requestFaqs();
+        return pair;
+      });
     },
 
     deleteQaPair(id: string): void {

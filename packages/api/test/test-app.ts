@@ -8,6 +8,8 @@ import { FakeLlmClient } from "../src/clients/llm/fake-client.js";
 import type { LlmClient } from "../src/clients/llm/llm-types.js";
 import { loadConfig, type AppConfig } from "../src/common/config/config.js";
 import { openDatabase, type Database } from "../src/db/database.js";
+import { createJobDao } from "../src/job/job-dao.js";
+import { createJobService } from "../src/job/job-service.js";
 import { createBusinessInfoDao } from "../src/knowledge/business-info-dao.js";
 import { createKnowledgeDao } from "../src/knowledge/knowledge-dao.js";
 import { createKnowledgeService, type KnowledgeService } from "../src/knowledge/knowledge-service.js";
@@ -79,7 +81,11 @@ export function createDemoKnowledgeService(): KnowledgeService {
     knowledgeDao,
     sourceDao,
     passageDao,
-    retrievalService: createRetrievalService({ knowledgeDao, passageDao, sourceDao, llm: new FakeLlmClient() }),
+    retrievalService: createRetrievalService({
+      ...{ knowledgeDao, passageDao, sourceDao },
+      jobService: createJobService({ jobDao: createJobDao(db) }),
+      llm: new FakeLlmClient(),
+    }),
   });
   knowledgeService.ensureDemoContent();
   return knowledgeService;

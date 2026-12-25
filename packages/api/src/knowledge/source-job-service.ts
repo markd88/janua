@@ -37,7 +37,7 @@ export function createSourceJobService({
 }) {
   /** The IDs of the sources that wait for their turn. */
   const queue: string[] = [];
-  /** The source that is being read. Not set any more while its passages are embedded. */
+  /** The source that is being read. */
   let current: { id: string; abort: AbortController } | undefined;
   let isRunning = false;
   let isStopped = false;
@@ -53,8 +53,7 @@ export function createSourceJobService({
     while (!isStopped && queue.length > 0) {
       const id = queue.shift()!;
       try {
-        const isRead = await read(id);
-        if (isRead && !isStopped) await retrievalService.embedSource(id);
+        await read(id);
       } catch (error) {
         // Not even the failure could be stored. The source is read again at the next start.
         logFailure("knowledge.crawl_failed", error, { sourceId: id });
@@ -63,17 +62,15 @@ export function createSourceJobService({
     isRunning = false;
   }
 
-  /** Whether the source has new passages. A failure is recorded in the source, unless the reading was aborted. */
-  async function read(id: string): Promise<boolean> {
+  /** Gives the source new passages. A failure is recorded in the source, unless the reading was aborted. */
+  async function read(id: string): Promise<void> {
     const abort = new AbortController();
     current = { id, abort };
     const progress: Progress = { pagesFound: 0, pagesRead: 0 };
     try {
       await replacePassages(id, abort.signal, progress);
-      return true;
     } catch (error) {
       if (!abort.signal.aborted) recordFailure(id, error, progress);
-      return false;
     } finally {
       current = undefined;
     }
@@ -118,6 +115,7 @@ export function createSourceJobService({
       }
       passageDao.replaceForSource(id, passages);
       sourceDao.update(id, { status: "ready", warnings, ...progress });
+      retrievalService.requestSource(id);
     });
   }
 

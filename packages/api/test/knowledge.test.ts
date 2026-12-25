@@ -100,7 +100,7 @@ describe("Knowledge API", () => {
 
   it("does not send the vector of an FAQ", async () => {
     const { app, services } = createTestApp({ llm: new FakeEmbedder() });
-    await services.retrievalService.reembedOutdated();
+    await services.jobService.whenIdle("embedding");
 
     const { items } = await (await app.request("/api/admin/knowledge", { headers: adminHeaders() })).json();
 

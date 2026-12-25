@@ -26,6 +26,11 @@ export type KnowledgeDao = ReturnType<typeof createKnowledgeDao>;
 
 export function createKnowledgeDao(db: Database) {
   return {
+    /** Runs the work in one transaction. What other DAOs write in it belongs to it too. */
+    inTransaction<T>(work: () => T): T {
+      return db.transaction(work);
+    },
+
     /** Most recently updated first. */
     list(): QaPair[] {
       return db.select(qaPairColumns).from(knowledge).orderBy(desc(knowledge.updatedAt)).all().map(toQaPair);

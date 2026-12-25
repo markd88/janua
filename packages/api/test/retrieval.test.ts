@@ -1,7 +1,11 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { setImmediate as nextTurn } from "node:timers/promises";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { FakeLlmClient } from "../src/clients/llm/fake-client.js";
 import { LlmRequestError, ModelUnavailableError, type LlmClient } from "../src/clients/llm/llm-types.js";
 import { openDatabase } from "../src/db/database.js";
+import { createJobDao } from "../src/job/job-dao.js";
+import { createJobService } from "../src/job/job-service.js";
+import type { Job } from "../src/job/job-types.js";
 import { createBusinessInfoDao } from "../src/knowledge/business-info-dao.js";
 import { createKnowledgeDao } from "../src/knowledge/knowledge-dao.js";
 import { createKnowledgeService } from "../src/knowledge/knowledge-service.js";
@@ -23,14 +27,30 @@ afterEach(() => {
 
 const MODEL = new FakeEmbedder().embeddingModel;
 
-/** The knowledge services on an empty database, or on the given one. */
-function setUp(llm: LlmClient = new FakeLlmClient(), db = openDatabase(":memory:"), minSimilarity?: number) {
+/** The knowledge services on an empty database, or on the given one, with their background work started. */
+function setUp(
+  llm: LlmClient = new FakeLlmClient(),
+  db = openDatabase(":memory:"),
+  { minSimilarity, isStarted = true }: { minSimilarity?: number; isStarted?: boolean } = {},
+) {
   const knowledgeDao = createKnowledgeDao(db);
   const sourceDao = createSourceDao(db);
   const passageDao = createPassageDao(db);
-  const retrievalService = createRetrievalService({ knowledgeDao, passageDao, sourceDao, llm, minSimilarity });
+  const jobService = createJobService({ jobDao: createJobDao(db) });
+  onTestFinished(() => void jobService.stop());
+  const retrievalService = createRetrievalService({
+    ...{ knowledgeDao, passageDao, sourceDao, jobService },
+    ...{ llm, minSimilarity },
+  });
+  if (isStarted) jobService.start();
   return {
     db,
+    jobService,
+    /** The vectors that are still owed. */
+    jobs: () =>
+      db.$client.prepare("SELECT key, attempts FROM jobs WHERE kind = 'embedding' ORDER BY rowid").all() as Array<
+        Pick<Job, "key" | "attempts">
+      >,
     knowledgeDao,
     sourceDao,
     passageDao,
@@ -44,6 +64,12 @@ function setUp(llm: LlmClient = new FakeLlmClient(), db = openDatabase(":memory:
       retrievalService,
     }),
   };
+}
+
+/** Tries everything that may lack a vector once, as at a start. */
+async function embedOutdated({ retrievalService, jobService }: ReturnType<typeof setUp>): Promise<void> {
+  retrievalService.requestOutdated();
+  await jobService.whenIdle("embedding");
 }
 
 /** A text source about prices and two FAQs. */
@@ -807,7 +833,7 @@ describe("search by meaning", () => {
     expect(context.promptPart).not.toContain("Page: ");
     expect(context.sources.some((source) => source.type === "text")).toBe(false);
     // The model does see something in common, so it is the threshold that keeps the passage out.
-    const lenient = setUp(new FakeEmbedder(), spa.db, 0.01);
+    const lenient = setUp(new FakeEmbedder(), spa.db, { minSimilarity: 0.01 });
     expect(await find(lenient, question)).toContain("Pricing");
   });
 
@@ -821,7 +847,7 @@ describe("search by meaning", () => {
   });
 
   it("uses the similarity that is configured instead of the model's", async () => {
-    const strict = setUp(new FakeEmbedder(), undefined, 0.99);
+    const strict = setUp(new FakeEmbedder(), undefined, { minSimilarity: 0.99 });
     await strict.sourceService.add(PRICING);
 
     expect(await find(strict, "how much")).toEqual([]);
@@ -904,7 +930,7 @@ describe("search by meaning", () => {
 
   it("does not embed a question while there is no vector to compare it with", async () => {
     const llm = new FakeEmbedder();
-    const spa = setUp(llm);
+    const spa = setUp(llm, undefined, { isStarted: false });
     spa.knowledgeDao.create({ question: "Parking?", answer: "Yes.", tags: [] });
 
     await spa.retrievalService.search("how much");
@@ -954,7 +980,7 @@ describe("search by meaning", () => {
     const spa = setUp(new FakeEmbedder());
     spa.knowledgeService.ensureDemoContent();
     await spa.sourceService.add(PRICING);
-    await spa.retrievalService.reembedOutdated();
+    await embedOutdated(spa);
     expect(await find(spa, "facials cards")).toEqual([DEMO_QA_PAIR.question]);
 
     const { matched, demoLeftOut } = await spa.knowledgeService.buildContext("facials cards");
@@ -1031,7 +1057,7 @@ describe("embedding the sources", () => {
     spa.sourceDao.setState(id, { warnings: ["The page limit was reached", ...warnings] });
     llm.failure = undefined;
 
-    await spa.retrievalService.reembedOutdated();
+    await embedOutdated(spa);
 
     expect(spa.sourceDao.get(id)).toMatchObject({ updatedAt, warnings: ["The page limit was reached"] });
     expect((await spa.retrievalService.search("how much")).matched).toBe(true);
@@ -1042,6 +1068,7 @@ describe("embedding the sources", () => {
     const llm = new FakeEmbedder();
     llm.delayMs = 60_000;
     const spa = setUp(llm);
+    await spa.jobService.whenIdle("embedding");
 
     const adding = spa.sourceService.add(PRICING);
     await vi.advanceTimersByTimeAsync(10_000);
@@ -1059,6 +1086,7 @@ describe("embedding the sources", () => {
     llm.delayMs = 1_000;
     llm.failure = networkError;
     const spa = setUp(llm);
+    await spa.jobService.whenIdle("embedding");
     const adding = spa.sourceService.add(PRICING);
     await vi.advanceTimersByTimeAsync(1);
     llm.failure = undefined;
@@ -1076,23 +1104,24 @@ describe("embedding the sources", () => {
     const before = setUp(new FakeEmbedder());
     await before.sourceService.add(PRICING);
     before.knowledgeDao.create({ question: "Pets?", answer: "Welcome.", tags: [] });
-    await before.retrievalService.reembedOutdated();
+    await embedOutdated(before);
     const llm = new FakeEmbedder();
     llm.embeddingModel = "fake-embedding-2";
-    const spa = setUp(llm, before.db, 0.35);
+    const spa = setUp(llm, before.db, { minSimilarity: 0.35, isStarted: false });
 
     expect((await spa.retrievalService.search("how much")).matched).toBe(false);
     expect((await spa.retrievalService.search("massage")).matched).toBe(true);
     expect(spa.passageDao.listVectors(MODEL)).toHaveLength(1);
 
-    await spa.retrievalService.reembedOutdated();
+    spa.jobService.start();
+    await spa.jobService.whenIdle("embedding");
 
     expect((await spa.retrievalService.search("how much")).matched).toBe(true);
     expect((await spa.retrievalService.search("my puppy")).matched).toBe(true);
     expect(spa.passageDao.listVectors(MODEL)).toEqual([]);
 
     const embeddedBefore = llm.embedded.length;
-    await spa.retrievalService.reembedOutdated();
+    await embedOutdated(spa);
     expect(llm.embedded.slice(embeddedBefore).join()).not.toMatch(/massage|Pets/);
   });
 
@@ -1100,7 +1129,7 @@ describe("embedding the sources", () => {
     const similarities = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9];
     const results = [];
     for (const minSimilarity of similarities) {
-      const spa = setUp(new FakeEmbedder(), undefined, minSimilarity);
+      const spa = setUp(new FakeEmbedder(), undefined, { minSimilarity });
       await spa.sourceService.add(PRICING);
       const { items, matched } = await spa.retrievalService.search("how much");
       results.push(`${items.length > 0 ? "given" : "left out"}, ${matched ? "found" : "not found"}`);
@@ -1121,7 +1150,7 @@ describe("embedding the sources", () => {
     llm.failure = networkError;
     const spa = setUp(llm, inDemoMode.db);
 
-    await spa.retrievalService.reembedOutdated();
+    await embedOutdated(spa);
 
     expect(warningsOf(spa)).toEqual([{ status: "ready", warnings: [`${OFF}the model service did not answer`] }]);
   });
@@ -1135,10 +1164,10 @@ describe("embedding the sources", () => {
     llm.failure = networkError;
     const spa = setUp(llm, before.db);
 
-    await spa.retrievalService.reembedOutdated();
+    await embedOutdated(spa);
 
     expect(warningsOf(spa)).toEqual([{ status: "ready", warnings: [`${OFF}the model service did not answer`] }]);
-    spa.retrievalService.stop();
+    void spa.jobService.stop();
   });
 
   it("tries again after 30 seconds, then after twice as long up to 10 minutes, until everything is embedded", async () => {
@@ -1150,7 +1179,7 @@ describe("embedding the sources", () => {
     llm.failure = networkError;
     const spa = setUp(llm, inDemoMode.db);
 
-    await spa.retrievalService.reembedOutdated();
+    await embedOutdated(spa);
     let attempts = 1;
     expect(llm.calls).toHaveLength(attempts);
     for (const seconds of [30, 60, 120, 240, 480, 600, 600]) {
@@ -1185,7 +1214,7 @@ describe("embedding the sources", () => {
 
     // A restart tries once.
     const calls = llm.calls.length;
-    await spa.retrievalService.reembedOutdated();
+    await embedOutdated(spa);
     expect(llm.calls).toHaveLength(calls + 2);
     expect(vi.getTimerCount()).toBe(0);
     expect(warningsOf(spa)[0].warnings).toEqual([warning]);
@@ -1228,7 +1257,7 @@ describe("embedding the sources", () => {
     vi.spyOn(llm, "embed").mockImplementation(() => Promise.reject(failures.shift()));
     const spa = setUp(llm, inDemoMode.db);
 
-    await spa.retrievalService.reembedOutdated();
+    await embedOutdated(spa);
 
     expect(vi.getTimerCount()).toBe(1);
   });
@@ -1289,6 +1318,7 @@ describe("embedding the sources", () => {
     llm.failure = networkError;
     llm.delayMs = 60_000;
     const spa = setUp(llm);
+    await spa.jobService.whenIdle("embedding");
 
     const adding = spa.sourceService.add(PRICING);
     await vi.advanceTimersByTimeAsync(60_000);
@@ -1311,7 +1341,7 @@ describe("embedding the sources", () => {
     await spa.sourceService.add(PRICING);
     expect(vi.getTimerCount()).toBe(1);
 
-    spa.retrievalService.stop();
+    void spa.jobService.stop();
     await spa.sourceService.add(PRICING);
 
     expect(vi.getTimerCount()).toBe(0);
@@ -1325,10 +1355,10 @@ describe("embedding the sources", () => {
     const spa = setUp(llm);
     spa.knowledgeDao.create({ question: "Pets?", answer: "Welcome.", tags: [] });
 
-    await spa.retrievalService.reembedOutdated();
+    await embedOutdated(spa);
     expect(vi.getTimerCount()).toBe(1);
-    const attempt = spa.retrievalService.reembedOutdated();
-    spa.retrievalService.stop();
+    const attempt = embedOutdated(spa);
+    void spa.jobService.stop();
     await attempt;
 
     expect(vi.getTimerCount()).toBe(0);
@@ -1341,25 +1371,167 @@ describe("embedding the sources", () => {
     spa.sourceDao.setState(id, { warnings: [`${OFF}the model service did not answer`] });
     const calls = llm.calls.length;
 
-    await spa.retrievalService.reembedOutdated();
+    await embedOutdated(spa);
 
     expect(warningsOf(spa)).toEqual([{ status: "ready", warnings: [] }]);
     expect(llm.calls).toHaveLength(calls);
   });
 
-  it("does not reject when the database fails at startup", async () => {
+  it("does not reject when the database fails at startup", () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const spa = setUp(new FakeEmbedder());
+    const spa = setUp(new FakeEmbedder(), undefined, { isStarted: false });
     spa.db.$client.close();
 
-    await expect(spa.retrievalService.reembedOutdated()).resolves.toBeUndefined();
-    spa.retrievalService.stop();
+    expect(() => spa.jobService.start()).not.toThrow();
+  });
+
+  it("tries what was refused once after a save that succeeds, and not over and over", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const llm = new FakeEmbedder();
+    const embed = llm.embed.bind(llm);
+    let refusals = 0;
+    vi.spyOn(llm, "embed").mockImplementation((texts, kind, signal) => {
+      if (!texts.join().includes("Refused")) return embed(texts, kind, signal);
+      refusals += 1;
+      return Promise.reject(new LlmRequestError("secret", { status: 400 }));
+    });
+    const spa = setUp(llm);
+    await spa.sourceService.add({ type: "text", name: "Arrival", text: "The garage is behind." });
+    // Older than the refused one, so that a new round tries it later: its success must not start another round.
+    await new Promise((resolve) => setTimeout(resolve, 2));
+    await spa.sourceService.add({ type: "text", name: "Refused", text: "Refused text." });
+    expect(refusals).toBe(1);
+    expect(spa.jobs()).toEqual([]);
+
+    await spa.sourceService.add(PRICING);
+    await spa.jobService.whenIdle("embedding");
+    expect(refusals).toBe(2);
+
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(refusals).toBe(2);
+    expect(spa.jobs()).toEqual([]);
+  });
+
+  it("still tries what was refused when the success of the save cannot be stored at first", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.useFakeTimers();
+    const llm = new FakeEmbedder();
+    llm.failure = new LlmRequestError("secret", { status: 403 });
+    const spa = setUp(llm);
+    await spa.sourceService.add(PRICING);
+    llm.failure = undefined;
+    // The new round begins with the FAQs, in the transaction that stores the vectors of the save.
+    spa.db.$client.exec(
+      "CREATE TRIGGER refuse BEFORE INSERT ON jobs WHEN NEW.key = 'faqs' BEGIN SELECT RAISE(ABORT, 'full'); END",
+    );
+    const adding = spa.sourceService.add({ type: "text", name: "Arrival", text: "The garage is behind." });
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(spa.passageDao.listVectors(MODEL)).toEqual([]);
+    spa.db.$client.exec("DROP TRIGGER refuse");
+
+    await vi.advanceTimersByTimeAsync(1);
+    await adding;
+    await spa.jobService.whenIdle("embedding");
+
+    expect(spa.passageDao.listVectors(MODEL)).toHaveLength(2);
+    expect(spa.jobs()).toEqual([]);
+  });
+
+  it("lets the server answer others between two sources that lack nothing", async () => {
+    const spa = setUp(new FakeEmbedder());
+    await spa.sourceService.add(PRICING);
+    await spa.jobService.whenIdle("embedding");
+
+    spa.retrievalService.requestOutdated();
+    await nextTurn();
+
+    expect(spa.jobs()).not.toEqual([]);
+  });
+
+  it("queues a source with its passages, or neither", async () => {
+    const spa = setUp(new FakeEmbedder());
+    spa.db.$client.exec("CREATE TRIGGER refuse BEFORE INSERT ON jobs BEGIN SELECT RAISE(ABORT, 'full'); END");
+
+    await expect(spa.sourceService.add(PRICING)).rejects.toThrow();
+    expect(() => spa.knowledgeService.createQaPair({ question: "Pets?", answer: "Yes.", tags: [] })).toThrow();
+
+    expect(spa.sourceDao.list()).toEqual([]);
+    expect(spa.knowledgeDao.list()).toEqual([]);
+  });
+
+  it("tries at once after a restart what was waiting for a later attempt", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const llm = new FakeEmbedder();
+    llm.failure = networkError;
+    const before = setUp(llm);
+    await before.sourceService.add(PRICING);
+    const [{ id }] = before.sourceDao.list();
+    expect(before.jobs()).toEqual([{ key: id, attempts: 1 }]);
+    await before.jobService.stop();
+
+    const after = setUp(new FakeEmbedder(), before.db);
+    await after.jobService.whenIdle("embedding");
+
+    expect(after.passageDao.hasVectors(MODEL)).toBe(true);
+    expect(warningsOf(after)).toEqual([{ status: "ready", warnings: [] }]);
+    expect(after.jobs()).toEqual([]);
+  });
+
+  it("owes nothing when the provider has no embedding model any more", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const llm = new FakeEmbedder();
+    llm.failure = networkError;
+    const before = setUp(llm);
+    await before.sourceService.add(PRICING);
+    await before.jobService.stop();
+
+    const after = setUp(new FakeLlmClient(), before.db);
+    await after.sourceService.add({ type: "text", name: "Arrival", text: "The garage is behind." });
+
+    expect(after.jobs()).toEqual([]);
+  });
+
+  it.each(["the source is deleted", "the server stops"])("stores and logs nothing when %s meanwhile", async (cause) => {
+    const errorLog = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const llm = new FakeEmbedder();
+    vi.spyOn(llm, "embed").mockImplementation((_texts, _kind, signal) => {
+      const { promise, reject } = Promise.withResolvers<never>();
+      signal!.addEventListener("abort", () => reject(signal!.reason as Error), { once: true });
+      return promise;
+    });
+    const spa = setUp(llm);
+    await spa.jobService.whenIdle("embedding");
+    const adding = spa.sourceService.add(PRICING);
+    await nextTurn();
+    const [{ id }] = spa.sourceDao.list();
+
+    if (cause === "the server stops") await spa.jobService.stop();
+    else spa.sourceService.delete(id);
+    await adding;
+    await spa.jobService.whenIdle("embedding");
+
+    expect(errorLog).not.toHaveBeenCalled();
+    // At the next start, the job begins again.
+    expect(spa.jobs()).toEqual(cause === "the server stops" ? [{ key: id, attempts: 0 }] : []);
+    expect(warningsOf(spa).flatMap(({ warnings }) => warnings)).toEqual([]);
+  });
+
+  it("forgets the vectors that a deleted source was waiting for", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const llm = new FakeEmbedder();
+    llm.failure = networkError;
+    const spa = setUp(llm);
+    const { id } = await spa.sourceService.add(PRICING);
+
+    spa.sourceService.delete(id);
+
+    expect(spa.jobs()).toEqual([]);
   });
 
   it("leaves everything as it is when the provider has no embedding model", async () => {
     const spa = await setUpSpa();
 
-    await spa.retrievalService.reembedOutdated();
+    await embedOutdated(spa);
 
     expect(warningsOf(spa)).toEqual([{ status: "ready", warnings: [] }]);
     expect(spa.passageDao.hasVectors(MODEL)).toBe(false);

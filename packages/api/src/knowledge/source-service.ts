@@ -55,9 +55,9 @@ export function createSourceService({
     return source;
   }
 
-  /** Embeds the passages that were just saved. Returns the source with the warning that this may have added. */
-  async function embed(saved: ContentSource): Promise<ContentSource> {
-    await retrievalService.embedSource(saved.id);
+  /** Waits for the vectors of a source that was just saved. Returns it with the warning that this may have added. */
+  async function withVectors(saved: ContentSource): Promise<ContentSource> {
+    await retrievalService.waitForSource(saved.id);
     // It can have been deleted in the meantime.
     return sourceDao.get(saved.id) ?? saved;
   }
@@ -89,9 +89,10 @@ export function createSourceService({
       const saved = sourceDao.inTransaction(() => {
         const { id } = sourceDao.create({ type: "text", name: input.name, text: input.text, status: "ready" });
         passageDao.replaceForSource(id, passages);
+        retrievalService.requestSource(id);
         return get(id);
       });
-      return embed(saved);
+      return withVectors(saved);
     },
 
     addWebsite,
@@ -103,9 +104,10 @@ export function createSourceService({
       const saved = sourceDao.inTransaction(() => {
         passageDao.replaceForSource(id, passages);
         sourceDao.update(id, { name: input.name, text: input.text });
+        retrievalService.requestSource(id);
         return get(id);
       });
-      return embed(saved);
+      return withVectors(saved);
     },
 
     /** Reads a website again. Its passages stay in use until that has succeeded. */
@@ -135,9 +137,11 @@ export function createSourceService({
     },
 
     delete(id: string): void {
-      if (!sourceDao.delete(id)) throw new NotFoundError("Source not found");
+      sourceDao.inTransaction(() => {
+        if (!sourceDao.delete(id)) throw new NotFoundError("Source not found");
+        retrievalService.cancelSource(id);
+      });
       job.cancel(id);
-      retrievalService.resetIndex();
     },
   };
 }

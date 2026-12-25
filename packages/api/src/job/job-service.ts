@@ -28,6 +28,8 @@ interface Attempt {
   outcome?: JobResult | "threw";
   /** The job was queued again after the attempt began, so this one did not work on the newest state. */
   isOutdated: boolean;
+  /** Those who waited for this attempt when it began. */
+  waiters: Array<() => void>;
 }
 
 /** The loop of one kind. */
@@ -41,6 +43,8 @@ interface Runner {
   running: Promise<void>;
   current?: Attempt;
   cancelTimer?: () => void;
+  /** Those who wait for the next attempt of a job, by its key. */
+  waiters: Map<string, Array<() => void>>;
 }
 
 export type JobService = ReturnType<typeof createJobService>;
@@ -96,6 +100,7 @@ export function createJobService({ jobDao, clock = systemClock }: { jobDao: JobD
         // The job was cancelled, or the server stops and the job starts over at the next start.
         if (!attempt.controller.signal.aborted) settle(runner, attempt, attempt.outcome);
         runner.current = undefined;
+        tell(attempt.waiters);
       }
     } catch (error) {
       logFailure("job.interrupted", error, { kind: runner.kind, key: runner.current?.job.key });
@@ -117,7 +122,18 @@ export function createJobService({ jobDao, clock = systemClock }: { jobDao: JobD
       return undefined;
     }
     // Also when the time cannot be read: the attempt replaces it.
-    return { job, controller: new AbortController(), isOutdated: false };
+    return { job, controller: new AbortController(), isOutdated: false, waiters: takeWaiters(runner, job.key) };
+  }
+
+  /** Those who wait for the next attempt of the job. They are not in the list any more. */
+  function takeWaiters({ waiters }: Runner, key: string): Array<() => void> {
+    const taken = waiters.get(key) ?? [];
+    waiters.delete(key);
+    return taken;
+  }
+
+  function tell(waiters: Array<() => void>): void {
+    for (const resolve of waiters) resolve();
   }
 
   async function run({ handler }: Runner, { job, controller }: Attempt): Promise<JobResult | "threw"> {
@@ -171,7 +187,10 @@ export function createJobService({ jobDao, clock = systemClock }: { jobDao: JobD
     /** Call it before `start`. Throws if the kind has a handler already. */
     register(kind: JobKind, handler: JobHandler): void {
       if (runners.has(kind)) throw new Error(`Jobs of the kind ${kind} have a handler already`);
-      runners.set(kind, { kind, handler, isActive: false, isPaused: false, running: Promise.resolve() });
+      runners.set(kind, {
+        ...{ kind, handler, isActive: false, isPaused: false },
+        ...{ running: Promise.resolve(), waiters: new Map() },
+      });
     },
 
     /**
@@ -197,9 +216,23 @@ export function createJobService({ jobDao, clock = systemClock }: { jobDao: JobD
 
     /** Call it in the transaction that deletes what the job is about. Aborts the job if it is running. */
     cancel(kind: JobKind, key: string): void {
-      const { current } = runnerOf(kind);
+      const runner = runnerOf(kind);
+      const { current } = runner;
       jobDao.delete(kind, key);
-      if (current?.job.key === key) current.controller.abort();
+      tell(takeWaiters(runner, key));
+      if (current?.job.key !== key) return;
+      current.controller.abort();
+      tell(current.waiters);
+    },
+
+    /**
+     * Resolves once the next attempt of the job that starts from now on has ended and is stored, or the job is
+     * cancelled, or the service stops. Call it after `enqueue`: for a job that is not queued, it waits until one is.
+     */
+    waitForAttempt(kind: JobKind, key: string): Promise<void> {
+      const { waiters } = runnerOf(kind);
+      if (isStopped) return Promise.resolve();
+      return new Promise((resolve) => waiters.set(key, [...(waiters.get(key) ?? []), resolve]));
     },
 
     /** For `prepare`: nothing of the kind is owed any more. */
@@ -220,8 +253,10 @@ export function createJobService({ jobDao, clock = systemClock }: { jobDao: JobD
     async stop(): Promise<void> {
       isStopped = true;
       const waitFor: JobKind[] = [];
-      for (const { kind, handler, current, cancelTimer } of runners.values()) {
+      for (const { kind, handler, current, cancelTimer, waiters } of runners.values()) {
         cancelTimer?.();
+        tell([...(current?.waiters ?? []), ...[...waiters.values()].flat()]);
+        waiters.clear();
         if (handler.onStop === "abort") current?.controller.abort();
         else waitFor.push(kind);
       }

@@ -88,6 +88,7 @@ export function createServices({
     knowledgeDao,
     passageDao,
     sourceDao,
+    jobService,
     llm,
     minSimilarity: config.search.minSimilarity,
   });

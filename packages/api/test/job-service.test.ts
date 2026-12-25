@@ -253,6 +253,32 @@ describe("JobService", () => {
     expect(errorLog).not.toHaveBeenCalled();
   });
 
+  it("tells when the next attempt has ended, and does not count one that was already running", async () => {
+    const { jobService } = setUp();
+    const { runs, handler } = holdJobs();
+    jobService.register("embedding", handler);
+    jobService.start();
+    jobService.enqueue("embedding", "a");
+    await nextTurn();
+    jobService.enqueue("embedding", "a");
+    let isTold = false;
+    const told = jobService.waitForAttempt("embedding", "a").then(() => (isTold = true));
+
+    runs[0].resolve({ mayRetry: false });
+    await nextTurn();
+    expect(isTold).toBe(false);
+    runs[1].resolve({ mayRetry: true });
+    await told;
+
+    jobService.enqueue("embedding", "b");
+    const cancelled = jobService.waitForAttempt("embedding", "b");
+    jobService.cancel("embedding", "b");
+    await cancelled;
+    const stopped = jobService.waitForAttempt("embedding", "a");
+    void jobService.stop();
+    await stopped;
+  });
+
   it("waits for the running job or aborts it when it stops, and starts nothing more", async () => {
     const { time, jobService, rows } = setUp();
     const leads = holdJobs();

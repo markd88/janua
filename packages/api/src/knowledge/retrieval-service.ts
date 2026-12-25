@@ -1,7 +1,10 @@
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 import { LlmRequestError, ModelUnavailableError, type LlmClient } from "../clients/llm/llm-types.js";
 import { failureDetails, logFailure } from "../common/error/log-failure.js";
 import { withTimeLimit } from "../common/time/time-limit.js";
+import type { JobService } from "../job/job-service.js";
+import type { JobKind, JobResult } from "../job/job-types.js";
 import type { KnowledgeDao } from "./knowledge-dao.js";
 import type { Passage, QaPair, SourceSummary } from "./knowledge-types.js";
 import type { PassageDao } from "./passage-dao.js";
@@ -10,6 +13,10 @@ import { fuseRanks } from "./rank-fusion.js";
 import type { SourceDao } from "./source-dao.js";
 import { CLEAR_MATCH_MARGIN, minSimilarityFor } from "./similarity-threshold-util.js";
 import { createVectorIndex } from "./vector-index.js";
+
+const KIND = "embedding" satisfies JobKind;
+/** The key of the job for all FAQs together. The key of any other job is the ID of a source. */
+const FAQS_KEY = "faqs";
 
 const WORD_SEARCH_LIMIT = 20;
 const MEANING_SEARCH_LIMIT = 20;
@@ -34,9 +41,6 @@ export type RetrievedItem =
  */
 export type SearchResult = RetrievedItem & { isMatch: boolean; matchesByWords: boolean };
 
-/** `refused` is a failure that trying again does not change. */
-type JobOutcome = "done" | "failed" | "refused";
-
 interface RankedItem {
   key: string;
   item: RetrievedItem;
@@ -50,12 +54,14 @@ export function createRetrievalService({
   knowledgeDao,
   passageDao,
   sourceDao,
+  jobService,
   llm,
   minSimilarity,
 }: {
   knowledgeDao: KnowledgeDao;
   passageDao: PassageDao;
   sourceDao: SourceDao;
+  jobService: JobService;
   llm: LlmClient;
   /** Replaces the minimum that suits the embedding model. */
   minSimilarity?: number;
@@ -65,13 +71,13 @@ export function createRetrievalService({
   const index = createVectorIndex();
   /** The model whose vectors the index holds. Undefined when they have to be loaded before the next search. */
   let indexedModel: string | undefined;
-  let lastJob: Promise<unknown> = Promise.resolve();
-  let retryTimer: NodeJS.Timeout | undefined;
-  /** How long the next retry waits. */
-  let retryMs = FIRST_RETRY_MS;
-  let isStopped = false;
-  /** Whether something has no vector because it was refused, and nothing has been embedded since. */
+  /** Whether something has no vector because it was refused, and has not been queued again since. */
   let hasRefused = false;
+  /**
+   * What a save has queued, until its job succeeds or is refused. Only the success of such a job starts everything over:
+   * if the jobs of that round did it too, one source that is always refused would cause requests without end.
+   */
+  const savedKeys = new Set<string>();
 
   function resetIndex(): void {
     indexedModel = undefined;
@@ -109,112 +115,112 @@ export function createRetrievalService({
     }
   }
 
-  /**
-   * Runs one job after the other, so that the last one for a source or an FAQ sees its latest text. Never rejects.
-   */
-  function enqueue(job: () => Promise<void>): Promise<JobOutcome> {
-    const done = lastJob.then(job).then(
-      (): JobOutcome => "done",
-      (error): JobOutcome => {
-        logFailure("knowledge.embedding_failed", error);
-        if (!isRefusal(error)) return "failed";
-        hasRefused = true;
-        return "refused";
-      },
-    );
-    lastJob = done;
-    return done;
-  }
-
-  /** Replaces the warning that search by meaning is off, or removes it when there is no failure. */
-  function setMeaningWarning(sourceId: string, failure?: unknown): void {
+  /** Replaces the warning that search by meaning is off, or removes it when no reason is given. */
+  function setMeaningWarning(sourceId: string, reason?: string): void {
     const source = sourceDao.get(sourceId);
     if (!source) return;
     const warnings = source.warnings.filter((warning) => !warning.startsWith(MEANING_OFF_WARNING));
-    if (failure !== undefined) warnings.push(`${MEANING_OFF_WARNING}${describeFailure(failure)}`);
+    if (reason) warnings.push(`${MEANING_OFF_WARNING}${reason}`);
     if (!isDeepStrictEqual(warnings, source.warnings)) sourceDao.setState(sourceId, { warnings });
   }
 
-  /** Gives the source's passages the vectors they lack, and sets or removes its warning. */
-  async function embedPassages(sourceId: string): Promise<void> {
-    if (!embed || !currentModel) return;
-    try {
-      const passages = passageDao.listToEmbed(sourceId, currentModel);
-      if (passages.length > 0) {
-        const { model, vectors } = await embed(passages.map(passageText), "document");
-        passageDao.setVectors(
-          model,
-          passages.map(({ id }, position) => ({ id, vector: vectors[position] })),
-        );
-        resetIndex();
-      }
-    } catch (error) {
-      setMeaningWarning(sourceId, error);
-      throw error;
+  /** The vectors that the FAQs lack, as a function that stores them. */
+  async function makeFaqVectors(model: string, signal: AbortSignal): Promise<() => void> {
+    const pairs = knowledgeDao.listToEmbed(model);
+    const vectors = await makeVectors(pairs.map(pairText), signal);
+    return () => pairs.forEach((pair, position) => knowledgeDao.setVector(pair, model, vectors[position]));
+  }
+
+  /** The vectors that the source's passages lack, as a function that stores them. */
+  async function makePassageVectors(sourceId: string, model: string, signal: AbortSignal): Promise<() => void> {
+    const passages = passageDao.listToEmbed(sourceId, model);
+    const vectors = await makeVectors(passages.map(passageText), signal);
+    return () =>
+      passageDao.setVectors(
+        model,
+        passages.map(({ id }, position) => ({ id, vector: vectors[position] })),
+      );
+  }
+
+  async function makeVectors(texts: string[], signal: AbortSignal): Promise<Float32Array[]> {
+    if (embed && texts.length > 0) return (await embed(texts, "document", signal)).vectors;
+    // Many jobs in a row can find nothing to do. Other requests get their turn between two of them.
+    await nextTurn();
+    return [];
+  }
+
+  /** One attempt to give the FAQs or a source the vectors they lack. Works on the texts as they are stored now. */
+  async function embedMissing(key: string, signal: AbortSignal): Promise<JobResult> {
+    // Only when the queue could not be emptied at the start.
+    if (!embed || !currentModel) {
+      await nextTurn();
+      return { mayRetry: false };
     }
-    setMeaningWarning(sourceId);
-  }
-
-  async function embedPairs(): Promise<void> {
-    if (!embed || !currentModel) return;
-    const pairs = knowledgeDao.listToEmbed(currentModel);
-    if (pairs.length === 0) return;
-    const { model, vectors } = await embed(pairs.map(pairText), "document");
-    pairs.forEach((pair, position) => knowledgeDao.setVector(pair, model, vectors[position]));
-    resetIndex();
-  }
-
-  /** Whether something failed that can succeed later. */
-  async function embedOutdated(): Promise<boolean> {
-    hasRefused = false;
-    let hasFailed = (await enqueue(embedPairs)) === "failed";
-    for (const { id } of sourceDao.listWithPassages()) {
-      // Queued one by one, so that a source the merchant saves meanwhile is next in line.
-      if ((await enqueue(() => embedPassages(id))) === "failed") hasFailed = true;
-    }
-    return hasFailed;
-  }
-
-  /** Embeds what is missing, and tries again later while something fails that can succeed. Never rejects. */
-  async function embedOutdatedUntilDone(): Promise<void> {
-    let hasFailed = true;
+    let storeVectors: (() => void) | undefined;
+    let failure: unknown;
     try {
-      hasFailed = await embedOutdated();
+      storeVectors = await (key === FAQS_KEY
+        ? makeFaqVectors(currentModel, signal)
+        : makePassageVectors(key, currentModel, signal));
     } catch (error) {
+      // An aborted attempt has no result, and nothing went wrong.
+      if (signal.aborted) return { mayRetry: false };
       logFailure("knowledge.embedding_failed", error);
+      failure = error;
     }
-    if (hasFailed) scheduleRetry();
-    else retryMs = FIRST_RETRY_MS;
+    const isRefused = isRefusal(failure);
+    /** Outside of `store`, which is called once more if its transaction fails. */
+    let startsRound = false;
+    return {
+      mayRetry: !storeVectors && !isRefused,
+      store({ isOwed }) {
+        if (storeVectors) {
+          storeVectors();
+          resetIndex();
+        }
+        if (key !== FAQS_KEY) setMeaningWarning(key, storeVectors ? undefined : describeFailure(failure));
+        if (!isOwed) {
+          const isSaved = savedKeys.delete(key);
+          if (isRefused) hasRefused = true;
+          else if (isSaved && hasRefused) startsRound = true;
+        }
+        // The model service accepts requests again, so what it refused before is tried once more.
+        if (startsRound) requestOutdated();
+      },
+    };
   }
 
-  /** One retry covers everything that is missing, so nothing is added to one that is already waiting. */
-  function scheduleRetry(): void {
-    if (isStopped || retryTimer) return;
-    retryTimer = setTimeout(() => {
-      retryTimer = undefined;
-      void embedOutdatedUntilDone();
-    }, retryMs);
-    retryTimer.unref();
-    retryMs = Math.min(retryMs * 2, MAX_RETRY_MS);
+  function requestOutdated(): void {
+    if (!embed) return;
+    // One transaction for all of them, because there can be thousands.
+    knowledgeDao.inTransaction(() => {
+      jobService.enqueue(KIND, FAQS_KEY);
+      for (const { id } of sourceDao.listWithPassages()) jobService.enqueue(KIND, id);
+    });
+    hasRefused = false;
   }
 
-  /**
-   * Embeds what was just saved. A failure is tried again later, also when nobody waits for the job any more. A success
-   * shows that the model service accepts requests again, so what it refused before is tried once more.
-   */
-  async function embedSaved(job: () => Promise<void>): Promise<void> {
+  /** Queues what a save has changed. Its old vectors are gone from the database, so the index is out of date too. */
+  function requestSaved(key: string): void {
     resetIndex();
     if (!embed) return;
-    const outcome = await enqueue(job);
-    if (outcome === "failed") scheduleRetry();
-    if (outcome === "done" && hasRefused && !isStopped) void embedOutdatedUntilDone();
+    jobService.enqueue(KIND, key);
+    savedKeys.add(key);
   }
+
+  jobService.register(KIND, {
+    run: ({ key }, signal) => embedMissing(key, signal),
+    retryWaitMs: (attempts) => Math.min(FIRST_RETRY_MS * 2 ** attempts, MAX_RETRY_MS),
+    onStop: "abort",
+    // Without an embedding model, nothing is owed any more.
+    prepare: () => (embed ? requestOutdated() : jobService.clear(KIND)),
+  });
 
   return {
     /** Whether the provider has an embedding model. */
     searchesByMeaning: embed !== undefined,
 
-    /** Call after deleting an FAQ or passages. The methods that embed do it themselves. */
+    /** Call after deleting an FAQ. The methods below do it themselves. */
     resetIndex,
 
     /**
@@ -261,34 +267,38 @@ export function createRetrievalService({
     },
 
     /**
-     * Gives the source's new passages their vectors. A failure becomes a warning of the source, and is tried
-     * again later. Resolves after 10 seconds at the latest, and then the work goes on by itself.
+     * Queues the making of the source's vectors. A failure becomes a warning of the source, and is tried again later.
+     * Call it in the transaction that stores the passages.
      */
-    async embedSource(sourceId: string): Promise<void> {
-      const saved = embedSaved(() => embedPassages(sourceId));
-      // It never fails, so the only error is that it takes longer.
-      await withTimeLimit(SOURCE_WAIT_MS, () => saved).catch(() => undefined);
+    requestSource: requestSaved,
+
+    /**
+     * The same for new and changed FAQs, whose failure is only logged. Call it in the transaction that stores an FAQ.
+     */
+    requestFaqs(): void {
+      requestSaved(FAQS_KEY);
     },
 
-    /** Gives new and changed FAQs their vectors. A failure is logged, and tried again later. */
-    async embedFaqs(): Promise<void> {
-      await embedSaved(embedPairs);
+    /** Resolves once the source that was just requested has been tried, after 10 seconds at the latest. */
+    async waitForSource(sourceId: string): Promise<void> {
+      if (!embed) return;
+      const tried = jobService.waitForAttempt(KIND, sourceId);
+      // It never fails, so the only error is that it takes longer.
+      await withTimeLimit(SOURCE_WAIT_MS, () => tried).catch(() => undefined);
+    },
+
+    /** Call it in the transaction that deletes the source. */
+    cancelSource(sourceId: string): void {
+      resetIndex();
+      jobService.cancel(KIND, sourceId);
+      savedKeys.delete(sourceId);
     },
 
     /**
-     * Gives everything that lacks one a vector of the current model, also after a change of model. Resolves after the
-     * first attempt and never rejects. While something fails that can succeed, tries again later, waiting longer each time.
+     * Starts over everything that may lack a vector of the current model, also after a change of model: the FAQs and
+     * every source with passages. What has all its vectors costs no request.
      */
-    async reembedOutdated(): Promise<void> {
-      if (embed && !isStopped) await embedOutdatedUntilDone();
-    },
-
-    /** Ends the retries. */
-    stop(): void {
-      isStopped = true;
-      clearTimeout(retryTimer);
-      retryTimer = undefined;
-    },
+    requestOutdated,
   };
 }
 
