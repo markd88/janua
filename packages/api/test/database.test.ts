@@ -231,6 +231,17 @@ describe("openDatabase", () => {
     ]);
   });
 
+  it("keeps the questions from before it was stored whether they were turned away", () => {
+    const file = join(temporaryDirectory(), "janua.db");
+    const earlier = openEarlierVersion(file, 9);
+    earlier.$client.exec("INSERT INTO unanswered_questions VALUES ('2026-01-01', 'a', 'Do you ship?', 2)");
+    closeDatabase(earlier);
+
+    expect(open(file).$client.prepare("SELECT * FROM unanswered_questions").all()).toEqual([
+      { day: "2026-01-01", id: "a", question: "Do you ship?", count: 2, turned_away: 0 },
+    ]);
+  });
+
   // One simple case, and no guarantee: after many changes, some deleted text can still be found. See "Data" in
   // docs/architecture.md.
   it("overwrites the text of a few rows that are deleted, in the file and in a backup", async () => {
@@ -244,7 +255,7 @@ describe("openDatabase", () => {
       `INSERT INTO leads (id, name, message, source, status, notification_status, created_at)
        VALUES (?, 'Ada', ?, 'janua-widget', 'new', 'sent', '')`,
     );
-    const insertQuestion = db.$client.prepare("INSERT INTO unanswered_questions VALUES ('2026-01-01', ?, ?, 1)");
+    const insertQuestion = db.$client.prepare("INSERT INTO unanswered_questions VALUES ('2026-01-01', ?, ?, 1, 0)");
     const insertMessage = db.$client.prepare(
       "INSERT INTO messages (id, conversation_id, role, content, sources, created_at) VALUES (?, ?, 'user', ?, '[]', '')",
     );

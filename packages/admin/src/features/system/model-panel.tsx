@@ -120,7 +120,7 @@ function ModelNumbers({ status }: { status: ModelStatus }) {
           </Table>
           <p className="text-muted-foreground">
             Times begin with the visitor&apos;s message. The first two columns are rounded up to 1, 2, 3, 5, 8, 13, 20,
-            30 or 60 seconds.
+            30 or 60 seconds. A reply that turns a question away counts too.
             {timedSince !== null && timedSince > from ? (
               <span className="block">Times are recorded since {formatDay(timedSince)}.</span>
             ) : null}

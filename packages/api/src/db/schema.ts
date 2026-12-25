@@ -191,6 +191,8 @@ export const unansweredQuestions = sqliteTable(
     id: text("id").notNull(),
     question: text("question").notNull(),
     count: integer("count").notNull(),
+    /** Whether the assistant took it for unrelated to the business, at least once on that day. */
+    isTurnedAway: integer("turned_away", { mode: "boolean" }).notNull().default(false),
   },
   (table) => [primaryKey({ columns: [table.day, table.id] })],
 );

@@ -1,0 +1,1 @@
+ALTER TABLE `unanswered_questions` ADD `turned_away` integer DEFAULT false NOT NULL;

@@ -1561,6 +1561,10 @@
             "description": "Made from the words of the question, so it is the same on every day and says nothing about who asked.",
             "type": "string"
           },
+          "isTurnedAway": {
+            "description": "Whether the assistant turned it away as not about the business, at least once in the last 30 days, instead of trying to answer it.",
+            "type": "boolean"
+          },
           "lastAskedOn": {
             "description": "In UTC.",
             "format": "date",
@@ -1575,7 +1579,8 @@
           "id",
           "question",
           "count",
-          "lastAskedOn"
+          "lastAskedOn",
+          "isTurnedAway"
         ],
         "type": "object"
       },

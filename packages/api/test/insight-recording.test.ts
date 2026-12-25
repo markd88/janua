@@ -25,7 +25,9 @@ const timesOf = (db: Database) =>
 const matchesOf = (db: Database) =>
   db.$client.prepare("SELECT day, kind, key, label, count FROM knowledge_match_counts ORDER BY day, key").all();
 const questionsOf = (db: Database) =>
-  db.$client.prepare("SELECT day, id, question, count FROM unanswered_questions ORDER BY day, question").all();
+  db.$client
+    .prepare("SELECT day, id, question, count, turned_away FROM unanswered_questions ORDER BY day, question")
+    .all();
 const columnsOf = (db: Database, table: string) =>
   (db.$client.pragma(`table_info(${table})`) as Array<{ name: string }>).map(({ name }) => name);
 
@@ -56,7 +58,7 @@ class SlowLlm extends QuickLlm {
     super();
   }
 
-  override async *chat(): AsyncIterable<ChatChunk> {
+  override async *chat(): AsyncGenerator<ChatChunk> {
     this.elapsedMs += this.waitsMs.shift() ?? 0;
     if (this.clockJumpMs) vi.setSystemTime(Date.now() + this.clockJumpMs);
     yield* super.chat();
@@ -82,8 +84,11 @@ class SilentLlm extends QuickLlm {
   }
 }
 
-class OffTopicLlm extends QuickLlm {
+/** Finds no message related. What it writes for the visitor is missing, so Janua's own text is sent. */
+class OffTopicLlm extends SlowLlm {
   override async *chat(): AsyncIterable<ChatChunk> {
+    // Only for the time that it takes.
+    await super.chat().next();
     yield { content: JSON.stringify({ related: false, confidence: 1, reason: "Test" }), done: true };
   }
 }
@@ -169,12 +174,16 @@ describe("answer times", () => {
     ]);
   });
 
-  it("records no time for a redirect", async () => {
-    const { app, db } = createTestApp({ llm: new OffTopicLlm() });
+  it("records the time of a redirect, which is complete with its first words", async () => {
+    const llm = new OffTopicLlm([1_500]);
+    const { app, db } = createTestApp({ llm, now: NOON, monotonicNow: llm.monotonicNow });
 
-    expect(await chat(app, "Who won the match?")).toContain("event: done");
+    expect(await chat(app, "Tell me a joke")).toContain("event: done");
 
-    expect(timesOf(db)).toEqual([]);
+    expect(timesOf(db)).toEqual([
+      { day: "2026-01-01", measure: "complete", up_to_ms: 2_000, count: 1, total_ms: 1_500 },
+      { day: "2026-01-01", measure: "first_token", up_to_ms: 2_000, count: 1, total_ms: 1_500 },
+    ]);
   });
 
   it("records no time for a repeated message or a refusal at the limit", async () => {
@@ -218,6 +227,21 @@ describe("answer times", () => {
     expect(logged).toContain("insight.failed");
     expect(logged).not.toMatch(/canada|ship|services/i);
   });
+
+  it("turns a question away as usual when nothing can be recorded", async () => {
+    const errorLog = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { app, db, services } = createTestApp({ llm: new OffTopicLlm([]) });
+    for (const table of ["answer_times", "unanswered_questions"]) db.$client.exec(`DROP TABLE ${table}`);
+
+    const answer = await chat(app, "Do you offer scuba diving lessons?");
+
+    expect(answer).toContain("event: done");
+    expect(answer).not.toContain("event: error");
+    expect(services.conversationService.loadAll("conv_1").map(({ role }) => role)).toEqual(["user", "assistant"]);
+    const logged = errorLog.mock.calls.map(([line]) => JSON.parse(String(line)) as { step: string });
+    expect(logged.map(({ step }) => step).sort()).toEqual(["question", "times"]);
+    expect(JSON.stringify(logged)).not.toMatch(/scuba/i);
+  });
 });
 
 describe("questions without an answer", () => {
@@ -227,14 +251,14 @@ describe("questions without an answer", () => {
     await chat(app, "do you ship to canada", { conversationId: "conv_2" });
 
     expect(questionsOf(db)).toEqual([
-      { day: "2026-01-01", id: expect.any(String), question: "do you ship to canada", count: 2 },
+      { day: "2026-01-01", id: expect.any(String), question: "do you ship to canada", count: 2, turned_away: 0 },
     ]);
     expect(matchesOf(db)).toEqual([]);
   });
 
   it("stores no conversation, visitor or time of a question", () => {
     const db = openDatabase(":memory:");
-    expect(columnsOf(db, "unanswered_questions")).toEqual(["day", "id", "question", "count"]);
+    expect(columnsOf(db, "unanswered_questions")).toEqual(["day", "id", "question", "count", "turned_away"]);
   });
 
   it("masks an address and a number before it stores the question", async () => {
@@ -253,14 +277,67 @@ describe("questions without an answer", () => {
     expect(matchesOf(db)).toEqual([]);
   });
 
-  it("keeps nothing of a redirect, a repeated message, a refusal at the limit, or an answer that failed", async () => {
+  it("keeps a question that the assistant turned away, and says so", async () => {
+    const { app, db } = createTestApp({ llm: new OffTopicLlm([]), now: NOON });
+
+    expect(await chat(app, "Do you offer scuba diving lessons? ada@example.com")).toContain("event: done");
+
+    expect(questionsOf(db)).toMatchObject([
+      { day: "2026-01-01", question: "Do you offer scuba diving lessons? [email]", count: 1, turned_away: 1 },
+    ]);
+    expect(matchesOf(db)).toEqual([]);
+  });
+
+  // "Lol" is no question, and the business basics have the opening hours.
+  it.each(["lol", "Tell me a joke", "When do you close?"])(
+    "keeps nothing of %s when it is turned away",
+    async (text) => {
+      const { app, db } = createTestApp({ llm: new OffTopicLlm([]) });
+
+      expect(await chat(app, text)).toContain("event: done");
+
+      expect(questionsOf(db)).toEqual([]);
+    },
+  );
+
+  it("keeps nothing of a question that is turned away although something matched by meaning", () => {
+    const { db, service } = setUp({ now: NOON });
+    const bestMatch = { kind: "faq", key: "qa_1", label: "Diving" } as const;
+    service.recordTurnedAway({ message: "Do you dive?", bestMatch, isCoveredByBusinessInfo: false });
+
+    expect(questionsOf(db)).toEqual([]);
+    expect(matchesOf(db)).toEqual([]);
+  });
+
+  it.each([
+    ["answered first", ["recordAnswered", "recordTurnedAway"]],
+    ["turned away first", ["recordTurnedAway", "recordAnswered"]],
+  ] as const)("has one row for a question that was treated both ways: %s", (_, steps) => {
+    const { db, service } = setUp({ now: NOON });
+    const asked = { message: "Do you dive?", bestMatch: null, isCoveredByBusinessInfo: false };
+    for (const step of steps) service[step](asked);
+
+    expect(questionsOf(db)).toMatchObject([{ question: "Do you dive?", count: 2, turned_away: 1 }]);
+  });
+
+  it("no longer turns a question away that has an answer", async () => {
+    const { app, db, services } = createTestApp({ llm: new OffTopicLlm([]), now: NOON });
+    await chat(app, "Do you offer scuba diving lessons?");
+    const [{ question }] = questionsOf(db) as [{ question: string }];
+    services.knowledgeService.createQaPair({ question, answer: "Yes, on Sundays.", tags: [] });
+
+    await chat(app, "Do you offer scuba diving lessons?", { conversationId: "conv_2" });
+
+    expect(matchesOf(db)).toMatchObject([{ kind: "faq", label: question, count: 1 }]);
+    expect(questionsOf(db)).toMatchObject([{ count: 1 }]);
+  });
+
+  it("keeps nothing of a repeated message, a refusal at the limit, or an answer that failed", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const redirected = createTestApp({ llm: new OffTopicLlm() });
     const limited = createTestApp({ llm: new QuickLlm(), assistantSettings: { dailyAnswerLimit: 1 } });
     const broken = createTestApp({ llm: new BreakingLlm() });
     const silent = createTestApp({ llm: new SilentLlm() });
 
-    await chat(redirected.app, "Who won the match?");
     await chat(limited.app, "Do you ship to Canada?");
     expect(await chat(limited.app, "Do you ship to Canada?")).toContain("deduplicated");
     expect(await chat(limited.app, "Do you ship to Mexico?")).toContain("answer_limit");
@@ -268,7 +345,7 @@ describe("questions without an answer", () => {
     expect(await chat(silent.app, "Do you ship to Canada?")).toContain("event: done");
 
     expect(questionsOf(limited.db)).toMatchObject([{ question: "Do you ship to Canada?", count: 1 }]);
-    for (const { db } of [redirected, broken, silent]) expect(questionsOf(db)).toEqual([]);
+    for (const { db } of [broken, silent]) expect(questionsOf(db)).toEqual([]);
   });
 
   it("keeps 200 different questions a day, and still counts those", () => {

@@ -58,6 +58,7 @@ describe("the model", () => {
     expect(model.getByText(/^2 × The reason is not known\./)).toBeVisible();
     expect(model.queryByText(/Refused by the model service/)).not.toBeInTheDocument();
     expect(model.getByRole("row", { name: "First words 1 s 3 s 4.9 s" })).toBeVisible();
+    expect(model.getByText(/A reply that turns a question away counts too\./)).toBeVisible();
     expect(model.getByRole("row", { name: "Complete answer 8 s over 60 s 9.1 s" })).toBeVisible();
     expect(model.getByText(/^One message can cause several failed requests\. Those that prepare texts/)).toBeVisible();
     expect(model.getByText(/rounded up to 1, 2, 3, 5, 8, 13, 20, 30 or 60 seconds/)).toBeVisible();

@@ -179,10 +179,18 @@ export function createChatService({
     });
   }
 
-  async function* redirectOffTopic(turn: Turn, content: string): AsyncGenerator<ChatEvent> {
+  async function* redirectOffTopic(
+    turn: Turn,
+    content: string,
+    found: Pick<AnswerContext, "bestMatch" | "isCoveredByBusinessInfo">,
+  ): AsyncGenerator<ChatEvent> {
     const { input, trace } = turn;
+    // All of it is sent at once.
+    const sentMs = Math.round(monotonicNow() - turn.startedAt);
     yield { type: "token", content };
     saveAnswer(turn, content, []);
+    insightService.recordTurnedAway({ message: input.message, ...found });
+    insightService.recordAnswerTimes({ firstTokenMs: sentMs, completeMs: sentMs });
     trace.event("message.appended", {
       role: "assistant",
       contentChars: content.length,
@@ -336,7 +344,9 @@ export function createChatService({
       const intent = await classifyBusinessIntent({ ...known, history, message, llm });
       const redirectMessage = offTopicRedirect(intent, matchedByWords);
       traceIntent(trace, intent, redirectMessage);
-      if (redirectMessage) return redirectOffTopic(turn, redirectMessage);
+      if (redirectMessage) {
+        return redirectOffTopic(turn, redirectMessage, { bestMatch, isCoveredByBusinessInfo });
+      }
 
       const prompt = buildPromptMessages({
         businessInfo,

@@ -583,6 +583,10 @@ export type UnansweredQuestion = {
      */
     id: string;
     /**
+     * Whether the assistant turned it away as not about the business, at least once in the last 30 days, instead of trying to answer it.
+     */
+    isTurnedAway: boolean;
+    /**
      * In UTC.
      */
     lastAskedOn: string;

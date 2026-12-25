@@ -473,7 +473,16 @@ export function makeInsights(overrides: Partial<Insights> = {}): Insights {
 }
 
 export function makeUnansweredQuestion(overrides: Partial<UnansweredQuestion> = {}): UnansweredQuestion {
-  return { id: "question_1", question: "Do you ship to Canada?", count: 3, lastAskedOn: "2026-12-25", ...overrides };
+  return {
+    ...{
+      id: "question_1",
+      question: "Do you ship to Canada?",
+      count: 3,
+      lastAskedOn: "2026-12-25",
+      isTurnedAway: false,
+    },
+    ...overrides,
+  };
 }
 
 /** The 30 days up to December 25, 2026, on an installation where nothing was ever counted. */

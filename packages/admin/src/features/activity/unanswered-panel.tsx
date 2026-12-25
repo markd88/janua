@@ -28,7 +28,8 @@ export function UnansweredPanel() {
       <div className="grid gap-1 text-muted-foreground">
         <p>
           From the last 30 days, whatever the period above. Janua found nothing about these in your FAQs, sources and
-          business basics. The assistant may still have replied, for example that it does not know.
+          business basics. The assistant may still have replied, for example that it does not know. If a question here
+          is about your business, add an answer: the assistant then stops turning it away.
         </p>
         <p>
           Janua does not store who asked. It hides email addresses, long numbers and most links, and deletes a question
@@ -69,13 +70,20 @@ export function UnansweredPanel() {
 }
 
 /** The question is what a visitor typed: always text, never a link or markup. */
-function QuestionRow({ item: { id, question, count, lastAskedOn } }: { item: UnansweredQuestion }) {
+function QuestionRow({ item }: { item: UnansweredQuestion }) {
+  const { id, question, count, lastAskedOn, isTurnedAway } = item;
   const { deleteQuestion, isDeleting, error } = useDeleteQuestion(id);
 
   return (
     <TableRow ref={focusCardHeadingOnRemoval}>
       <TableRowHead dir="auto" className="min-w-50 wrap-anywhere">
         {question}
+        {isTurnedAway ? (
+          // With a direction of its own, so that only the question sets that of the cell.
+          <p dir="ltr" className="font-normal text-muted-foreground">
+            The assistant turned this away as not about your business.
+          </p>
+        ) : null}
       </TableRowHead>
       <TableCell className="tabular-nums">{count.toLocaleString("en-US")}</TableCell>
       <TableCell className="whitespace-nowrap text-muted-foreground tabular-nums">{formatDay(lastAskedOn)}</TableCell>

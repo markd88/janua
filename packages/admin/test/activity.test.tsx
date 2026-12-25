@@ -303,6 +303,28 @@ describe("questions without an answer", () => {
     expect(panel.getByText(/It hides email addresses, long numbers and most links,/)).toBeVisible();
   });
 
+  it("says which questions the assistant turned away, and what to do about it", async () => {
+    createFakeServer({
+      unansweredQuestions: [
+        makeUnansweredQuestion({ question: "Do you offer scuba diving lessons?", isTurnedAway: true }),
+        makeUnansweredQuestion({ id: "question_2", question: "Do you sell gift cards?" }),
+      ],
+    });
+    renderAdmin({ route: "/activity" });
+
+    const LABEL = "The assistant turned this away as not about your business.";
+    const diving = (await screen.findByText("Do you offer scuba diving lessons?")).closest("tr")!;
+    expect(within(diving).getByText(LABEL)).toBeVisible();
+    expect(screen.getAllByText(LABEL)).toHaveLength(1);
+    expect(
+      screen.getByText(
+        /If a question here is about your business, add an answer: the assistant then stops turning it away\./,
+      ),
+    ).toBeVisible();
+    // The FAQ gets the question only.
+    expect(screen.getByRole("link", { name: "Add an answer to: Do you offer scuba diving lessons?" })).toBeVisible();
+  });
+
   it("leads from a question to a new FAQ", async () => {
     createFakeServer({ unansweredQuestions: [makeUnansweredQuestion()] });
     const { user, address } = renderAdmin({ route: "/activity" });

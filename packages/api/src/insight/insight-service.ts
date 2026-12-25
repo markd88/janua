@@ -22,6 +22,13 @@ import type { KnowledgeMatchDao } from "./knowledge-match-dao.js";
 import type { UnansweredQuestionDao } from "./unanswered-question-dao.js";
 import { toUnansweredQuestion } from "./unanswered-question-util.js";
 
+/** A visitor's message that got a reply, and what the search found for it. */
+export interface AskedMessage {
+  message: string;
+  bestMatch: KnowledgeMatch | null;
+  isCoveredByBusinessInfo: boolean;
+}
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export type InsightService = ReturnType<typeof createInsightService>;
@@ -47,6 +54,12 @@ export function createInsightService({
     return Array.from({ length }, (_, index) => dayOf(new Date(end - (length - 1 - index) * DAY_MS)));
   }
   const firstDayOf = (days: number) => daysOf(days)[0];
+
+  /** Keeps the message if it is a question that nothing covers, and nothing about who asked. */
+  function keepQuestion({ message, isCoveredByBusinessInfo }: AskedMessage, isTurnedAway: boolean): void {
+    const question = isCoveredByBusinessInfo ? undefined : toUnansweredQuestion(message);
+    if (question) unansweredQuestionDao.add(today(), { ...question, isTurnedAway }, MAX_QUESTIONS_PER_DAY);
+  }
 
   /** The days of a period with their counts. Throws when they cannot be read. */
   function readCounts(length: number) {
@@ -86,24 +99,25 @@ export function createInsightService({
      * Counts what an answered message matched best, or keeps the message if it is a question that nothing covers. Keeps
      * nothing about who asked. Never throws, and logs no part of the message.
      */
-    recordAnswered({
-      message,
-      bestMatch,
-      isCoveredByBusinessInfo,
-    }: {
-      message: string;
-      bestMatch: KnowledgeMatch | null;
-      isCoveredByBusinessInfo: boolean;
-    }): void {
+    recordAnswered(asked: AskedMessage): void {
+      const { bestMatch } = asked;
       try {
-        if (bestMatch) {
-          knowledgeMatchDao.add(today(), bestMatch);
-          return;
-        }
-        const question = isCoveredByBusinessInfo ? undefined : toUnansweredQuestion(message);
-        if (question) unansweredQuestionDao.add(today(), question, MAX_QUESTIONS_PER_DAY);
+        if (bestMatch) knowledgeMatchDao.add(today(), bestMatch);
+        else keepQuestion(asked, false);
       } catch (error) {
         logFailure("insight.failed", error, { step: bestMatch ? "match" : "question" });
+      }
+    },
+
+    /**
+     * The same for a message that the assistant turned away as unrelated to the business, but without counting a match,
+     * because the visitor got nothing of it. Never throws, and logs no part of the message.
+     */
+    recordTurnedAway(asked: AskedMessage): void {
+      try {
+        if (!asked.bestMatch) keepQuestion(asked, true);
+      } catch (error) {
+        logFailure("insight.failed", error, { step: "question" });
       }
     },
 

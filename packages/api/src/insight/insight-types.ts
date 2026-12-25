@@ -98,6 +98,7 @@ const answerTimeSchema = z
   .meta({
     id: "AnswerTime",
     description:
+      "A reply that turns a question away counts as an answer, complete with its first words. " +
       `Times begin with the visitor's message. The last two are rounded up to one of ${ANSWER_TIME_EDGES.join(", ")} ` +
       "ms, and null if it is longer.",
   });
@@ -161,6 +162,11 @@ export const unansweredQuestionSchema = z
     }),
     count: countSchema.meta({ description: "How often it was asked in the last 30 days." }),
     lastAskedOn: daySchema.meta({ description: "In UTC." }),
+    isTurnedAway: z.boolean().meta({
+      description:
+        "Whether the assistant turned it away as not about the business, at least once in the last 30 days, instead of " +
+        "trying to answer it.",
+    }),
   })
   .meta({ id: "UnansweredQuestion" });
 export type UnansweredQuestion = z.infer<typeof unansweredQuestionSchema>;

@@ -40,10 +40,10 @@ function match(day: string, kind: "faq" | "page" | "text", key: string, label: s
     .prepare("INSERT INTO knowledge_match_counts (day, kind, key, label, count) VALUES (?, ?, ?, ?, ?)")
     .run(day, kind, key, label, value);
 }
-function ask(day: string, id: string, value: number, question = `${id}?`): void {
+function ask(day: string, id: string, value: number, question = `${id}?`, isTurnedAway = false): void {
   db.$client
-    .prepare("INSERT INTO unanswered_questions (day, id, question, count) VALUES (?, ?, ?, ?)")
-    .run(day, id, question, value);
+    .prepare("INSERT INTO unanswered_questions (day, id, question, count, turned_away) VALUES (?, ?, ?, ?, ?)")
+    .run(day, id, question, value, Number(isTurnedAway));
 }
 
 describe("GET /api/admin/insights", () => {
@@ -158,12 +158,28 @@ describe("GET /api/admin/unanswered-questions", () => {
 
     expect(await listQuestions()).toEqual({
       items: [
-        { id: "a", question: "Do you ship to Canada?", count: 3, lastAskedOn: "2026-01-31" },
-        { id: "b", question: "Are you open on Christmas?", count: 3, lastAskedOn: "2026-01-20" },
-        { id: "d", question: "d?", count: 1, lastAskedOn: "2026-01-02" },
+        { id: "a", question: "Do you ship to Canada?", count: 3, lastAskedOn: "2026-01-31", isTurnedAway: false },
+        { id: "b", question: "Are you open on Christmas?", count: 3, lastAskedOn: "2026-01-20", isTurnedAway: false },
+        { id: "d", question: "d?", count: 1, lastAskedOn: "2026-01-02", isTurnedAway: false },
       ],
       pagination: { page: 1, limit: 20, total: 3 },
     });
+  });
+
+  it("says whether a question was turned away on any of these days, with its newest text", async () => {
+    ask("2026-01-30", "a", 1, "do you dive", true);
+    ask("2026-01-31", "a", 1, "Do you dive?");
+    // The other way round, and so stored in another order.
+    ask("2026-01-31", "b", 1, "Do you ski?", true);
+    ask("2026-01-30", "b", 1, "do you ski");
+    ask("2026-01-01", "c", 1, "Do you surf?", true);
+    ask("2026-01-31", "c", 1, "Do you surf?");
+
+    expect((await listQuestions()).items).toMatchObject([
+      { question: "Do you dive?", count: 2, isTurnedAway: true },
+      { question: "Do you ski?", count: 2, isTurnedAway: true },
+      { question: "Do you surf?", count: 1, isTurnedAway: false },
+    ]);
   });
 
   it("does not show in which order the questions of a day came", async () => {
@@ -223,7 +239,7 @@ describe("DELETE /api/admin/unanswered-questions/{id}", () => {
 
     await chat(app, "Do you ship to Canada?", { conversationId: "conv_2" });
     expect((await listQuestions()).items).toEqual([
-      { id, question: "Do you ship to Canada?", count: 1, lastAskedOn: "2026-01-31" },
+      { id, question: "Do you ship to Canada?", count: 1, lastAskedOn: "2026-01-31", isTurnedAway: false },
     ]);
   });
 });

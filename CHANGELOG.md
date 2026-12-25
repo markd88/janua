@@ -17,10 +17,10 @@ Nothing is required, and no setting has changed. But know this before you upgrad
 
 ### Added
 
-- **The page `Activity`**, under `Monitor`. For the last 7, 30 or 90 days it shows the conversations and new leads of each day, how often the lead form came up, and which FAQs, pages and texts visitors ask about most. Below that are the questions without an answer: `Add an answer` opens a new FAQ with the question filled in. What 0.2.0 has counted is there at once.
+- **The page `Activity`**, under `Monitor`. For the last 7, 30 or 90 days it shows the conversations and new leads of each day, how often the lead form came up, and which FAQs, pages and texts visitors ask about most. Below that are the questions without an answer, also those that the assistant turned away as not about your business: `Add an answer` opens a new FAQ with the question filled in. What 0.2.0 has counted is there at once.
 - **The page `System`**, under `Monitor`. It shows how many requests to the model failed and what to check, how long answers take, what the background work still has to do, when each website was read and why the last reading failed, and the leads that could not be sent, each with the reason and `Send again`.
 - **What Janua records for these pages.** None of it says who a visitor is, except what a visitor writes into a question:
-  - Questions without an answer: the masked text, the day and how often it was asked, for 30 days, also with `JANUA_CONVERSATION_CLEANUP_ENABLED=false`. What looks like an email address, numbers of seven digits or more, and most web addresses are hidden before anything is stored. That also hides some dates and ranges such as "1000-2000". Names, numbers written with commas and links with unusual endings are not recognised.
+  - Questions without an answer: the masked text, the day, how often it was asked and whether the assistant turned it away, for 30 days, also with `JANUA_CONVERSATION_CLEANUP_ENABLED=false`. What looks like an email address, numbers of seven digits or more, and most web addresses are hidden before anything is stored. That also hides some dates and ranges such as "1000-2000". Names, numbers written with commas and links with unusual endings are not recognised.
   - Which FAQ, page or text matched each answered question best, as counts for each day, for 90 days.
   - Why requests to the model fail, as one of four kinds, and how long answers take, as sums for each day. Never the message of the provider, and no entry for a single answer.
   - How often and when the delivery of each lead was last tried.

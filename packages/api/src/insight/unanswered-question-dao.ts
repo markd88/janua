@@ -9,17 +9,19 @@ export type UnansweredQuestionDao = ReturnType<typeof createUnansweredQuestionDa
 export function createUnansweredQuestionDao(db: Database) {
   return {
     /** Adds 1 to a question of that day and keeps its newest text, or adds the question if the day has room for it. */
-    add(day: string, { id, question }: { id: string; question: string }, maxPerDay: number): void {
+    add(day: string, entry: { id: string; question: string; isTurnedAway: boolean }, maxPerDay: number): void {
+      const { id, question, isTurnedAway } = entry;
       const isThatDay = eq(unansweredQuestions.day, day);
       const { changes } = db
         .update(unansweredQuestions)
-        .set({ question, count: sql`${unansweredQuestions.count} + 1` })
+        // Once turned away, it stays marked for that day.
+        .set({ question, count: sql`${unansweredQuestions.count} + 1`, ...(isTurnedAway && { isTurnedAway }) })
         .where(and(isThatDay, eq(unansweredQuestions.id, id)))
         .run();
       if (changes > 0) return;
       const total = db.select({ total: count() }).from(unansweredQuestions).where(isThatDay).get()?.total ?? 0;
       if (total >= maxPerDay) return;
-      db.insert(unansweredQuestions).values({ day, id, question, count: 1 }).run();
+      db.insert(unansweredQuestions).values({ day, id, question, count: 1, isTurnedAway }).run();
     },
 
     /**
@@ -31,10 +33,12 @@ export function createUnansweredQuestionDao(db: Database) {
       const { day, id, question } = unansweredQuestions;
       const total = sql<number>`sum(${unansweredQuestions.count})`;
       const lastAskedOn = sql<string>`${max(day)}`;
+      // Not with `max`: SQLite finds the newest text only beside a single `max`.
+      const isTurnedAway = sql`sum(${unansweredQuestions.isTurnedAway}) > 0`.mapWith(Boolean);
       return (
         db
           // SQLite takes the text from the row that has the latest day.
-          .select({ id, question, count: total, lastAskedOn })
+          .select({ id, question, count: total, lastAskedOn, isTurnedAway })
           .from(unansweredQuestions)
           .where(between(day, from, to))
           .groupBy(id)

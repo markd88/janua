@@ -171,7 +171,7 @@ Janua cannot count what happened before it began to. The page names the first da
 
 ### Questions without an answer
 
-The last panel lists questions of the last 30 days that Janua found nothing about in your FAQs, sources and business basics, those asked most first. For each one that matters to you:
+The last panel lists questions of the last 30 days that Janua found nothing about in your FAQs, sources and business basics, those asked most first. "The assistant turned this away as not about your business" under a question means that the visitor got no answer but a sentence that leads back to your business. This happened at least once, and the assistant can be wrong about it. If you add an answer, it stops turning the question away. For each question that matters to you:
 
 1. Click `Add an answer`. `Business Knowledge` opens with the question filled in. Correct the wording if you like, write the answer and save it.
 2. Go back to `Activity` and click `Delete`. The question does not go by itself when you add an answer, because Janua cannot know that this answers it. It comes back if somebody asks it again and still nothing matches.
@@ -181,11 +181,11 @@ If the answer is in your opening hours, address or services, fill in the busines
 The list is a help and not a complete record:
 
 - **A question in the list may have had an answer.** Janua looks at what the search found and not at what the assistant said.
-- **A question can be missing.** A page can match without holding the answer. A message without a question mark is only seen as a question if it begins with an English word such as "what" or "do". A question that the assistant turned away because it is not about your business is not listed, nor is one that came after the daily limit. "How much is it?" is not listed either, because it says nothing by itself.
+- **A question can be missing.** A page can match without holding the answer. A message without a question mark is only seen as a question if it begins with an English word such as "what" or "do". A question that came after the daily limit is not listed. "How much is it?" is not either, because it says nothing by itself.
 
 ### What Janua stores of a question
 
-- **Stored:** the text, up to 300 characters, the day, and how often it was asked on that day. At most 200 different questions a day.
+- **Stored:** the text, up to 300 characters, the day, how often it was asked on that day, and whether the assistant turned it away. At most 200 different questions a day.
 - **Not stored with it:** who asked, the conversation, the visitor's address, or the time of day.
 - **Hidden before it is stored:** what looks like an email address becomes `[email]`, seven digits or more become `[number]`, and most web addresses become `[link]`. This also hides some dates, order numbers and ranges such as "1000-2000".
 - **What this cannot catch:** names, street addresses, shorter numbers, numbers written with commas, such as "555,010,1234", some ways of writing an email address, such as "ada at example.com", and some web addresses: those without `http://` or `www.` that have an unusual ending, such as "example.museum/ada", or nothing after the ending, such as "ada.dev". If a question holds something personal, delete it.
@@ -211,7 +211,7 @@ This is apart from the conversations themselves, which Janua keeps with all that
 
 The settings are on the server: see [Model provider](configuration.md#model-provider). After you have corrected something, ask a question in the demo chat. Failures of the past stay in the numbers, so look at whether new ones come.
 
-**How long answers take** is counted from the visitor's message. `First words` is when the answer begins, `Complete answer` when the visitor can write again. `Half within` and `95 of 100 within` are estimates: Janua only counts how many answers took up to 1, 2, 3, 5, 8, 13, 20, 30 or 60 seconds, and shows the upper end. `Average` is exact. Only complete answers are timed. After 30 seconds without a first word, the widget gives up and shows the lead form. That is not a failed request, so if `First words` comes near it, choose a faster model.
+**How long answers take** is counted from the visitor's message. `First words` is when the answer begins, `Complete answer` when the visitor can write again. `Half within` and `95 of 100 within` are estimates: Janua only counts how many answers took up to 1, 2, 3, 5, 8, 13, 20, 30 or 60 seconds, and shows the upper end. `Average` is exact. Only complete answers are timed, and replies that turn a question away. After 30 seconds without a first word, the widget gives up and shows the lead form. That is not a failed request, so if `First words` comes near it, choose a faster model.
 
 ### Background work
 
