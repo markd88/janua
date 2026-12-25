@@ -16,6 +16,7 @@ const navGroups = [
     ],
   },
   { title: "Install", items: [{ page: "site", path: "/site", label: "Website Widget" }] },
+  { title: "Maintain", items: [{ page: "backup", path: "/backup", label: "Backup" }] },
 ] as const;
 
 export function Sidebar() {

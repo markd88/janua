@@ -9,6 +9,7 @@ const pageMarkers = {
   knowledge: () => screen.findByRole("heading", { name: "Business basics" }),
   assistant: () => screen.findByRole("textbox", { name: "Answers per day" }),
   site: () => screen.findByRole("heading", { name: "Install widget" }),
+  backup: () => screen.findByRole("link", { name: "Download backup" }),
 };
 
 describe("navigation", () => {
@@ -29,9 +30,13 @@ describe("navigation", () => {
     expect(await pageMarkers.site()).toBeVisible();
     expect(screen.queryByRole("textbox", { name: "Answers per day" })).not.toBeInTheDocument();
 
+    await user.click(screen.getByRole("link", { name: "Backup" }));
+    expect(await pageMarkers.backup()).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "Install widget" })).not.toBeInTheDocument();
+
     await user.click(screen.getByRole("link", { name: "Lead Inbox" }));
     expect(await pageMarkers.leads()).toBeVisible();
-    expect(screen.queryByRole("heading", { name: "Install widget" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Download backup" })).not.toBeInTheDocument();
   });
 
   it.each([
@@ -40,6 +45,7 @@ describe("navigation", () => {
     ["/knowledge", "knowledge"],
     ["/assistant", "assistant"],
     ["/site", "site"],
+    ["/backup", "backup"],
     ["/no-such-page", "leads"],
   ] as const)("opening %s shows the %s page", async (route, page) => {
     createFakeServer();
@@ -86,7 +92,7 @@ describe("the sidebar", () => {
     const { user } = renderAdmin();
     await pageMarkers.leads();
 
-    for (const name of ["Lead Inbox", "Business Knowledge", "Assistant", "Website Widget"]) {
+    for (const name of ["Lead Inbox", "Business Knowledge", "Assistant", "Website Widget", "Backup"]) {
       await user.tab();
       expect(screen.getByRole("link", { name })).toHaveFocus();
     }
