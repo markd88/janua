@@ -18,7 +18,10 @@ export function FormActions({
   onDiscard: () => void;
 }) {
   const isDisabled = !isDirty || isSaving;
-  const problem = hasFieldErrors ? "Not saved. Check the fields marked in red." : failure && `Not saved: ${failure}`;
+  // Once the form is as it was saved, there is nothing left that was not saved.
+  const problem = hasFieldErrors
+    ? "Not saved. Check the fields marked in red."
+    : isDirty && failure && `Not saved: ${failure}`;
 
   return (
     // A little wider than the fields, to cover their focus ring.

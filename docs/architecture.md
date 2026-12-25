@@ -78,6 +78,7 @@ The merchant can send a lead again with `POST /api/admin/leads/{id}/notify`, unl
 `chat/assistant-settings-service.ts` holds the five prompts and the words that bring up the lead form. The merchant changes them on the Admin's Assistant page, which uses `PUT /api/admin/assistant-settings`. It takes all of them at once. `GET` also returns the defaults, which are in the code (`chat/prompt-templates.ts`, `chat/assistant-settings-types.ts`).
 
 - **When a change takes effect.** With the next message. A turn reads the settings once, before its first request to a model, so it never mixes two versions.
+- **A save replaces all of them**, the daily limit too. A page that was opened before another one saved puts its older values back when it saves; the last save wins.
 - **Prompts** are joined in a fixed order into one system prompt. Each has 1 to 4,000 characters and may use `{{business_name}}`, `{{business_info_json}}`, `{{knowledge_context}}` and `{{user_message}}`. Any other name between double braces is refused, because it would leave a gap in every answer, and so is a `{{` that does not open a placeholder, such as `{{business_name}`, which the model would get as it is. For the same reason, a `}}` right after the name of a placeholder is refused if no `{{` opens it, as in `{business_name}}`. Any other `}}` is ordinary text, because an example in JSON can end in it. `knowledgeInjection` must keep `{{knowledge_context}}`, or the assistant would answer without the merchant's knowledge. The error names the placeholder, or the first five of many.
 - **Trigger words** match anywhere in the message, ignoring case, also inside another word. There can be up to 50, each with 1 to 80 characters and only once. Without any, only the model decides.
 - **What is stored** is only what differs from the defaults, so a better default of a later version reaches a merchant who changed something else. A stored field that breaks a rule gets its default when it is read (`chat/assistant-settings-util.ts`), and the chat goes on. That is logged once, as `assistant_settings.invalid`, with the names of the fields.
@@ -134,7 +135,7 @@ What the crawler does:
 
 ## Counts per day
 
-`daily-count/daily-count-service.ts` counts what happens on each day, in UTC. The table `daily_counts` has a row for each day and metric, and the counts hold nothing about a visitor. The Admin API shows only today's number of answers, with the limit; no page shows any of them yet.
+`daily-count/daily-count-service.ts` counts what happens on each day, in UTC. The table `daily_counts` has a row for each day and metric, and the counts hold nothing about a visitor. Only today's number of answers is shown, on the Assistant page next to the limit; the other counts are not shown yet.
 
 | Metric                 | Counted when                                                                                                                                                               |
 | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
