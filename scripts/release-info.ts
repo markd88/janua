@@ -1,7 +1,8 @@
 // What a release is called and says. `.github/workflows/release.yml` publishes what this prints.
 // Usage: node scripts/release-info.ts <tag> [--notes]
 //        node scripts/release-info.ts <tag> --check [<image> [<architecture>...]]
-// The second asks GitHub and the registry whether the version may be published. It needs `gh`, `docker` and GITHUB_SHA.
+// The second asks GitHub and the registry whether the version may be published. It needs `gh`, `docker` and GITHUB_SHA,
+// and with an image a token that may read the package.
 // Node.js runs this file as it is and before anything is installed: no packages, and only types that can be stripped.
 
 import { execFileSync, spawnSync } from "node:child_process";
@@ -172,16 +173,38 @@ export function releaseAction(input: {
   return published.has(name) ? "heal" : "proceed";
 }
 
-/** The commit of an image in the registry. Undefined if there is no such image, empty if it does not say its commit. */
-function publishedRevision(image: string): string | undefined {
+/**
+ * The tags of an image that is published, from GitHub and not from the registry: for a package that does not exist yet,
+ * the registry can answer 403, as it does for one that may not be read.
+ */
+function publishedTags(image: string): Set<string> {
+  const [, owner, name] = /^ghcr\.io\/([^/]+)\/([^/]+)$/.exec(image) ?? [];
+  if (!owner || !name) throw new Error(`The image ${JSON.stringify(image)} must look like ghcr.io/owner/name`);
+  const failure = `Could not find out which versions of ${image} are published`;
+
+  const account = spawnSync("gh", ["api", `users/${owner}`, "--jq", ".type"], { encoding: "utf8" });
+  if (account.error) throw account.error;
+  const accounts = { User: "users", Organization: "orgs" }[account.stdout.trim()];
+  if (account.status !== 0 || !accounts) throw new Error(`${failure}: ${account.stderr.trim() || "unknown owner"}`);
+
+  const path = `${accounts}/${owner}/packages/container/${name}/versions?per_page=100`;
+  // An answer of another form is an error, not an empty list.
+  const tags = 'if type == "array" then .[].metadata.container.tags[] else error("not a list of versions") end';
+  const listed = spawnSync("gh", ["api", "--paginate", path, "--jq", tags], { encoding: "utf8" });
+  if (listed.error) throw listed.error;
+  if (listed.status === 0) return new Set(listed.stdout.split("\n").filter(Boolean));
+  // Only this answer means that nothing is published yet. An unknown owner is another 404.
+  if (listed.stderr.trim() === "gh: Package not found. (HTTP 404)") return new Set();
+  throw new Error(`${failure}: ${listed.stderr.trim()}`);
+}
+
+/** The commit of an image that is in the registry. Empty if the image does not say it. */
+function publishedRevision(image: string): string {
   const args = ["buildx", "imagetools", "inspect", "--format", "{{json .Image}}", image];
   const { status, stdout, stderr, error } = spawnSync("docker", args, { encoding: "utf8" });
   if (error) throw error;
-  if (status !== 0) {
-    if (stderr.trimEnd().endsWith(`${image}: not found`)) return undefined;
-    // Not "there is none": pushing could then replace an image that is there.
-    throw new Error(`Could not find out whether ${image} is published: ${stderr.trim()}`);
-  }
+  // Also when it is not found: GitHub lists it, so pushing could replace an image that is there.
+  if (status !== 0) throw new Error(`Could not read ${image}, which is published: ${stderr.trim()}`);
 
   // One configuration, or one for each architecture by its name.
   type Config = { config?: { Labels?: Record<string, string> } };
@@ -204,9 +227,9 @@ function check(tag: string, [image, ...architectures]: string[]): string {
   );
   const name = `${image}:${version}`;
   const published = new Map<string, string>();
-  for (const candidate of image ? [name, ...architectures.map((arch) => `${name}-${arch}`)] : []) {
-    const revision = publishedRevision(candidate);
-    if (revision !== undefined) published.set(candidate, revision);
+  const tags = image ? publishedTags(image) : new Set<string>();
+  for (const candidate of [version, ...architectures.map((arch) => `${version}-${arch}`)]) {
+    if (tags.has(candidate)) published.set(`${image}:${candidate}`, publishedRevision(`${image}:${candidate}`));
   }
   return releaseAction({ tag, sha, isReleased: releases.split("\n").includes(tag), name, published });
 }

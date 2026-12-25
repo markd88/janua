@@ -172,6 +172,8 @@ describe("the lead table", () => {
     const { user } = renderAdmin();
 
     expect(await screen.findByText("Your lead inbox is empty")).toBeVisible();
+    // With "contact me", a default trigger word, the form comes also when no model judges the message.
+    expect(screen.getByText(/test with a message like 'Please contact me'/)).toBeVisible();
     await user.click(screen.getByRole("link", { name: "Install the widget" }));
 
     expect(await screen.findByRole("heading", { name: "Install widget" })).toBeVisible();

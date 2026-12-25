@@ -72,7 +72,7 @@ export function LeadInboxPage() {
         ) : (
           <EmptyState
             title="Your lead inbox is empty"
-            detail="Install the widget on your site, then test with a message like 'Can someone call me?' to make sure capture works."
+            detail="Install the widget on your site, then test with a message like 'Please contact me' to make sure capture works."
           >
             <Link className={buttonVariants()} to="/site">
               Install the widget

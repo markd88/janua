@@ -32,7 +32,9 @@ case "$*" in
   "compose "*" config")
     [[ -z "\${FAKE_REAL_DOCKER:-}" ]] || HOME="$FAKE_REAL_HOME" exec "$FAKE_REAL_DOCKER" "$@"
     version="\${JANUA_VERSION-$(sed -n 's/^JANUA_VERSION=//p' .env)}"
-    sed "s/[$]{JANUA_VERSION[^}]*}/\${version:-latest}/" docker-compose.yml
+    file=docker-compose.yml
+    [[ "$*" != *" -f - "* ]] || file=/dev/stdin
+    sed "s/[$]{JANUA_VERSION[^}]*}/\${version:-latest}/" "$file"
     ;;
   "info --format"*) echo 8589934592 ;;
   *"exec -T app node"*) echo "0.2.0" ;;
@@ -230,6 +232,33 @@ describe("scripts/quickstart.sh", () => {
     expect(status).toBe(1);
     expect([...pulls, ...starts]).toEqual([]);
     expect(output).toContain("IMAGE_NAME");
+    expect(output).toContain("docker-compose.override.yml");
+  });
+
+  const withAnotherImage = (text: string) => text.replace("ghcr.io/markd88/janua", "ghcr.io/fork/janua");
+
+  it("builds under another name when asked to, but still not in place of a pinned version", () => {
+    const build = runQuickstart({ args: ["--build"], composeFile: withAnotherImage });
+    const pinned = runQuickstart({
+      args: ["--build"],
+      composeFile: withAnotherImage,
+      dotEnv: "JANUA_VERSION=0.2.0\n",
+    });
+
+    expect(build).toMatchObject({ status: 0, pulls: [], starts: [`${UP} --build`] });
+    expect(pinned).toMatchObject({ status: 1, pulls: [], starts: [] });
+    expect(pinned.output).toMatch(/ERROR:.*Remove JANUA_VERSION/);
+  });
+
+  it("takes the version of the first service when several use the image", () => {
+    const { status, output } = runQuickstart({
+      dotEnv: "JANUA_VERSION=0.2.0\n",
+      composeFile: (text) =>
+        text.replace("\nvolumes:\n", "\n  second:\n    image: ghcr.io/markd88/janua:0.2.0\n\nvolumes:\n"),
+    });
+
+    expect(status).toBe(0);
+    expect(output).toContain("This pulls ghcr.io/markd88/janua:0.2.0 and runs");
   });
 
   it("refuses an option that it does not know", () => {
@@ -260,6 +289,20 @@ describe("scripts/quickstart.sh", () => {
       expect(status).toBe(1);
       expect([...pulls, ...starts]).toEqual([]);
       expect(output).toMatch(/ERROR: Docker Compose cannot read .*\.env.*line \d+/);
+    });
+
+    it.each([
+      ["JANUA_ADMIN_PASSWORD='it's-SECRET'", /near line 1\b/],
+      ['OPENAI_API_KEY="sk-SECRETVALUE', /near line \d/],
+      ["JANUA_ADMIN_PASSWORD=pa${SECRET", /cannot read .*\.env/],
+    ])("does not repeat the secret in a line that cannot be read: %s", (line, where) => {
+      const { status, starts, output } = runQuickstart({ dotEnv: `${line}\n`, realConfig: true });
+
+      expect(status).toBe(1);
+      expect(starts).toEqual([]);
+      expect(output).not.toContain("SECRET");
+      expect(output).toMatch(where);
+      expect(output).toContain("docker compose config --quiet");
     });
   });
 

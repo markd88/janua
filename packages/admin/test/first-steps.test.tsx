@@ -69,9 +69,10 @@ describe("the first steps", () => {
     createFakeServer({ setupStatus: { ...nothingDone, widgetOrigin: "http://localhost:8080" } });
     renderAdmin();
 
-    expect(step(await findPanel(), "Put the widget on your website")).toHaveTextContent(
-      "Seen on http://localhost:8080",
-    );
+    const done = step(await findPanel(), "Put the widget on your website");
+    expect(done).toHaveTextContent("Seen on http://localhost:8080");
+    // A script can send any allowed address, so it is text and leads nowhere.
+    expect(within(done).queryByRole("link")).not.toBeInTheDocument();
   });
 
   it("is gone once the required steps are done", async () => {

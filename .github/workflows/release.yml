@@ -65,6 +65,7 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+      # To push the image, and for the check to list what is published: `write` includes `read`.
       packages: write
     env:
       VERSION: ${{ needs.version.outputs.version }}
@@ -107,7 +108,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
+      # To create the release.
       contents: write
+      # To name the images, and for the check to list what is published.
       packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

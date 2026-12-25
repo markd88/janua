@@ -208,18 +208,25 @@ compose_service_running() {
 # Sets JANUA_VERSION to the version that Docker Compose uses, and exports it, so that Compose starts what is pulled here.
 # Compose itself reads it, from the shell or the env file: it accepts spaces, `export`, quotes, comments and more.
 read_wanted_version() {
-  local config errors reason
+  local config errors line command="docker compose config --quiet"
   errors=$(mktemp)
   # The answer holds the secrets of the env file, so it is never shown.
   if ! config=$(compose --env-file "$ENV_FILE" --profile ollama config 2>"$errors"); then
-    reason=$(last_line "$errors")
+    # Nor is the error, which quotes the line that it is about. Only the number of the line is taken from it.
+    line=$(sed -n 's/^failed to read [^:]*: line \([0-9][0-9]*\):.*/\1/p' "$errors" | head -n 1)
     rm -f "$errors"
-    fail "Docker Compose cannot read docker-compose.yml with $ENV_FILE, so the version to run is unknown: ${reason:-no reason given}"
+    [[ "$ENV_FILE" == ".env" ]] || command="docker compose --env-file $ENV_FILE config --quiet"
+    fail "Docker Compose cannot read docker-compose.yml with $ENV_FILE${line:+ (near line $line of $ENV_FILE)}, so the version to run is unknown. To see the reason, run: $command. It can show a part of a password or key, so do not share it unread."
   fi
   rm -f "$errors"
-  JANUA_VERSION=$(sed -n "s|^ *image: *[\"']\{0,1\}$IMAGE_NAME:\([^\"']*\).*|\1|p" <<<"$config")
+  JANUA_VERSION=$(sed -n "s|^ *image: *[\"']\{0,1\}$IMAGE_NAME:\([^\"']*\).*|\1|p" <<<"$config" | head -n 1)
+  if [[ -z "$JANUA_VERSION" && "$BUILD_FROM_SOURCE" == "true" ]]; then
+    # A build can have any name. Compose still says whether a version is asked for.
+    JANUA_VERSION=$(compose -f - --env-file "$ENV_FILE" config <<<'services: { app: { image: "janua:${JANUA_VERSION:-latest}" } }' |
+      sed -n 's|.*image: *"\{0,1\}janua:\([^" ]*\).*|\1|p')
+  fi
   [[ -n "$JANUA_VERSION" ]] ||
-    fail "docker-compose.yml names another image than $IMAGE_NAME. Set IMAGE_NAME in scripts/quickstart.sh to the same one."
+    fail "docker-compose.yml, or a file that changes it such as docker-compose.override.yml, names another image than $IMAGE_NAME. To run what is in this folder, use --build. To pull the other image, set IMAGE_NAME in scripts/quickstart.sh to the same name."
   export JANUA_VERSION
 }
 

@@ -210,20 +210,42 @@ describe("the command", () => {
       config: { Labels: { "org.opencontainers.image.revision": revision } },
     });
 
-    /** Runs the check with a `gh` and a `docker` that answer from files. An image without an answer is not found. */
+    type Answers = {
+      releases?: string;
+      images?: Record<string, unknown>;
+      /** What `gh api` says of the package. Without it: the tags of `images`, or that there is no package. */
+      packageError?: string;
+      tags?: string[];
+      owner?: "User" | "Organization";
+      error?: string;
+    };
+
+    /** Runs the check with a `gh` and a `docker` that answer from files. */
     function check(
-      { releases = "", images = {}, error }: { releases?: string; images?: Record<string, unknown>; error?: string },
+      { releases = "", images = {}, packageError, tags, owner = "User", error }: Answers,
       ...args: string[]
     ) {
       const { folder, repo } = createRepository();
       const bin = join(folder, "bin");
       mkdirSync(bin);
+      const listed = tags ?? Object.keys(images).map((name) => name.split(":")[1]);
+      const refusal = packageError ?? (listed.length > 0 ? "" : "gh: Package not found. (HTTP 404)");
       writeFileSync(join(folder, "releases"), releases);
+      writeFileSync(join(folder, "tags"), listed.map((tag) => `${tag}\n`).join(""));
+      writeFileSync(join(folder, "refusal"), refusal);
       for (const [name, image] of Object.entries(images)) {
         writeFileSync(join(folder, name.replaceAll("/", "_")), JSON.stringify(image));
       }
+      const path = `${owner === "User" ? "users" : "orgs"}/markd88/packages/container/janua/versions?per_page=100`;
       const fakes = {
-        gh: `cat "${folder}/releases"`,
+        gh: `case "$*" in
+  "release list "*) cat "${folder}/releases" ;;
+  "api users/markd88 "*) echo ${owner} ;;
+  "api --paginate ${path} "*)
+    if [ -s "${folder}/refusal" ]; then echo '{"message":"no"}'; cat "${folder}/refusal" >&2; exit 1; fi
+    cat "${folder}/tags" ;;
+  *) echo "unexpected: gh $*" >&2; exit 2 ;;
+esac`,
         docker: `for name; do :; done
 file="${folder}/$(printf %s "$name" | tr / _)"
 if [ -f "$file" ]; then cat "$file"; else echo "ERROR: ${error ?? "$name: not found"}" >&2; exit 1; fi`,
@@ -236,6 +258,13 @@ if [ -f "$file" ]; then cat "$file"; else echo "ERROR: ${error ?? "$name: not fo
       const script = join(repo, "scripts/release-info.ts");
       return spawnSync(process.execPath, [script, "v0.2.0", "--check", ...args], { encoding: "utf8", env });
     }
+
+    it("proceeds with the first release, when there is no package yet, without asking the registry", () => {
+      expect(check({ error: "403 Forbidden" }, IMAGE, "amd64")).toMatchObject({
+        status: 0,
+        stdout: "action=proceed\n",
+      });
+    });
 
     it("proceeds when there is neither a release nor an image", () => {
       expect(check({ releases: "v0.1.10\nv0.2.01\n" }, IMAGE, "amd64")).toMatchObject({
@@ -271,10 +300,36 @@ if [ -f "$file" ]; then cat "$file"; else echo "ERROR: ${error ?? "$name: not fo
       expect(result).toMatchObject({ status: 1, stderr: expect.stringContaining("already has a release") });
     });
 
-    it("stops when the registry cannot say whether the image is there", () => {
-      const result = check({ error: "failed to authorize: 403 Forbidden" }, IMAGE);
+    it("proceeds when the package has other versions only, without asking the registry", () => {
+      const result = check({ tags: ["0.1.10", "0.2.00", "latest"], error: "403 Forbidden" }, IMAGE, "amd64");
 
-      expect(result).toMatchObject({ status: 1, stdout: "", stderr: expect.stringContaining("403 Forbidden") });
+      expect(result).toMatchObject({ status: 0, stdout: "action=proceed\n" });
     });
+
+    it("finds the image of an organization, for a fork that belongs to one", () => {
+      const images = { [`${IMAGE}:0.2.0`]: configOf(sha) };
+
+      expect(check({ images, owner: "Organization" }, IMAGE).stdout).toBe("action=heal\n");
+    });
+
+    it.each([
+      "gh: You need at least read:packages scope to get a package's versions. (HTTP 403)",
+      "gh: Not Found (HTTP 404)",
+      "gh: Server Error (HTTP 502)",
+      "error connecting to api.github.com",
+    ])("stops when GitHub cannot say which versions are published: %s", (packageError) => {
+      const result = check({ packageError }, IMAGE);
+
+      expect(result).toMatchObject({ status: 1, stdout: "", stderr: expect.stringContaining(packageError) });
+    });
+
+    it.each(["failed to authorize: 403 Forbidden", "$name: not found"])(
+      "stops when the registry does not show an image that GitHub lists: %s",
+      (error) => {
+        const result = check({ tags: ["0.2.0"], error }, IMAGE);
+
+        expect(result).toMatchObject({ status: 1, stdout: "", stderr: expect.stringContaining("Could not") });
+      },
+    );
   });
 });
