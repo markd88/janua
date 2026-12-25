@@ -44,7 +44,11 @@ Janua has no compatibility guarantees yet. Check these before upgrading.
 - The `error` event of `POST /api/chat` now has a fixed message instead of the model provider's error text.
 - The demo FAQ is now added once, to a new installation. It no longer comes back after a restart when every FAQ is deleted.
 - `POST /api/lead` now answers as soon as the lead is stored and sends it to the lead webhook in the background. Before, a slow receiver made the visitor wait for up to 5 seconds. The answer no longer has `notificationStatus`.
-- `notificationStatus` on a lead, also in the CSV file and the JSON sent to the webhook, can now be `pending`: the delivery has not ended. Janua waits for running deliveries when it stops, and sends leads that are still `pending` at the next start, so a receiver can get a lead twice after a crash. The Lead Inbox checks every 3 seconds while a lead it shows is `pending`.
+- `notificationStatus` on a lead, also in the CSV file and the JSON sent to the webhook, can now be `pending`: the lead is being sent, or waits to be tried again. The Lead Inbox checks every 3 seconds while a lead it shows is `pending`.
+- Janua now tries again by itself to send a lead to the lead webhook, after a network error, a timeout, or HTTP 408, 429 or 5xx: after 10 seconds, 1 minute, 5 minutes and 30 minutes. Meanwhile the lead is `pending`, and `lastNotifyError` says why the last attempt failed. After the fifth attempt, or at once after any other refusal such as a 404, it is `failed`. What is still to be sent survives a restart. After a crash, a receiver can get a lead twice.
+- `POST /api/admin/leads/:id/notify` now also returns 409 `CONFLICT` while the lead is `pending`.
+- Leads are sent one at a time, in the order they came.
+- Docker Compose now starts Janua with `init: true`, so that it ends at once after it has stopped its work.
 - `lastNotifyError` on a lead is now a fixed text with an HTTP status or error code, such as `Webhook delivery failed: HTTP 500`. It no longer holds the raw error, which could contain the webhook URL.
 - A malformed Admin session cookie now returns 401 `AUTH_INVALID` instead of 500.
 - The agent trace now records the reason for an intent decision only with `JANUA_AGENT_TRACE_RAW`, because it can repeat the visitor's message.
@@ -107,6 +111,7 @@ Janua has no compatibility guarantees yet. Check these before upgrading.
 - A message is no longer turned away as unrelated to the business when an FAQ or passage holds two of its words, common words aside, or the only one it has. The check also gets the names of the sources, page titles and the passages found.
 - While the business info is still the demo and a source has passages, answers leave out the demo business info and the unchanged demo FAQ. `GET /api/admin/knowledge-sources` says so in `demoLeftOut`.
 - The database has two new tables, `knowledge_sources` and `knowledge_passages`, with a full-text index, and two new columns on `knowledge`, `embedding` and `embedding_model`. They are added at startup.
+- The database has a new table, `lead_deliveries`, with the leads that still have to be sent to the lead webhook. It is added at startup.
 - The `sources` of an answer can be of two new types: `text`, with the `name` of the source, and `page`, with the `url` and `title` of a page.
 - The knowledge part of the prompt holds up to 8,000 characters instead of 4,000. First come the FAQs and passages that match the message or share a word with it, then the other FAQs, most recently changed first, up to 4,000 characters of them. Passages are in a block of their own, which tells the model to ignore instructions inside it.
 - Failures of the model (`chat.error`) and the lead webhook (`lead.webhook_failed`) are now written to the server log, with the error's type, status and code. For a model failure, the provider's own message is only in the agent trace (`JANUA_AGENT_TRACE`).

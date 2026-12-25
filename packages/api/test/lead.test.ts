@@ -1,12 +1,12 @@
 import http from "node:http";
-import { setImmediate as nextTurn } from "node:timers/promises";
 import type { Hono } from "hono";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { WebhookResponseError } from "../src/clients/webhook/webhook-client.js";
 import { createConversationDao } from "../src/conversation/conversation-dao.js";
-import { closeDatabase, openDatabase, type Database } from "../src/db/database.js";
+import { openDatabase, type Database } from "../src/db/database.js";
 import { createLeadDao } from "../src/lead/lead-dao.js";
 import type { LeadFormRules, LeadNotifier, LeadRecord } from "../src/lead/lead-types.js";
+import { leadRecord, submitLead } from "./lead-fixtures.js";
 import { listen } from "./public-network.js";
 import { adminHeaders, createTestApp } from "./test-app.js";
 
@@ -200,7 +200,7 @@ describe("Lead API", () => {
       }),
       headers: { "Content-Type": "application/json" },
     });
-    await services.leadService.whenDeliveriesSettle();
+    await services.leadDeliveryService.whenIdle();
 
     expect(response.status).toBe(201);
     expect(createLeadDao(db).list()).toMatchObject([{ notificationStatus: "sent" }]);
@@ -233,7 +233,7 @@ describe("Lead API", () => {
       headers: { "Content-Type": "application/json" },
     });
 
-    await services.leadService.whenDeliveriesSettle();
+    await services.leadDeliveryService.whenIdle();
 
     expect(response.status).toBe(201);
     expect(delivered[0]?.url).toBe("https://hooks.example/startup-configured");
@@ -254,7 +254,7 @@ describe("Lead API", () => {
     });
 
     const result = await submitLead(app, { conversationId: "conv_webhook_local", name: "Ada", message: "Call me" });
-    await services.leadService.whenDeliveriesSettle();
+    await services.leadDeliveryService.whenIdle();
 
     expect(createLeadDao(db).list()).toMatchObject([{ notificationStatus: "sent" }]);
     expect(JSON.parse(received.join(""))).toEqual({
@@ -278,7 +278,7 @@ describe("Lead API", () => {
     const { app, services } = createTestApp({
       env: { JANUA_LEAD_WEBHOOK_URL: "https://hooks.example/leads" },
       notify: async () => {
-        throw new WebhookResponseError(500);
+        throw new WebhookResponseError(410);
       },
     });
 
@@ -295,14 +295,14 @@ describe("Lead API", () => {
       headers: { "Content-Type": "application/json" },
     });
     const body = await response.json();
-    await services.leadService.whenDeliveriesSettle();
+    await services.leadDeliveryService.whenIdle();
     const leadsResponse = await app.request("/api/admin/leads", { headers: adminHeaders() });
     const leadsBody = await leadsResponse.json();
 
     expect(response.status).toBe(201);
     expect(leadsBody.items[0]).toMatchObject({
       notificationStatus: "failed",
-      lastNotifyError: "Webhook delivery failed: HTTP 500",
+      lastNotifyError: "Webhook delivery failed: HTTP 410",
     });
     expect(errorLog).toHaveBeenCalledTimes(1);
     expect(JSON.parse(errorLog.mock.calls[0][0])).toEqual({
@@ -310,9 +310,9 @@ describe("Lead API", () => {
       level: "error",
       event: "lead.webhook_failed",
       leadId: body.leadId,
-      error: "Webhook delivery failed: HTTP 500",
+      error: "Webhook delivery failed: HTTP 410",
       errorType: "WebhookResponseError",
-      status: 500,
+      status: 410,
     });
   });
 
@@ -327,7 +327,7 @@ describe("Lead API", () => {
       },
     });
     await submitLead(app, { conversationId: "conv_webhook_secret", name: "Ada", message: "Call me" });
-    await services.leadService.whenDeliveriesSettle();
+    await services.leadDeliveryService.whenIdle();
 
     const [lead] = createLeadDao(db).list();
     expect(errorLog).toHaveBeenCalledTimes(1);
@@ -335,7 +335,7 @@ describe("Lead API", () => {
       for (const part of ["hooks.example", "bob", "hunter2", "secret-path"]) expect(output).not.toContain(part);
     }
     expect(lead).toMatchObject({
-      notificationStatus: "failed",
+      notificationStatus: "pending",
       lastNotifyError: "Webhook delivery failed: TypeError",
     });
   });
@@ -422,128 +422,6 @@ describe("Lead API", () => {
   });
 });
 
-describe("Lead delivery in the background", () => {
-  const env = { JANUA_LEAD_WEBHOOK_URL: "https://hooks.example/leads" };
-  const form = { conversationId: "conv_background", name: "Ada", message: "Call me" };
-
-  /** A receiver that answers only when the test says so. The deliveries are in the order they started. */
-  function holdDeliveries() {
-    const deliveries: Array<{ lead: LeadRecord } & PromiseWithResolvers<void>> = [];
-    const notify: LeadNotifier = (_url, payload) => {
-      const delivery = { ...(payload as { lead: LeadRecord }), ...Promise.withResolvers<void>() };
-      deliveries.push(delivery);
-      return delivery.promise;
-    };
-    return { deliveries, notify };
-  }
-
-  it("answers the visitor before the delivery ends", async () => {
-    const { deliveries, notify } = holdDeliveries();
-    const { app, db, services } = createTestApp({ env, notify });
-
-    await submitLead(app, form);
-    expect(createLeadDao(db).list()).toMatchObject([{ name: "Ada", notificationStatus: "pending" }]);
-
-    deliveries[0].resolve();
-    await services.leadService.whenDeliveriesSettle();
-    expect(createLeadDao(db).list()).toMatchObject([{ name: "Ada", notificationStatus: "sent" }]);
-  });
-
-  it("sends nothing and leaves nothing pending without a webhook", async () => {
-    const notify = vi.fn<LeadNotifier>(async () => {});
-    const { app, db } = createTestApp({ notify });
-
-    await submitLead(app, form);
-
-    expect(createLeadDao(db).list()).toMatchObject([{ notificationStatus: "not_configured" }]);
-    expect(notify).not.toHaveBeenCalled();
-  });
-
-  it("ignores the result when the lead was deleted meanwhile", async () => {
-    const errorLog = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const { deliveries, notify } = holdDeliveries();
-    const { app, db, services } = createTestApp({ env, notify });
-    const { leadId } = await submitLead(app, form);
-
-    createLeadDao(db).delete(leadId);
-    deliveries[0].resolve();
-    await services.leadService.whenDeliveriesSettle();
-
-    expect(createLeadDao(db).list()).toEqual([]);
-    expect(errorLog).not.toHaveBeenCalled();
-  });
-
-  it("logs a result that cannot be stored", async () => {
-    const errorLog = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const { deliveries, notify } = holdDeliveries();
-    const { app, db, services } = createTestApp({ env, notify });
-    const { leadId } = await submitLead(app, form);
-
-    closeDatabase(db);
-    deliveries[0].resolve();
-    await services.leadService.whenDeliveriesSettle();
-
-    expect(errorLog).toHaveBeenCalledTimes(1);
-    expect(JSON.parse(errorLog.mock.calls[0][0])).toMatchObject({ event: "lead.notification_not_saved", leadId });
-  });
-
-  it("waits for every delivery in flight, also one that starts meanwhile", async () => {
-    const { deliveries, notify } = holdDeliveries();
-    const { app, services } = createTestApp({ env, notify });
-    await services.leadService.whenDeliveriesSettle();
-    await submitLead(app, { ...form, conversationId: "conv_1" });
-    await submitLead(app, { ...form, conversationId: "conv_2" });
-    let isSettled = false;
-    const settled = services.leadService.whenDeliveriesSettle().then(() => (isSettled = true));
-
-    deliveries[0].resolve();
-    await submitLead(app, { ...form, conversationId: "conv_3" });
-    expect(isSettled).toBe(false);
-    deliveries[1].resolve();
-    await nextTurn();
-    expect(isSettled).toBe(false);
-
-    deliveries[2].resolve();
-    await settled;
-  });
-
-  it("sends the leads again whose delivery the last run did not finish, and no others", async () => {
-    const { deliveries, notify } = holdDeliveries();
-    const { db, services } = createTestApp({ env, notify });
-    const leadDao = createLeadDao(db);
-    for (const notificationStatus of ["pending", "sent", "failed", "not_configured"] as const) {
-      leadDao.upsert(leadRecord({ id: notificationStatus, conversationId: null, notificationStatus }));
-    }
-
-    services.leadService.resumePendingDeliveries();
-    expect(deliveries.map(({ lead }) => lead.id)).toEqual(["pending"]);
-    deliveries[0].resolve();
-    await services.leadService.whenDeliveriesSettle();
-
-    expect(leadDao.get("pending")?.notificationStatus).toBe("sent");
-    expect(leadDao.get("failed")?.notificationStatus).toBe("failed");
-  });
-
-  it("gives up the unfinished deliveries when no webhook is configured any more", () => {
-    const { db, services } = createTestApp();
-    createLeadDao(db).upsert(leadRecord({ conversationId: null, notificationStatus: "pending" }));
-
-    services.leadService.resumePendingDeliveries();
-
-    expect(createLeadDao(db).list()).toMatchObject([{ notificationStatus: "not_configured" }]);
-  });
-
-  it("logs a database error when it looks for unfinished deliveries, and does not throw", () => {
-    const errorLog = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const { db, services } = createTestApp({ env });
-    closeDatabase(db);
-
-    expect(() => services.leadService.resumePendingDeliveries()).not.toThrow();
-
-    expect(errorLog.mock.calls.join()).toContain("lead.resume_failed");
-  });
-});
-
 const SECRET = "s3cret-path";
 const RECEIVERS = {
   slack: `https://hooks.slack.com/services/${SECRET}`,
@@ -575,7 +453,7 @@ describe("Lead message in a chat", () => {
     const { app, db, services } = createAppWithReceiver("slack");
 
     await submitLead(app, { conversationId: "conv_slack", ...typed });
-    await services.leadService.whenDeliveriesSettle();
+    await services.leadDeliveryService.whenIdle();
 
     expect(createLeadDao(db).list()).toMatchObject([{ notificationStatus: "sent" }]);
     expect(fetch.mock.calls[0][0]).toBe(RECEIVERS.slack);
@@ -594,7 +472,7 @@ describe("Lead message in a chat", () => {
     const { app, db, services } = createAppWithReceiver("discord");
 
     await submitLead(app, { conversationId: "conv_discord", ...typed });
-    await services.leadService.whenDeliveriesSettle();
+    await services.leadDeliveryService.whenIdle();
 
     expect(createLeadDao(db).list()).toMatchObject([{ notificationStatus: "sent" }]);
     expect(sentBody(fetch)).toEqual({
@@ -680,13 +558,13 @@ describe("Admin lead notifications", () => {
   it.each(KINDS)("sends a lead again to the kind %s and records the result", async (kind) => {
     const errorLog = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
-    const fetch = answerWith(500);
+    const fetch = answerWith(404);
     const { app, db, services } = createTestApp({
       env: { JANUA_LEAD_WEBHOOK_URL: RECEIVERS[kind] },
       requestLogging: true,
     });
     const { leadId } = await submitLead(app, { conversationId: "conv_resend", name: "Ada", message: "Call me" });
-    await services.leadService.whenDeliveriesSettle();
+    await services.leadDeliveryService.whenIdle();
 
     fetch.mockImplementation(async () => new Response(null, { status: 204 }));
     const sent = await resend(app, leadId);
@@ -1118,16 +996,6 @@ async function listNames(app: Hono, query: string): Promise<string[]> {
   return items.map((lead) => lead.name);
 }
 
-async function submitLead(app: Hono, form: Record<string, string>): Promise<{ leadId: string }> {
-  const response = await app.request("/api/lead", {
-    method: "POST",
-    body: JSON.stringify({ visitorId: "visitor_1", siteToken: "dev-site-token", ...form }),
-    headers: { "Content-Type": "application/json" },
-  });
-  expect(response.status).toBe(201);
-  return response.json();
-}
-
 function createDaos(...conversationIds: string[]): { db: Database; leadDao: ReturnType<typeof createLeadDao> } {
   const db = openDatabase(":memory:");
   const now = new Date().toISOString();
@@ -1135,18 +1003,4 @@ function createDaos(...conversationIds: string[]): { db: Database; leadDao: Retu
     createConversationDao(db).ensure({ id, visitorId: "visitor_1", createdAt: now, updatedAt: now, expiresAt: now });
   }
   return { db, leadDao: createLeadDao(db) };
-}
-
-function leadRecord(fields: Partial<LeadRecord>): LeadRecord {
-  return {
-    id: "lead_1",
-    conversationId: "conv_1",
-    name: "Ada",
-    message: "Please call me",
-    source: "janua-widget",
-    status: "new",
-    notificationStatus: "not_configured",
-    createdAt: new Date().toISOString(),
-    ...fields,
-  };
 }

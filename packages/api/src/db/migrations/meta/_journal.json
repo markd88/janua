@@ -15,6 +15,13 @@
       "when": 1798068872514,
       "tag": "0001_sparkling_mac_gargan",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1798164361453,
+      "tag": "0002_mixed_zodiak",
+      "breakpoints": true
     }
   ]
 }

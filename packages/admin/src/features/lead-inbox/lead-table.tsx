@@ -75,7 +75,10 @@ export function LeadTable({
         </TableHeader>
         <TableBody>
           {leads.map((lead) => {
-            const hasFailed = lead.notificationStatus === "failed";
+            const { notificationStatus, lastNotifyError } = lead;
+            // A pending lead with an error failed at least once and is tried again.
+            const hasFailed =
+              notificationStatus === "failed" || (notificationStatus === "pending" && !!lastNotifyError);
             return (
               <Fragment key={lead.id}>
                 <TableRow ref={focusHeadingOnRemoval} className={hasFailed ? "border-0" : undefined}>

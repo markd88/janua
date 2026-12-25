@@ -67,12 +67,16 @@ export function createLeadDao(db: Database) {
   }
 
   return {
+    /** Runs the work in one transaction, so that writes to leads and their deliveries happen together or not at all. */
+    inTransaction<T>(work: () => T): T {
+      return db.transaction(work);
+    },
+
     /**
      * Updates the visitor's existing lead, or creates one when there is none.
-     * Returns the lead as stored: an update keeps the id, status, creation time
-     * and any contact detail the new submission leaves out.
+     * An update keeps the id, status, creation time and any contact detail the new submission leaves out.
      */
-    upsert(lead: LeadRecord): { id: string; isUpdate: boolean; lead: LeadRecord } {
+    upsert(lead: LeadRecord): { id: string; isUpdate: boolean } {
       const existing = findExisting(lead);
       const submitted = {
         conversationId: lead.conversationId,
@@ -85,17 +89,15 @@ export function createLeadDao(db: Database) {
         lastNotifyError: lead.lastNotifyError ?? null,
       };
       if (existing) {
-        const row = db.update(leads).set(submitted).where(eq(leads.id, existing.id)).returning().get();
-        return { id: row.id, isUpdate: true, lead: toLeadRecord(row) };
+        db.update(leads).set(submitted).where(eq(leads.id, existing.id)).run();
+        return { id: existing.id, isUpdate: true };
       }
 
       const { id, source, status, createdAt } = lead;
-      const row = db
-        .insert(leads)
+      db.insert(leads)
         .values({ id, source, status, createdAt, ...submitted })
-        .returning()
-        .get();
-      return { id, isUpdate: false, lead: toLeadRecord(row) };
+        .run();
+      return { id, isUpdate: false };
     },
 
     /** Every lead that matches the filter, newest first. */
@@ -116,17 +118,6 @@ export function createLeadDao(db: Database) {
     get(id: string): LeadRecord | undefined {
       const row = db.select().from(leads).where(eq(leads.id, id)).get();
       return row && toLeadRecord(row);
-    },
-
-    /** The leads whose delivery to the webhook has not ended, oldest first. */
-    listPending(): LeadRecord[] {
-      return db
-        .select()
-        .from(leads)
-        .where(eq(leads.notificationStatus, "pending"))
-        .orderBy(asc(leads.createdAt), asc(leads.id))
-        .all()
-        .map(toLeadRecord);
     },
 
     countByStatus(): LeadCounts {

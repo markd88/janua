@@ -8,6 +8,9 @@ x-logging: &logging
 services:
   app:
     build: .
+    # As the first process of the container, Node.js would not end on a signal that it sends to itself, as it does when
+    # it has stopped its work.
+    init: true
     ports:
       - "${JANUA_BIND_ADDRESS:+${JANUA_BIND_ADDRESS}:}${JANUA_PORT:-3000}:3000"
     environment:

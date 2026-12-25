@@ -99,6 +99,19 @@ export const leads = sqliteTable("leads", {
   createdAt: text("created_at").notNull(),
 });
 
+/** The leads that still have to reach the webhook. A row is deleted once its delivery has succeeded or finally failed. */
+export const leadDeliveries = sqliteTable("lead_deliveries", {
+  id: text("id").primaryKey(),
+  leadId: text("lead_id")
+    .notNull()
+    .unique()
+    .references(() => leads.id, { onDelete: "cascade" }),
+  /** How many attempts have failed. */
+  attempts: integer("attempts").notNull().default(0),
+  nextAttemptAt: text("next_attempt_at").notNull(),
+  createdAt: text("created_at").notNull(),
+});
+
 export const adminUsers = sqliteTable("admin_users", {
   username: text("username").primaryKey(),
   passwordHash: text("password_hash").notNull(),

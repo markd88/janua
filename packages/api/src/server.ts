@@ -16,7 +16,8 @@ const dependencies: AppDependencies = {
   requestLogging: true,
 };
 const services = createServices(dependencies);
-const { adminAuthService, conversationService, leadService, retrievalService, siteService, sourceService } = services;
+const { adminAuthService, conversationService, leadDeliveryService, retrievalService, siteService, sourceService } =
+  services;
 const ollamaRuntime = createOllamaRuntime(config.llm);
 const hardwareRecommendation = detectHardwareRecommendation();
 const adminAccount = adminAuthService.ensureAccount();
@@ -92,7 +93,7 @@ const server = serve(
     // Not waited for: until it is done, what has no vector of the current model is found by words only.
     void retrievalService.reembedOutdated();
     sourceService.resumeUnfinished();
-    leadService.resumePendingDeliveries();
+    leadDeliveryService.start();
     console.log(
       JSON.stringify({
         ts: new Date().toISOString(),
@@ -106,17 +107,16 @@ const server = serve(
 stopOnShutdown();
 
 /**
- * Waits for the leads that are being sent, which the timeout of the webhook client limits to a few seconds, and then
- * ends the process as the signal would without a handler. The same signal once more ends it at once.
+ * Waits for the lead that is being sent, which the timeout of the webhook client limits to a few seconds, and then ends
+ * the process as the signal would without a handler. The same signal once more ends it at once.
  */
 function stopOnShutdown(): void {
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
     process.once(signal, async () => {
       sourceService.stop();
       retrievalService.stop();
-      // No new leads, which would have to be waited for too.
       server.close();
-      await leadService.whenDeliveriesSettle();
+      await leadDeliveryService.stop();
       process.kill(process.pid, signal);
     });
   }

@@ -37,6 +37,9 @@ import type { Crawler } from "./knowledge/source-job-service.js";
 import { createSourceService } from "./knowledge/source-service.js";
 import { createLeadApi } from "./lead/lead-api.js";
 import { createLeadDao } from "./lead/lead-dao.js";
+import { createLeadDeliveryDao } from "./lead/lead-delivery-dao.js";
+import { createLeadDeliveryService, type DeliveryClock } from "./lead/lead-delivery-service.js";
+import { createLeadNotificationService } from "./lead/lead-notification-service.js";
 import { createLeadService } from "./lead/lead-service.js";
 import type { LeadNotifier } from "./lead/lead-types.js";
 import { WIDGET_PREVIEW_PATH } from "./site/preview-page.js";
@@ -50,6 +53,8 @@ export interface AppDependencies {
   llm: LlmClient;
   /** Posts leads to the configured webhook. Tests replace it. */
   notify?: LeadNotifier;
+  /** When leads are sent, and tried again. Tests replace it. */
+  deliveryClock?: DeliveryClock;
   /** Reads the pages of websites. Tests replace it. */
   crawler?: Crawler;
   requestLogging?: boolean;
@@ -64,6 +69,7 @@ export function createServices({
   llm,
   notify = (url, payload) =>
     deliverWebhook(url, payload, { allowPrivateNetwork: config.leadCapture.webhookAllowPrivateNetwork }),
+  deliveryClock,
   crawler = createCrawler({ ...config.crawl, userAgent: crawlerUserAgent() }),
 }: AppDependencies) {
   const trace = new AgentTraceLogger({
@@ -92,13 +98,24 @@ export function createServices({
   const sourceService = createSourceService({ sourceDao, passageDao, retrievalService, crawler });
   const siteService = createSiteService({ settingsDao: createSettingsDao(db), knowledgeService, config });
   const conversationService = createConversationService({ conversationDao: createConversationDao(db), siteService });
-  const leadService = createLeadService({
-    leadDao: createLeadDao(db),
-    siteService,
-    conversationService,
+  const leadDao = createLeadDao(db);
+  const leadNotificationService = createLeadNotificationService({
     notify,
     webhookUrl: config.leadCapture.webhookUrl,
     publicBaseUrl: config.publicBaseUrl,
+  });
+  const leadDeliveryService = createLeadDeliveryService({
+    leadDao,
+    leadDeliveryDao: createLeadDeliveryDao(db),
+    leadNotificationService,
+    clock: deliveryClock,
+  });
+  const leadService = createLeadService({
+    leadDao,
+    siteService,
+    conversationService,
+    leadNotificationService,
+    leadDeliveryService,
   });
   const chatService = createChatService({ llm, siteService, knowledgeService, conversationService, config, trace });
   return {
@@ -109,6 +126,7 @@ export function createServices({
     siteService,
     conversationService,
     leadService,
+    leadDeliveryService,
     chatService,
   };
 }

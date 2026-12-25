@@ -26,6 +26,16 @@ export class WebhookResponseError extends Error {
 }
 
 /**
+ * Whether the same delivery may succeed later, given what `deliverWebhook` threw. Not when the receiver refused it, for
+ * example because the URL is wrong. Without an answer, such as after a network error or a timeout, it may.
+ */
+export function isTemporaryFailure(error: unknown): boolean {
+  if (error instanceof UnsafeWebhookUrlError) return false;
+  if (!(error instanceof WebhookResponseError)) return true;
+  return error.status === 408 || error.status === 429 || error.status >= 500;
+}
+
+/**
  * Posts `payload` as JSON. Throws when the URL or one that it redirects to is unsafe, or the receiver does not answer
  * with a 2xx.
  */

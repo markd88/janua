@@ -124,7 +124,8 @@ const notifyLeadRoute = createRoute({
   summary: "Send a lead's notification again",
   description:
     "Waits for the delivery. The lead's `notificationStatus` and `lastNotifyError` hold the result, also when it " +
-    "failed. Answers 409 when no lead webhook is configured.",
+    "failed. Answers 409 when no lead webhook is configured, and while the lead is being sent or waits to be tried " +
+    "again, which its `notificationStatus` `pending` says.",
   security: ADMIN_SECURITY,
   request: { params: idParamsSchema },
   responses: {

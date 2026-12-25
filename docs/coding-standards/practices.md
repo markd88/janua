@@ -18,7 +18,7 @@ Conventions for code in this repository. Examples are from `packages/api/src` un
   ```
 
 - **Never build an error response in a handler.** `common/error/error-handler.ts` is the only place that does, which keeps the shape identical everywhere.
-- **For a fault that is not the caller's, throw a plain `Error`.** It becomes a 500 with a fixed message, and the details go only to the log. `db/stored-json.ts` does this for a corrupt row. Clients do it too (`LlmRequestError` adds the provider's status and error code), and the calling service decides what the failure means: `lead/lead-service.ts` records a failed webhook on the lead and still accepts the form.
+- **For a fault that is not the caller's, throw a plain `Error`.** It becomes a 500 with a fixed message, and the details go only to the log. `db/stored-json.ts` does this for a corrupt row. Clients do it too (`LlmRequestError` adds the provider's status and error code), and the calling service decides what the failure means: `lead/lead-delivery-service.ts` tries a failed webhook again or records the failure on the lead.
 - **Catch only to do something with the error.** Once a chat stream has started, the status is already sent, so `chat/chat-service.ts` catches, logs the failure and ends the stream with an `error` event. Visitors get a fixed message, never the model provider's.
 
 ## Configuration
@@ -60,7 +60,7 @@ Do not write tests for:
 - **One-off checks**, such as that a file was moved or a name is gone. They can never fail again for a useful reason.
 - **Implementation details**, such as which private function was called. They fail on refactoring and miss real bugs.
 
-In API tests, replace only what leaves the process: pass `llm` or `notify` to `createTestApp`. The database is real SQLite, so constraints and migrations are tested too.
+In API tests, replace only what leaves the process: pass `llm` or `notify` to `createTestApp`. For what happens after a wait, pass a `deliveryClock` that the test moves (`fake-delivery-clock.ts`). The database is real SQLite, so constraints and migrations are tested too.
 
 ## Comments
 

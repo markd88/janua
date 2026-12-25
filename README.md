@@ -179,7 +179,9 @@ Janua can send each lead to Slack, to Discord or to another service. You need on
 
 The message has the visitor's name, the email, phone and company they gave, a link to the Admin, and what they wrote, up to 1,000 characters. The link starts with `JANUA_PUBLIC_BASE_URL`. A visitor's text cannot mention anyone in your channel, and links in it get no preview.
 
-Janua sends a lead again when the same visitor changes it by submitting the form a second time. If a message cannot be delivered, the lead is still saved. `Lead Inbox` shows the reason under it, with a `Send again` button. Janua does not try again by itself.
+Janua sends a lead again when the same visitor changes it by submitting the form a second time. If a message cannot be delivered, the lead is still saved, and `Lead Inbox` shows the reason under it. When the receiver is down, Janua tries again by itself, five times in all over about 36 minutes. When the receiver refuses the message, for example because the address is wrong, the notification fails at once. A failed one has a `Send again` button.
+
+Rarely, the same lead arrives twice, for example after a crash of Janua.
 
 The formats follow the documentation of Slack and Discord; the project's own tests do not send anything to the real services.
 
@@ -214,7 +216,7 @@ Janua has one address for leads, so they then go to that service instead of Slac
 }
 ```
 
-`email`, `phone` and `company` are missing when the visitor did not give them. `notificationStatus` is the state before this delivery: `pending`, or the last result when you send a lead again. A test also has `"test": true`. For a service on your own machine or network, see [Configuration](#configuration).
+`email`, `phone` and `company` are missing when the visitor did not give them. `notificationStatus` is the state before this delivery: `pending`, or the last result when you send a lead again. After a failed attempt, `lastNotifyError` says why it failed. A test also has `"test": true`. For a service on your own machine or network, see [Configuration](#configuration).
 
 ## Work Through Your Leads
 

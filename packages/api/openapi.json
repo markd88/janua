@@ -563,6 +563,7 @@
             "type": "string"
           },
           "lastNotifyError": {
+            "description": "Why the last attempt failed. Never holds the webhook URL.",
             "type": "string"
           },
           "message": {
@@ -572,7 +573,7 @@
             "type": "string"
           },
           "notificationStatus": {
-            "description": "Delivery to the lead webhook. `pending` until the first delivery after a submission has ended.",
+            "description": "Delivery to the lead webhook. `pending` while the lead is being sent or waits to be tried again after a failure, which `lastNotifyError` then says.",
             "enum": [
               "not_configured",
               "pending",
@@ -3136,7 +3137,7 @@
     },
     "/api/admin/leads/{id}/notify": {
       "post": {
-        "description": "Waits for the delivery. The lead's `notificationStatus` and `lastNotifyError` hold the result, also when it failed. Answers 409 when no lead webhook is configured.",
+        "description": "Waits for the delivery. The lead's `notificationStatus` and `lastNotifyError` hold the result, also when it failed. Answers 409 when no lead webhook is configured, and while the lead is being sent or waits to be tried again, which its `notificationStatus` `pending` says.",
         "operationId": "notifyLead",
         "parameters": [
           {

@@ -183,11 +183,14 @@ export type Lead = {
     createdAt: string;
     email?: string;
     id: string;
+    /**
+     * Why the last attempt failed. Never holds the webhook URL.
+     */
     lastNotifyError?: string;
     message: string;
     name: string;
     /**
-     * Delivery to the lead webhook. `pending` until the first delivery after a submission has ended.
+     * Delivery to the lead webhook. `pending` while the lead is being sent or waits to be tried again after a failure, which `lastNotifyError` then says.
      */
     notificationStatus: 'not_configured' | 'pending' | 'sent' | 'failed';
     phone?: string;

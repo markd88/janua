@@ -27,6 +27,7 @@ export interface TestAppOverrides {
   llm?: LlmClient;
   db?: Database;
   notify?: AppDependencies["notify"];
+  deliveryClock?: AppDependencies["deliveryClock"];
   /** A crawler that never finishes unless set here, so that no test reaches the network. */
   crawler?: AppDependencies["crawler"];
   requestLogging?: boolean;
@@ -34,6 +35,7 @@ export interface TestAppOverrides {
 
 /**
  * Call inside a test: the app gets its own temporary directory, removed when the test ends.
+ * Leads are sent in the background, as on a server that has started.
  * The database is in memory unless given, and its site token is `dev-site-token` unless it already has one.
  */
 export function createTestApp(overrides: TestAppOverrides = {}): {
@@ -55,10 +57,13 @@ export function createTestApp(overrides: TestAppOverrides = {}): {
     db,
     llm: overrides.llm ?? new FakeLlmClient(),
     notify: overrides.notify,
+    deliveryClock: overrides.deliveryClock,
     crawler: overrides.crawler ?? new FakeCrawler(),
     requestLogging: overrides.requestLogging,
   };
   const services = createServices(dependencies);
+  services.leadDeliveryService.start();
+  onTestFinished(() => void services.leadDeliveryService.stop());
   return { app: createApp(dependencies, services), db, services, config };
 }
 

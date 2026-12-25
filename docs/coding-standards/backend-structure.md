@@ -69,7 +69,7 @@ export type LeadDao = ReturnType<typeof createLeadDao>;
 export function createLeadDao(db: Database) {
 ```
 
-`createServices` in `app.ts` calls the factories in dependency order: `siteService` before `conversationService`, which needs it. External effects are arguments too: `createLeadService` takes `notify`, and `packages/api/test/lead.test.ts` passes one that records what would have been sent.
+`createServices` in `app.ts` calls the factories in dependency order: `siteService` before `conversationService`, which needs it. External effects are arguments too: `createLeadNotificationService` takes `notify`, and `packages/api/test/lead.test.ts` passes one that records what would have been sent.
 
 ## Routes and the API contract
 

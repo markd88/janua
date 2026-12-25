@@ -972,6 +972,7 @@ describe("a lead whose notification failed", () => {
 
     expect(await screen.findByText("Notification failed")).toBeVisible();
     expect(screen.getByText(reason)).toBeVisible();
+    expect(screen.queryByText("Janua will try again.")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Send again the notification about Ada Park" }));
 
     expect(await screen.findByText("Notification sent")).toBeVisible();
@@ -1060,6 +1061,22 @@ describe("a lead whose notification failed", () => {
     expect(screen.getByRole("heading", { name: "Lead Center" })).toHaveFocus();
   });
 
+  it("moves the focus to the heading when the button goes because Janua sends the lead itself", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const onItsWay = makeLead({ id: "lead_8", name: "Ben Ortiz", notificationStatus: "pending" });
+    const { state } = createFakeServer({ leads: [failedLead, onItsWay], notificationKind: "slack" });
+    renderAdmin();
+    const button = await screen.findByRole("button", { name: "Send again the notification about Ada Park" });
+    button.focus();
+
+    state.leads = [{ ...failedLead, notificationStatus: "pending" }];
+    await vi.advanceTimersByTimeAsync(3_000);
+
+    await waitFor(() => expect(button).not.toBeInTheDocument());
+    expect(screen.getByText("Janua will try again.")).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Lead Center" })).toHaveFocus();
+  });
+
   it.each(["sent", "not_configured", "pending"] as const)(
     "says nothing about a notification that is %s",
     async (status) => {
@@ -1095,6 +1112,22 @@ describe("a lead whose notification is on its way", () => {
     const asked = listRequests(requests).length;
     await vi.advanceTimersByTimeAsync(10_000);
     expect(listRequests(requests)).toHaveLength(asked);
+  });
+
+  it("says why the last attempt failed and that Janua will try again, until it is sent", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const retriedLead = { ...pendingLead, lastNotifyError: "Webhook delivery failed: HTTP 503" };
+    const { state } = createFakeServer({ leads: [retriedLead], notificationKind: "slack" });
+    renderAdmin();
+
+    expect(await screen.findByText("Notification failed")).toBeVisible();
+    expect(screen.getByText("Webhook delivery failed: HTTP 503")).toBeVisible();
+    expect(screen.getByText("Janua will try again.")).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Send again/ })).not.toBeInTheDocument();
+
+    state.leads = [{ ...pendingLead, notificationStatus: "sent" }];
+    await vi.advanceTimersByTimeAsync(3_000);
+    await waitFor(() => expect(screen.queryByText("Notification failed")).not.toBeInTheDocument());
   });
 
   it("does not take the error of a failed action away while it is asked for", async () => {

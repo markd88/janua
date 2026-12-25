@@ -68,9 +68,14 @@ export const leadSchema = z
     source: z.literal("janua-widget"),
     status: z.enum(LEAD_STATUSES),
     notificationStatus: z.enum(NOTIFICATION_STATUSES).meta({
-      description: "Delivery to the lead webhook. `pending` until the first delivery after a submission has ended.",
+      description:
+        "Delivery to the lead webhook. `pending` while the lead is being sent or waits to be tried again after a " +
+        "failure, which `lastNotifyError` then says.",
     }),
-    lastNotifyError: z.string().optional(),
+    lastNotifyError: z
+      .string()
+      .optional()
+      .meta({ description: "Why the last attempt failed. Never holds the webhook URL." }),
     createdAt: z.iso.datetime(),
   })
   .meta({ id: "Lead" });
