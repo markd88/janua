@@ -49,7 +49,9 @@ The other rules in this document are for review to catch.
 
 **The types say what the server should send, not what arrived.** If a page would crash or lose data without a field, check it in the query function and throw `unreadableResponseError()`. `use-business-info.ts` does this because the form sends every field back, so a missing one would be erased. `usePagedQuery` checks that an answer has a list and its pagination, but not the fields of the entries.
 
-**After a mutation, invalidate the queries it affects.** The hook that loads a list exports the start of its query key, such as `sourcesQueryKey`, and the mutations of that list use it. Every mutation of a lead calls `reloadLeads` in `features/lead-inbox/lead-cache.ts`, which also covers the counts in the sidebar. The business info form is an exception, see [Forms](#forms). So is the widget settings form, which takes over the settings that the server returns.
+**After a mutation, invalidate the queries it affects.** The hook that loads a list exports the start of its query key, such as `sourcesQueryKey`, and the mutations of that list use it. Every mutation of a lead calls `reloadLeads` in `features/lead-inbox/lead-cache.ts`, which also covers the counts in the sidebar. The business info form is an exception, see [Forms](#forms). So is the widget settings form, which takes over the settings that the server returns. The address for leads puts the server's answer into the cache with `setQueryData`, and first cancels a load that is running, whose answer could be older.
+
+**A mutation that sends a secret must not leave it in the cache.** TanStack Query keeps what a mutation was called with for five minutes. Set `gcTime: 0` and call `reset()` after a success, as `use-save-lead-notifications.ts` does.
 
 **Load lists whose pages the user turns with `usePagedQuery`** from `lib/use-paged-query.ts`. It handles what is easy to get wrong:
 

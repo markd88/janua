@@ -63,6 +63,18 @@ export function parseLeadStatus(body: unknown): Pick<Lead, "status"> {
   return parse(body, (fields, issues) => ({ status: option(fields.status, "status", LEAD_STATUSES, issues) }));
 }
 
+/** Empty when the address is to be removed. The API also refuses private addresses and a username or password. */
+export function parseWebhookUrl(body: unknown): string {
+  return parse(body, ({ webhookUrl }, issues) => {
+    if (webhookUrl === null) return "";
+    const url = text(webhookUrl, "webhookUrl", { max: 2_000 }, issues);
+    if (url && !(URL.canParse(url) && /^https?:$/.test(new URL(url).protocol))) {
+      issues.push("webhookUrl: Enter an address that starts with http:// or https://");
+    }
+    return url;
+  });
+}
+
 /** The query of the list of leads, without its page. */
 export function parseLeadQuery(query: Record<string, string>) {
   return parse(query, ({ status, q, sort = "created_at", order = "desc" }, issues) => {

@@ -4,10 +4,13 @@ import { toShownError } from "../../lib/api-error.js";
 
 const mutationKey = ["test-notification"];
 
-/** Sends a sample lead. `result` says whether it arrived, `error` why the server did not try. */
+/**
+ * Sends a sample lead. `result` says whether it arrived, `error` why the server did not try. `reset` forgets both, also
+ * those of a test that is still running.
+ */
 export function useTestNotification() {
   const queryClient = useQueryClient();
-  const { mutate, data, error } = useMutation({
+  const { mutate, data, error, reset } = useMutation({
     mutationKey,
     mutationFn: () => testLeadNotification(),
     meta: { showsOwnError: true },
@@ -19,5 +22,5 @@ export function useTestNotification() {
     if (!queryClient.isMutating({ mutationKey })) mutate();
   }
 
-  return { sendTest, isSending, result: data, error: error && toShownError(error) };
+  return { sendTest, isSending, result: data, error: error && toShownError(error), reset };
 }

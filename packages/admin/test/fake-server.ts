@@ -19,6 +19,7 @@ import {
   parseLogin,
   parseQaPair,
   parseTextSource,
+  parseWebhookUrl,
   parseWidgetSettings,
 } from "./request-input.js";
 
@@ -202,9 +203,12 @@ export function createFakeServer(seed: Partial<FakeState> = {}): {
       state.leads = state.leads.map((item) => (item.id === id ? updated : item));
       return HttpResponse.json({ lead: updated });
     }),
-    route("GET", "/api/admin/lead-notifications", () => {
-      const { notificationKind: kind, webhookHint } = state;
-      return HttpResponse.json({ kind, hasWebhook: kind !== "none", webhookHint });
+    route("GET", "/api/admin/lead-notifications", () => HttpResponse.json(leadNotificationsAnswer(state))),
+    route("PUT", "/api/admin/lead-notifications", ({ body }) => {
+      const url = parseWebhookUrl(body);
+      state.notificationKind = webhookKind(url);
+      state.webhookHint = url ? new URL(url).hostname : null;
+      return HttpResponse.json(leadNotificationsAnswer(state));
     }),
     route("POST", "/api/admin/lead-notifications/test", () => HttpResponse.json(deliver())),
     route("PATCH", "/api/admin/leads/:id/status", ({ id, body }) => {
@@ -323,6 +327,18 @@ export function createFakeServer(seed: Partial<FakeState> = {}): {
     requests,
     failNext: (method, path, status, code, message) => void failures.push({ method, path, status, code, message }),
   };
+}
+
+function leadNotificationsAnswer({ notificationKind: kind, webhookHint }: FakeState): LeadNotifications {
+  return { kind, hasWebhook: kind !== "none", webhookHint };
+}
+
+/** By the host, as in the API. */
+function webhookKind(url: string): LeadNotifications["kind"] {
+  if (!url) return "none";
+  const { hostname, pathname } = new URL(url);
+  if (hostname === "hooks.slack.com") return "slack";
+  return hostname === "discord.com" && pathname.startsWith("/api/webhooks/") ? "discord" : "webhook";
 }
 
 export function makeLead(overrides: Partial<Lead> = {}): Lead {

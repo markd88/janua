@@ -1,3 +1,4 @@
+import { QueryClient } from "@tanstack/react-query";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import type { UserEvent } from "@testing-library/user-event";
 import { http, HttpResponse } from "msw/http";
@@ -1239,7 +1240,17 @@ describe("deleting a lead", () => {
 });
 
 describe("the Notifications dialog", () => {
-  const notSetUp = "The address is not set.";
+  const notSetUp = "Notifications are not set up. New leads are only in the Lead Inbox.";
+  const address = (dialog: Awaited<ReturnType<typeof openDialog>>) =>
+    dialog.getByRole("textbox", { name: "Webhook address" });
+  const slackUrl = "https://hooks.slack.com/services/T000/B000/s3cret-marker";
+  const savesOf = (requests: RecordedRequest[]) =>
+    requests.filter(({ method, path }) => method === "PUT" && path === "/api/admin/lead-notifications");
+  /** What TanStack Query holds, for a search in it. */
+  const cachedStates = (client: QueryClient) =>
+    JSON.stringify(
+      [...client.getMutationCache().getAll(), ...client.getQueryCache().getAll()].map(({ state }) => state),
+    );
 
   async function openDialog(user: UserEvent) {
     await user.click(await screen.findByRole("button", { name: "Notifications" }));
@@ -1269,8 +1280,7 @@ describe("the Notifications dialog", () => {
     const { user } = renderAdmin();
     const dialog = await openDialog(user);
 
-    expect(await dialog.findByText("Notifications are not set up.")).toBeVisible();
-    expect(dialog.getByText(notSetUp)).toBeVisible();
+    expect(await dialog.findByText(notSetUp)).toBeVisible();
     expect(dialog.queryByRole("button", { name: "Send a test" })).not.toBeInTheDocument();
   });
 
@@ -1304,16 +1314,21 @@ describe("the Notifications dialog", () => {
     expect(dialog.queryByText("New leads are sent to Slack.")).not.toBeInTheDocument();
   });
 
-  it.each([{}, { kind: "pigeon" }])("shows an error when the answer is %j, which it cannot read", async (answer) => {
-    const { server } = createFakeServer();
-    server.use(http.get("/api/admin/lead-notifications", () => HttpResponse.json(answer)));
-    const { user } = renderAdmin();
-    const dialog = await openDialog(user);
+  it.each([{}, { kind: "pigeon" }, { kind: "slack" }])(
+    "shows an error when the answer is %j, which it cannot read",
+    async (answer) => {
+      const { server } = createFakeServer();
+      server.use(http.get("/api/admin/lead-notifications", () => HttpResponse.json(answer)));
+      const { user } = renderAdmin();
+      const dialog = await openDialog(user);
 
-    expect(await dialog.findByRole("alert")).toHaveTextContent("The server sent a response the Admin could not read.");
-    expect(dialog.queryByText("Loading...")).not.toBeInTheDocument();
-    expect(dialog.queryByRole("button", { name: "Send a test" })).not.toBeInTheDocument();
-  });
+      expect(await dialog.findByRole("alert")).toHaveTextContent(
+        "The server sent a response the Admin could not read.",
+      );
+      expect(dialog.queryByText("Loading...")).not.toBeInTheDocument();
+      expect(dialog.queryByRole("button", { name: "Send a test" })).not.toBeInTheDocument();
+    },
+  );
 
   it("shows the server's message when it cannot be loaded or the test is refused", async () => {
     const { failNext } = createFakeServer({ notificationKind: "slack" });
@@ -1330,6 +1345,243 @@ describe("the Notifications dialog", () => {
 
     expect(await reopened.findByText("Too many requests")).toBeVisible();
     expect(reopened.getByText("New leads are sent to Slack.")).toBeVisible();
+  });
+
+  it("sets the address, and can test it at once", async () => {
+    const { requests } = createFakeServer();
+    const { user } = renderAdmin();
+    const dialog = await openDialog(user);
+    expect(
+      await dialog.findByText("Notifications are not set up. New leads are only in the Lead Inbox."),
+    ).toBeVisible();
+    expect(dialog.queryByRole("button", { name: "Remove" })).not.toBeInTheDocument();
+
+    await user.type(address(dialog), slackUrl);
+    await user.click(dialog.getByRole("button", { name: "Save address" }));
+
+    expect(await dialog.findByText("New leads are sent to Slack.")).toBeVisible();
+    expect(dialog.getByText("hooks.slack.com")).toBeVisible();
+    expect(address(dialog)).toHaveValue("");
+    expect(savesOf(requests).map(({ body }) => body)).toEqual([{ webhookUrl: slackUrl }]);
+    await user.click(dialog.getByRole("button", { name: "Send a test" }));
+    expect(await dialog.findByText("Test sent. Check the channel.")).toBeVisible();
+  });
+
+  it("keeps the address nowhere once it is saved", async () => {
+    const mount = vi.spyOn(QueryClient.prototype, "mount");
+    createFakeServer();
+    const { user } = renderAdmin();
+    const dialog = await openDialog(user);
+    await user.type(await dialog.findByRole("textbox", { name: "Webhook address" }), slackUrl);
+    await user.click(dialog.getByRole("button", { name: "Save address" }));
+    await dialog.findByText("New leads are sent to Slack.");
+
+    const client = mount.mock.contexts[0] as QueryClient;
+    await waitFor(() => expect(cachedStates(client)).not.toContain("s3cret-marker"));
+    expect(document.body.innerHTML).not.toContain("s3cret-marker");
+  });
+
+  it("says why an address is refused, and keeps what was typed", async () => {
+    createFakeServer({ notificationKind: "slack", webhookHint: "hooks.slack.com" });
+    const { user } = renderAdmin();
+    const dialog = await openDialog(user);
+
+    await user.type(await dialog.findByRole("textbox", { name: "Webhook address" }), "hooks.example/lead");
+    await user.click(dialog.getByRole("button", { name: "Save address" }));
+
+    expect(await dialog.findByRole("alert")).toHaveTextContent("Enter an address that starts with http:// or https://");
+    expect(address(dialog)).toHaveValue("hooks.example/lead");
+    expect(dialog.getByText("New leads are sent to Slack.")).toBeVisible();
+  });
+
+  it("removes the address after asking once more, and loads the leads again", async () => {
+    const { state, requests } = createFakeServer({
+      // Not a pending one, for which the page is asked for again and again anyway.
+      leads: [makeLead({ name: "Ada Park", notificationStatus: "sent" })],
+      notificationKind: "slack",
+      webhookHint: "hooks.slack.com",
+    });
+    const { user } = renderAdmin();
+    const dialog = await openDialog(user);
+
+    await user.click(await dialog.findByRole("button", { name: "Remove" }));
+    expect(savesOf(requests)).toHaveLength(0);
+    await user.click(dialog.getByRole("button", { name: "Keep address" }));
+    await user.click(dialog.getByRole("button", { name: "Remove" }));
+    const loads = () => requests.filter(({ method, path }) => method === "GET" && path === "/api/admin/leads").length;
+    const before = loads();
+    await user.click(dialog.getByRole("button", { name: "Remove address" }));
+
+    expect(await dialog.findByText(/^Notifications are not set up/)).toBeVisible();
+    expect(savesOf(requests).map(({ body }) => body)).toEqual([{ webhookUrl: null }]);
+    expect(state.notificationKind).toBe("none");
+    await waitFor(() => expect(loads()).toBeGreaterThan(before));
+  });
+
+  it("forgets the result of a test when the address changes", async () => {
+    createFakeServer({
+      notificationKind: "slack",
+      webhookHint: "x",
+      deliveryError: "Webhook delivery failed: HTTP 404",
+    });
+    const { user } = renderAdmin();
+    const dialog = await openDialog(user);
+    await user.click(await dialog.findByRole("button", { name: "Send a test" }));
+    await dialog.findByText(/^The test failed/);
+
+    await user.type(address(dialog), slackUrl);
+    await user.click(dialog.getByRole("button", { name: "Save address" }));
+
+    await waitFor(() => expect(dialog.queryByText(/^The test failed/)).not.toBeInTheDocument());
+  });
+
+  it("forgets the result of a test when the address is removed", async () => {
+    createFakeServer({ notificationKind: "slack", deliveryError: "Webhook delivery failed: HTTP 404" });
+    const { user } = renderAdmin();
+    const dialog = await openDialog(user);
+    await user.click(await dialog.findByRole("button", { name: "Send a test" }));
+    await dialog.findByText(/^The test failed/);
+
+    await user.click(dialog.getByRole("button", { name: "Remove" }));
+    await user.click(dialog.getByRole("button", { name: "Remove address" }));
+
+    await dialog.findByText(notSetUp);
+    expect(dialog.queryByText(/^The test failed/)).not.toBeInTheDocument();
+  });
+
+  it("saves once on a double click", async () => {
+    const { server, requests } = createFakeServer();
+    const { release } = holdAnswer(server, "put", "/api/admin/lead-notifications");
+    const { user } = renderAdmin();
+    const dialog = await openDialog(user);
+    await user.type(await dialog.findByRole("textbox", { name: "Webhook address" }), slackUrl);
+
+    await user.dblClick(dialog.getByRole("button", { name: "Save address" }));
+    release();
+
+    await dialog.findByText("New leads are sent to Slack.");
+    expect(savesOf(requests)).toHaveLength(1);
+  });
+
+  it("says that the address is saved when it is replaced by one that looks the same", async () => {
+    createFakeServer({ notificationKind: "webhook", webhookHint: "hooks.example" });
+    const { user } = renderAdmin();
+    const dialog = await openDialog(user);
+    expect(await dialog.findByText("Paste a new address to replace the one in use.")).toBeVisible();
+
+    await user.type(address(dialog), "https://hooks.example/other");
+    await user.click(dialog.getByRole("button", { name: "Save address" }));
+
+    expect(await dialog.findByText("Address saved.")).toBeVisible();
+    await user.type(address(dialog), "h");
+    expect(dialog.queryByText("Address saved.")).not.toBeInTheDocument();
+  });
+
+  it("does not send an empty address", async () => {
+    const { requests } = createFakeServer();
+    const { user } = renderAdmin();
+    const dialog = await openDialog(user);
+
+    await user.type(await dialog.findByRole("textbox", { name: "Webhook address" }), "  ");
+    await user.click(dialog.getByRole("button", { name: "Save address" }));
+
+    expect(await dialog.findByRole("alert")).toHaveTextContent("Enter the address");
+    expect(savesOf(requests)).toHaveLength(0);
+  });
+
+  it.each(["refused", "cut off"])(
+    "does not repeat an address whose save was %s, nor keep it once closed",
+    async (how) => {
+      const mount = vi.spyOn(QueryClient.prototype, "mount");
+      const logs = (["log", "warn", "error"] as const).map((level) =>
+        vi.spyOn(console, level).mockImplementation(() => undefined),
+      );
+      const { server } = createFakeServer();
+      if (how === "cut off") server.use(http.put("/api/admin/lead-notifications", () => HttpResponse.error()));
+      const { user } = renderAdmin();
+      const dialog = await openDialog(user);
+      await user.type(
+        await dialog.findByRole("textbox", { name: "Webhook address" }),
+        "ftp://hooks.example/s3cret-marker",
+      );
+      await user.click(dialog.getByRole("button", { name: "Save address" }));
+
+      expect(await dialog.findByRole("alert")).not.toHaveTextContent("s3cret-marker");
+      await user.click(dialog.getByRole("button", { name: "Close" }));
+
+      await waitFor(() => expect(cachedStates(mount.mock.contexts[0] as QueryClient)).not.toContain("s3cret-marker"));
+      expect(document.body.innerHTML).not.toContain("s3cret-marker");
+      expect(logs.flatMap((log) => log.mock.calls.flat().map(String)).join()).not.toContain("s3cret-marker");
+      expect(address(await openDialog(user))).toHaveValue("");
+    },
+  );
+
+  it("takes only what it knows from the answer to a save", async () => {
+    const mount = vi.spyOn(QueryClient.prototype, "mount");
+    const { server } = createFakeServer();
+    server.use(
+      http.put("/api/admin/lead-notifications", () =>
+        HttpResponse.json({ kind: "slack", hasWebhook: true, webhookHint: "hooks.slack.com", webhookUrl: slackUrl }),
+      ),
+    );
+    const { user } = renderAdmin();
+    const dialog = await openDialog(user);
+    await user.type(await dialog.findByRole("textbox", { name: "Webhook address" }), slackUrl);
+    await user.click(dialog.getByRole("button", { name: "Save address" }));
+    await dialog.findByText("New leads are sent to Slack.");
+
+    await waitFor(() => expect(cachedStates(mount.mock.contexts[0] as QueryClient)).not.toContain("s3cret-marker"));
+  });
+
+  it("shows the server's message when the address cannot be removed, and can try again", async () => {
+    const { failNext } = createFakeServer({ notificationKind: "slack", webhookHint: "hooks.slack.com" });
+    failNext("PUT", "/api/admin/lead-notifications", 500, "SERVER_ERROR", "The database is unavailable");
+    const { user } = renderAdmin();
+    const dialog = await openDialog(user);
+    await user.click(await dialog.findByRole("button", { name: "Remove" }));
+    await user.click(dialog.getByRole("button", { name: "Remove address" }));
+
+    expect(await dialog.findByRole("alert")).toHaveTextContent("The database is unavailable");
+    expect(dialog.getByText("New leads are sent to Slack.")).toBeVisible();
+    await user.click(dialog.getByRole("button", { name: "Remove address" }));
+
+    expect(await dialog.findByText(/^Notifications are not set up/)).toBeVisible();
+    expect(dialog.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("keeps what was saved when an answer from before the save arrives late", async () => {
+    const { server } = createFakeServer();
+    const { user } = renderAdmin();
+    const first = await openDialog(user);
+    await first.findByText(/^Notifications are not set up/);
+    await user.click(first.getByRole("button", { name: "Close" }));
+    let release: () => void = () => undefined;
+    const isReleased = new Promise<void>((resolve) => (release = resolve));
+    let isAnswered = false;
+    server.use(
+      http.get(
+        "/api/admin/lead-notifications",
+        async () => {
+          await isReleased;
+          isAnswered = true;
+          return HttpResponse.json({ kind: "none", hasWebhook: false, webhookHint: null });
+        },
+        { once: true },
+      ),
+    );
+    // Shows what it knows from before, and asks again.
+    const dialog = await openDialog(user);
+    await user.type(address(dialog), slackUrl);
+    await user.click(dialog.getByRole("button", { name: "Save address" }));
+    await dialog.findByText("New leads are sent to Slack.");
+
+    release();
+    await waitFor(() => expect(isAnswered).toBe(true));
+    // One more round trip, after which the late answer has arrived too.
+    await user.click(dialog.getByRole("button", { name: "Send a test" }));
+    await dialog.findByText("Test sent. Check the channel.");
+
+    expect(dialog.getByText("New leads are sent to Slack.")).toBeVisible();
   });
 });
 

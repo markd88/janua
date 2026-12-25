@@ -89,7 +89,7 @@ Janua has no compatibility guarantees yet. Check these before upgrading.
 ### Added
 
 - The Lead Inbox of the Admin filters the leads by status, with the number of each, searches them, and sorts all of them by name, date or status. The search looks at the name, email, phone and company, and ignores upper and lower case in all alphabets. The address keeps the filter, so a reload does too. **Export CSV** downloads what the filter and the search show, and each lead can be deleted.
-- The Lead Inbox shows when the notification about a lead failed and why, and sends it again. **Notifications** says where new leads are sent and sends a test. The sidebar shows how many leads are new.
+- The Lead Inbox shows when the notification about a lead failed and why, and sends it again. **Notifications** sets, replaces and removes the address that new leads are sent to, and sends a test. The sidebar shows how many leads are new.
 - `GET /api/admin/leads` takes `status`, `q` (searches name, email, phone and company), `sort` (`created_at`, `name` or `status`) and `order` (`asc` or `desc`). They apply to all leads, not only to the page returned.
 - `GET /api/admin/leads/counts` returns how many leads each status has.
 - `GET /api/admin/leads/export` downloads the leads as a CSV file, with the same `status` and `q` as the list. A value that a spreadsheet would run as a formula starts with `'`. A phone number written with `+` is left as it is.

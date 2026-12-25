@@ -161,23 +161,10 @@ Janua can send each lead to Slack, to Discord or to another service. You need on
 1. Get the address.
    - **Slack:** create a Slack app, turn on `Incoming Webhooks` in its settings, add a webhook for a channel and copy its URL. It starts with `https://hooks.slack.com/`.
    - **Discord:** open `Server Settings` → `Integrations` → `Webhooks` → `New Webhook`, choose the channel and click `Copy Webhook URL`.
-2. Put it in `.env`, in the folder you cloned:
+2. In Admin, open `Lead Inbox`, click `Notifications`, paste the address and click `Save address`.
+3. Click `Send a test`.
 
-   ```bash
-   JANUA_LEAD_WEBHOOK_URL=https://hooks.slack.com/services/...
-   ```
-
-   If you have a `config/agent-config.json` and its `leadCapture.webhookUrl` is not empty, Janua uses that address instead of the one in `.env`.
-
-3. Start Janua again with the new setting. `docker compose restart` is not enough, because it does not read `.env` again. Leave out `--profile ollama` if you do not use Ollama.
-
-   ```bash
-   docker compose --profile ollama up -d app
-   ```
-
-   Settings that you typed in front of the start command, such as `JANUA_LLM_PROVIDER=openai OPENAI_API_KEY=sk-...`, are not saved: type them in front of this command again, or put them into `.env` first.
-
-4. In Admin, open `Lead Inbox`, click `Notifications` and then `Send a test`.
+A new address is used at once, without a restart. Janua does not show the address again after you save it, only enough to recognise it. `Remove` in the same dialog stops the messages.
 
 The message has the visitor's name, the email, phone and company they gave, a link to the Admin, and what they wrote, up to 1,000 characters. The link starts with `JANUA_PUBLIC_BASE_URL`. A visitor's text cannot mention anyone in your channel, and links in it get no preview.
 
@@ -192,7 +179,7 @@ The formats follow the documentation of Slack and Discord; the project's own tes
 Janua does not send email itself. An automation service that can receive a webhook and send an email can do it, for example Zapier, Make or n8n:
 
 1. In that service, create a workflow that starts when a webhook receives a `POST` request with JSON, and copy the address it gives you.
-2. Set `JANUA_LEAD_WEBHOOK_URL` to that address and start Janua again, as above.
+2. In Admin, open `Lead Inbox`, click `Notifications`, paste the address and click `Save address`.
 3. Submit the lead form in the demo chat, so that the service sees which fields there are. `Send a test` works too, but its lead has no contact details.
 4. Add a step that sends you an email with the fields you want.
 
