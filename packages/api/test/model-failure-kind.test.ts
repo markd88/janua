@@ -5,6 +5,8 @@ import { modelFailureKind } from "../src/clients/llm/model-failure-kind.js";
 /** What `fetch` throws when the network fails. */
 const networkError = (code: string) =>
   new TypeError("fetch failed", { cause: Object.assign(new Error("x"), { code }) });
+/** A cause without a code, such as that of a port that `fetch` blocks. */
+const blockedPort = new TypeError("fetch failed", { cause: new Error("bad port") });
 const requestError = (status: number, code?: string) => new LlmRequestError("Refused", { status, code });
 
 it.each([
@@ -22,6 +24,10 @@ it.each([
   ["a refused connection", networkError("ECONNREFUSED"), "unreachable"],
   ["an unknown host", networkError("ENOTFOUND"), "unreachable"],
   ["a connection that breaks", networkError("UND_ERR_SOCKET"), "unreachable"],
+  ["a certificate that nobody signed", networkError("DEPTH_ZERO_SELF_SIGNED_CERT"), "unreachable"],
+  ["https at a server that speaks http", networkError("ERR_SSL_WRONG_VERSION_NUMBER"), "unreachable"],
+  ["a port that fetch blocks", blockedPort, "unreachable"],
+  ["another TypeError", new TypeError("x is not a function"), "other"],
   ["HTTP 500", requestError(500), "other"],
   ["an answer that cannot be read", new SyntaxError("Unexpected token"), "other"],
   ["something that is no error", "down", "other"],

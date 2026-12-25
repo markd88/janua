@@ -41,6 +41,8 @@ export interface ChatServiceDependencies {
   assistantSettingsService: AssistantSettingsService;
   config: AppConfig;
   trace: AgentTraceLogger;
+  /** Milliseconds from any start. Not the system's clock, which can be set while an answer is written. */
+  monotonicNow?: () => number;
 }
 
 export type ChatService = ReturnType<typeof createChatService>;
@@ -48,7 +50,7 @@ export type ChatService = ReturnType<typeof createChatService>;
 interface Turn {
   input: ChatRequest;
   trace: AgentTraceTurn;
-  /** When the visitor's message arrived, in milliseconds. */
+  /** When the visitor's message arrived, by `monotonicNow`. */
   startedAt: number;
 }
 
@@ -73,6 +75,7 @@ export function createChatService({
   assistantSettingsService,
   config,
   trace: traceLogger,
+  monotonicNow = () => performance.now(),
 }: ChatServiceDependencies) {
   function openConversation({ input, trace }: Turn): void {
     try {
@@ -208,6 +211,7 @@ export function createChatService({
     let chunkCount = 0;
     let totalTokens: number | undefined;
     let firstTokenMs: number | undefined;
+    /** By `monotonicNow`, as `turn.startedAt`. The other times here are only for the trace. */
     let firstTokenAt: number | undefined;
     const startedAt = Date.now();
     trace.event("llm.stream.start", { messageCount: prompt.messages.length });
@@ -217,8 +221,8 @@ export function createChatService({
         if (chunk.usage?.totalTokens !== undefined) totalTokens = chunk.usage.totalTokens;
         if (!chunk.content) continue;
         if (firstTokenMs === undefined) {
-          firstTokenAt = Date.now();
-          firstTokenMs = firstTokenAt - startedAt;
+          firstTokenAt = monotonicNow();
+          firstTokenMs = Date.now() - startedAt;
           trace.event("llm.first_token", { firstTokenMs });
         }
         chunkCount += 1;
@@ -249,10 +253,10 @@ export function createChatService({
       }
 
       if (firstTokenAt !== undefined) {
-        // From the visitor's message, unlike the times in the trace. Not below 0, because a clock can be set back.
+        // From the visitor's message, unlike the times in the trace.
         insightService.recordAnswerTimes({
-          firstTokenMs: Math.max(0, firstTokenAt - turn.startedAt),
-          completeMs: Math.max(0, Date.now() - turn.startedAt),
+          firstTokenMs: Math.round(firstTokenAt - turn.startedAt),
+          completeMs: Math.round(monotonicNow() - turn.startedAt),
         });
       }
       yield { type: "done", ok: true };
@@ -283,7 +287,7 @@ export function createChatService({
      * Once it resolves, a failing model ends the events with an `error` event.
      */
     async runTurn(input: ChatRequest): Promise<AsyncIterable<ChatEvent>> {
-      const startedAt = Date.now();
+      const startedAt = monotonicNow();
       const { conversationId, visitorId, message } = input;
       const trace = traceLogger.startTurn({
         conversationId,

@@ -33,12 +33,15 @@ export function createInsightService({
   const firstDayOf = (days: number) => dayOf(new Date(now().getTime() - (days - 1) * DAY_MS));
 
   return {
-    /** Adds one completed answer to today's sums, in UTC. Never throws. */
+    /** Adds one completed answer to today's sums, in UTC. The times are whole milliseconds. Never throws. */
     recordAnswerTimes({ firstTokenMs, completeMs }: { firstTokenMs: number; completeMs: number }): void {
       try {
         const day = today();
-        answerTimeDao.add({ day, measure: "first_token", upToMs: bucketOf(firstTokenMs), ms: firstTokenMs });
-        answerTimeDao.add({ day, measure: "complete", upToMs: bucketOf(completeMs), ms: completeMs });
+        // Together, so that both measures always have the same number of answers.
+        answerTimeDao.transaction(() => {
+          answerTimeDao.add({ day, measure: "first_token", upToMs: bucketOf(firstTokenMs), ms: firstTokenMs });
+          answerTimeDao.add({ day, measure: "complete", upToMs: bucketOf(completeMs), ms: completeMs });
+        });
       } catch (error) {
         logFailure("insight.failed", error, { step: "times" });
       }

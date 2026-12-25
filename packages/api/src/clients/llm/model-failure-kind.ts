@@ -13,8 +13,10 @@ export function modelFailureKind(error: unknown): ModelFailureKind {
   if (isTimeout(error) || (error instanceof Error && isTimeout(error.cause))) return "timeout";
 
   const { code } = failureDetails(error);
-  if (!isNetworkErrorCode(code)) return "other";
-  return /TIMEOUT|TIMEDOUT/.test(code) ? "timeout" : "unreachable";
+  // Fetch says no more than this about a certificate, a TLS error or a port that it blocks: their codes differ.
+  const isFailedFetch = error instanceof TypeError && error.message === "fetch failed";
+  if (!isFailedFetch && !isNetworkErrorCode(code)) return "other";
+  return /TIMEOUT|TIMEDOUT/.test(code ?? "") ? "timeout" : "unreachable";
 }
 
 function kindOfStatus(status: number): ModelFailureKind {

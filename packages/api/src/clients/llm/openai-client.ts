@@ -1,6 +1,7 @@
 import { embedInBatches } from "./embedding-util.js";
 import {
   LlmRequestError,
+  LlmStreamError,
   type ChatChunk,
   type EmbeddingKind,
   type Embeddings,
@@ -41,31 +42,41 @@ export class OpenAiClient implements LlmClient {
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let buffer = "";
+    let isComplete = false;
 
     while (true) {
       const { done, value } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      const events = buffer.split("\n\n");
-      buffer = events.pop() ?? "";
+      buffer += decoder.decode(value, { stream: !done });
+      const events = buffer.split(/\r?\n\r?\n/);
+      // The last event may have no empty line after it.
+      buffer = done ? "" : (events.pop() ?? "");
 
       for (const event of events) {
         const data = event
-          .split("\n")
+          .split(/\r?\n/)
           .filter((line) => line.startsWith("data:"))
           .map((line) => line.replace(/^data:\s*/, ""))
           .join("");
-        if (!data || data === "[DONE]") {
-          continue;
-        }
+        if (data === "[DONE]") isComplete = true;
+        if (!data || data === "[DONE]") continue;
 
-        const parsed = JSON.parse(data) as { choices?: Array<{ delta?: { content?: string } }> };
-        const content = parsed.choices?.[0]?.delta?.content;
+        const parsed = JSON.parse(data) as {
+          choices?: Array<{ delta?: { content?: string }; finish_reason?: string | null }>;
+          error?: unknown;
+        };
+        // With status 200, because the answer had begun.
+        if (parsed.error) throw new LlmStreamError("OpenAI reported an error during its answer");
+        const choice = parsed.choices?.[0];
+        // Not every compatible provider ends with [DONE].
+        if (choice?.finish_reason) isComplete = true;
+        const content = choice?.delta?.content;
         if (content) {
           yield { content, done: false };
         }
       }
+      if (done) break;
     }
+    if (!isComplete) throw new LlmStreamError("OpenAI's answer ended too early");
 
     yield { content: "", done: true };
   }

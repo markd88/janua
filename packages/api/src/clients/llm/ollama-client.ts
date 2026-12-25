@@ -1,6 +1,7 @@
 import { embedInBatches } from "./embedding-util.js";
 import {
   LlmRequestError,
+  LlmStreamError,
   ModelUnavailableError,
   type ChatChunk,
   type EmbeddingKind,
@@ -49,14 +50,16 @@ export class OllamaClient implements LlmClient {
 
     while (true) {
       const { done, value } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
+      buffer += decoder.decode(value, { stream: !done });
       const lines = buffer.split("\n");
-      buffer = lines.pop() ?? "";
+      // The last line may have no line break.
+      buffer = done ? "" : (lines.pop() ?? "");
 
       for (const line of lines) {
         if (!line.trim()) continue;
-        const parsed = JSON.parse(line) as { message?: { content?: string }; done?: boolean };
+        const parsed = JSON.parse(line) as { message?: { content?: string }; done?: boolean; error?: unknown };
+        // With status 200, because the answer had begun.
+        if (parsed.error) throw new LlmStreamError("Ollama reported an error during its answer");
         if (parsed.message?.content) {
           yield { content: parsed.message.content, done: false };
         }
@@ -65,6 +68,7 @@ export class OllamaClient implements LlmClient {
           return;
         }
       }
+      if (done) throw new LlmStreamError("Ollama's answer ended too early");
     }
   }
 

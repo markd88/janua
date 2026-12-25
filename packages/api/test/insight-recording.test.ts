@@ -40,14 +40,22 @@ function setUp({ now }: { now: () => Date }) {
   return { db, service };
 }
 
-/** Moves the clock before each answer, by the same time or by the next of several. Nothing really waits. */
+/** Takes the next of these times for each answer, on a clock of its own. Nothing really waits. */
 class SlowLlm extends QuickLlm {
-  constructor(private readonly waitsMs: number[]) {
+  private elapsedMs = 5_000.25;
+  readonly monotonicNow = () => this.elapsedMs;
+
+  /** `clockJumpMs`: how far the system's clock is set during each answer. */
+  constructor(
+    private readonly waitsMs: number[],
+    private readonly clockJumpMs = 0,
+  ) {
     super();
   }
 
   override async *chat(): AsyncIterable<ChatChunk> {
-    vi.setSystemTime(Date.now() + (this.waitsMs.shift() ?? 0));
+    this.elapsedMs += this.waitsMs.shift() ?? 0;
+    if (this.clockJumpMs) vi.setSystemTime(Date.now() + this.clockJumpMs);
     yield* super.chat();
   }
 }
@@ -95,28 +103,66 @@ describe("answer times", () => {
     ]);
   });
 
-  it("records the times of an answer once, with the search and the check of the topic", async () => {
-    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-01-01T12:00:00Z") });
-    // The check of the topic, the answer, and the check whether to show the form.
-    const { app, db } = createTestApp({ llm: new SlowLlm([700, 800, 900]) });
+  it.each([
+    [0, 1_000],
+    [1_000, 1_000],
+    [1_001, 2_000],
+    [2_000, 2_000],
+    [2_001, 3_000],
+    [3_000, 3_000],
+    [3_001, 5_000],
+    [5_000, 5_000],
+    [5_001, 8_000],
+    [8_000, 8_000],
+    [8_001, 13_000],
+    [13_000, 13_000],
+    [13_001, 20_000],
+    [20_000, 20_000],
+    [20_001, 30_000],
+    [30_000, 30_000],
+    [30_001, 60_000],
+    [60_000, 60_000],
+    [60_001, 0],
+  ])("puts %i ms into the bucket %i", (ms, upToMs) => {
+    const { service, db } = setUp({ now: NOON });
+    service.recordAnswerTimes({ firstTokenMs: ms, completeMs: ms });
 
-    expect(await chat(app, "What do you sell?")).toContain("event: done");
-
-    expect(timesOf(db)).toEqual([
-      { day: "2026-01-01", measure: "complete", up_to_ms: 3_000, count: 1, total_ms: 2_400 },
-      { day: "2026-01-01", measure: "first_token", up_to_ms: 2_000, count: 1, total_ms: 1_500 },
+    expect(timesOf(db)).toMatchObject([
+      { measure: "complete", up_to_ms: upToMs, total_ms: ms },
+      { measure: "first_token", up_to_ms: upToMs, total_ms: ms },
     ]);
   });
 
-  it("records no negative time when the clock is set back", async () => {
-    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-01-01T12:00:00Z") });
-    const { app, db } = createTestApp({ llm: new SlowLlm([-5_000]) });
+  it("records both times of an answer or neither", () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { service, db } = setUp({ now: NOON });
+    db.$client.exec(
+      `CREATE TRIGGER fail_complete BEFORE INSERT ON answer_times WHEN NEW.measure = 'complete'
+       BEGIN SELECT RAISE(ABORT, 'full'); END`,
+    );
+
+    service.recordAnswerTimes({ firstTokenMs: 1, completeMs: 2 });
+
+    expect(timesOf(db)).toEqual([]);
+  });
+
+  const YEAR_MS = 365 * 24 * 60 * 60 * 1000;
+  it.each([
+    ["", 0],
+    [", also when the clock is set forward", YEAR_MS],
+    [", also when the clock is set back", -YEAR_MS],
+  ])("records the times of an answer once, with the search and the check of the topic%s", async (_, jumpMs) => {
+    vi.useFakeTimers({ toFake: ["Date"], now: NOON() });
+    // The check of the topic, the answer, and the check whether to show the form.
+    const llm = new SlowLlm([700.5, 800, 900], jumpMs);
+    const { app, db } = createTestApp({ llm, now: NOON, monotonicNow: llm.monotonicNow });
 
     expect(await chat(app, "What do you sell?")).toContain("event: done");
 
-    expect(timesOf(db)).toMatchObject([
-      { measure: "complete", up_to_ms: 1_000, count: 1, total_ms: 0 },
-      { measure: "first_token", up_to_ms: 1_000, count: 1, total_ms: 0 },
+    // In whole milliseconds.
+    expect(timesOf(db)).toEqual([
+      { day: "2026-01-01", measure: "complete", up_to_ms: 3_000, count: 1, total_ms: 2_401 },
+      { day: "2026-01-01", measure: "first_token", up_to_ms: 2_000, count: 1, total_ms: 1_501 },
     ]);
   });
 

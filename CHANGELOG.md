@@ -13,6 +13,11 @@ Each version begins with "What you must do". When you upgrade, read that part of
 - No page shows any of these yet.
 - The database has three new tables: `answer_times`, `knowledge_match_counts` and `unanswered_questions`. The first start after the upgrade creates them.
 
+### Fixed
+
+- **An answer that the model service breaks off is no longer taken for a complete one.** If the service reports an error in the middle of an answer, or stops without saying that it has finished, the visitor now sees that the assistant is unavailable, as for any other failure. Such an answer is not saved, and counts as a failed request. A provider with an interface like OpenAI's has to end an answer with `[DONE]` or a `finish_reason`.
+- Answers from providers that end their lines with CRLF are no longer empty.
+
 ## 0.2.0 (2026-12-24)
 
 This is the first published version. Every copy from before it has the number 0.1.0.

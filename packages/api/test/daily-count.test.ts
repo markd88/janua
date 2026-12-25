@@ -1,7 +1,7 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeLlmClient } from "../src/clients/llm/fake-client.js";
 import { reportModelFailures } from "../src/clients/llm/report-model-failures.js";
-import type { ChatChunk } from "../src/clients/llm/llm-types.js";
+import { LlmRequestError, type ChatChunk } from "../src/clients/llm/llm-types.js";
 import { createDailyCountDao } from "../src/daily-count/daily-count-dao.js";
 import { createDailyCountService } from "../src/daily-count/daily-count-service.js";
 import { openDatabase, type Database } from "../src/db/database.js";
@@ -23,9 +23,13 @@ const rowsOf = (db: Database) =>
 const countsOf = (db: Database) => Object.fromEntries(rowsOf(db).map(({ metric, count }) => [metric, count]));
 
 class BrokenLlm extends FakeLlmClient {
+  constructor(private readonly failure = new Error("down")) {
+    super();
+  }
+
   // eslint-disable-next-line require-yield
   override async *chat(): AsyncIterable<ChatChunk> {
-    throw new Error("down");
+    throw this.failure;
   }
 }
 
@@ -123,6 +127,37 @@ describe("daily counts", () => {
       visitor_message: 1,
       model_failure: 2,
       model_failure_other: 2,
+    });
+  });
+
+  describe.each([
+    ["a wrong key", new LlmRequestError("Refused", { status: 401 }), "model_failure_refused"],
+    [
+      "a refused connection",
+      new TypeError("fetch failed", { cause: Object.assign(new Error("x"), { code: "ECONNREFUSED" }) }),
+      "model_failure_unreachable",
+    ],
+  ])("with %s", (_, failure, metric) => {
+    beforeEach(() => {
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+    });
+
+    it("counts why an answer failed", async () => {
+      const { app, db } = createTestApp({ llm: new BrokenLlm(failure) });
+
+      expect(await chat(app, "What do you sell?")).toContain("event: error");
+
+      expect(countsOf(db)).toEqual({ conversation_started: 1, visitor_message: 1, model_failure: 2, [metric]: 2 });
+    });
+
+    it("counts why a vector failed", async () => {
+      const llm = new FakeEmbedder();
+      llm.failure = failure;
+      const { db, services } = createTestApp({ llm });
+
+      await services.jobService.whenIdle("embedding");
+
+      expect(countsOf(db)).toEqual({ model_failure: 1, [metric]: 1 });
     });
   });
 

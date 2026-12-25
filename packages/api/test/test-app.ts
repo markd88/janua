@@ -36,6 +36,7 @@ export interface TestAppOverrides {
   notify?: AppDependencies["notify"];
   jobClock?: AppDependencies["jobClock"];
   now?: AppDependencies["now"];
+  monotonicNow?: AppDependencies["monotonicNow"];
   /** A crawler that never finishes unless set here, so that no test reaches the network. */
   crawler?: AppDependencies["crawler"];
   requestLogging?: boolean;
@@ -70,6 +71,7 @@ export function createTestApp(overrides: TestAppOverrides = {}): {
     notify: overrides.notify,
     jobClock: overrides.jobClock,
     now: overrides.now,
+    monotonicNow: overrides.monotonicNow,
     crawler: overrides.crawler ?? new FakeCrawler(),
     requestLogging: overrides.requestLogging,
   };

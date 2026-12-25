@@ -79,6 +79,8 @@ export interface AppDependencies {
   jobClock?: JobClock;
   /** The time by which days are counted and backups are named. Tests replace it. */
   now?: () => Date;
+  /** Milliseconds from any start, by which answers are timed. Never set back or forward. Tests replace it. */
+  monotonicNow?: () => number;
   /** Reads the pages of websites. Tests replace it. */
   crawler?: Crawler;
   requestLogging?: boolean;
@@ -95,6 +97,7 @@ export function createServices({
     deliverWebhook(url, payload, { allowPrivateNetwork: config.leadCapture.webhookAllowPrivateNetwork }),
   jobClock,
   now,
+  monotonicNow,
   crawler = createThreadedCrawler({ ...config.crawl, userAgent: crawlerUserAgent() }),
 }: AppDependencies) {
   const trace = new AgentTraceLogger({
@@ -179,6 +182,7 @@ export function createServices({
     assistantSettingsService,
     config,
     trace,
+    monotonicNow,
   });
   const backupService = createBackupService({ backupDao: createBackupDao(db), dataDir: config.dataDir, now });
   const setupService = createSetupService({

@@ -7,6 +7,11 @@ export type AnswerTimeDao = ReturnType<typeof createAnswerTimeDao>;
 
 export function createAnswerTimeDao(db: Database) {
   return {
+    /** Runs the work in one transaction. */
+    transaction<T>(work: () => T): T {
+      return db.transaction(work);
+    },
+
     /** Adds one answer that took `ms` to the bucket `upToMs`. The day is `YYYY-MM-DD`. */
     add({ day, measure, upToMs, ms }: { day: string; measure: AnswerMeasure; upToMs: number; ms: number }): void {
       db.insert(answerTimes)
