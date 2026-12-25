@@ -2,7 +2,7 @@ import { z } from "zod";
 import {
   DEFAULT_PROMPTS,
   findPlaceholders,
-  hasStrayBraces,
+  hasUnclosedPlaceholder,
   PROMPT_PLACEHOLDERS,
   REQUIRED_PLACEHOLDERS,
   type PromptName,
@@ -33,10 +33,10 @@ function promptSchema(name: PromptName, description: string) {
         if (unknown.length > MAX_NAMED_PLACEHOLDERS) {
           addIssue(`${unknown.length - MAX_NAMED_PLACEHOLDERS} more placeholders are unknown`);
         }
-        if (hasStrayBraces(prompt)) {
+        if (hasUnclosedPlaceholder(prompt)) {
           addIssue(
-            "A {{ or }} is without its other half. Write a placeholder like {{business_name}}, and put a space between " +
-              "two braces that are only text",
+            "A {{ does not open a placeholder. Write one like {{business_name}}, and put a space between two braces that " +
+              "are only text",
           );
         }
       })

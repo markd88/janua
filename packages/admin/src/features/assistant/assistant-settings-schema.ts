@@ -51,10 +51,10 @@ function promptSchema(required?: string) {
       if (prompt && required && !used.includes(required)) addIssue(`Keep {{${required}}} in this prompt`);
       const unknown = used.find((name) => !PLACEHOLDERS.includes(name));
       if (unknown !== undefined) addIssue(`Unknown placeholder {{${unknown}}}`);
-      if (/\{\{|\}\}/.test(prompt.replace(PLACEHOLDER, " "))) {
+      if (prompt.replace(PLACEHOLDER, " ").includes("{{")) {
         addIssue(
-          "A {{ or }} is without its other half. Write a placeholder like {{business_name}}, and put a space between " +
-            "two braces that are only text",
+          "A {{ does not open a placeholder. Write one like {{business_name}}, and put a space between two braces that " +
+            "are only text",
         );
       }
     });

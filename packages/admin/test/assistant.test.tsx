@@ -181,6 +181,17 @@ describe("the Assistant page", () => {
     expect(field("Answers per day")).toHaveAccessibleDescription(/Leave it empty for no limit\./);
   });
 
+  it("sends an example in JSON that ends in two braces", async () => {
+    const { user, saves } = await openPage();
+
+    await user.clear(field("Role and tone"));
+    await user.type(field("Role and tone"), 'Think of {{"a":{{"b":1}}.');
+    await user.click(button("Save"));
+
+    await waitFor(() => expect(saves()).toHaveLength(1));
+    expect(field("Role and tone")).toHaveValue('Think of {"a":{"b":1}}.');
+  });
+
   it("does not send a placeholder that is not closed", async () => {
     const { user, saves } = await openPage();
 
@@ -188,7 +199,7 @@ describe("the Assistant page", () => {
     await user.type(field("Role and tone"), "Work for {{{{business_name}.");
     await user.click(button("Save"));
 
-    expect(await screen.findByText(/^A {{ or }} is without its other half\./)).toBeVisible();
+    expect(await screen.findByText(/^A {{ does not open a placeholder\./)).toBeVisible();
     expect(saves()).toHaveLength(0);
   });
 

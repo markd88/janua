@@ -202,7 +202,7 @@ function prompt(value: unknown, name: keyof AssistantSettings["prompts"], issues
   for (const unknown of used.filter((found) => !PROMPT_PLACEHOLDERS.includes(found))) {
     issues.push(`${path}: Unknown placeholder {{${unknown}}}`);
   }
-  if (/\{\{|\}\}/.test(result.replace(placeholder, " "))) issues.push(`${path}: A {{ or }} is without its other half`);
+  if (result.replace(placeholder, " ").includes("{{")) issues.push(`${path}: A {{ does not open a placeholder`);
   return result;
 }
 

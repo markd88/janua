@@ -66,10 +66,13 @@ export function findPlaceholders(prompt: string): string[] {
   return [...new Set([...prompt.matchAll(PLACEHOLDER)].map(([, name]) => name.trim()))];
 }
 
-/** Whether there are double braces that belong to no placeholder. The model would get them as they are. */
-export function hasStrayBraces(prompt: string): boolean {
+/**
+ * Whether a `{{` opens nothing that is closed, as in `{{business_name}`. The model would get it as it is. A `}}` alone is
+ * ordinary text: an example in JSON can end in it.
+ */
+export function hasUnclosedPlaceholder(prompt: string): boolean {
   // A space, so that what is left on both sides does not become a pair.
-  return /\{\{|\}\}/.test(prompt.replace(PLACEHOLDER, " "));
+  return prompt.replace(PLACEHOLDER, " ").includes("{{");
 }
 
 /** Takes a prompt that was checked. */

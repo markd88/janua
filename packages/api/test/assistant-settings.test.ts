@@ -130,17 +130,12 @@ describe("the assistant's settings", () => {
     [
       "has a placeholder that is not closed",
       { system: "Hi {{business_name}" },
-      "prompts.system: A {{ or }} is without its other half",
+      "prompts.system: A {{ does not open a placeholder",
     ],
     [
       "has a placeholder that is not closed before one that is",
       { knowledgeInjection: "For {{business_name}, know {{knowledge_context}}" },
-      "prompts.knowledgeInjection: A {{ or }} is without its other half",
-    ],
-    [
-      "has a placeholder that is not opened",
-      { handoff: "Hi business_name}}" },
-      "prompts.handoff: A {{ or }} is without its other half",
+      "prompts.knowledgeInjection: A {{ does not open a placeholder",
     ],
     ["is blank", { handoff: "  " }, "prompts.handoff: "],
     ["is too long", { handoff: "a".repeat(4_001) }, "prompts.handoff: "],
@@ -182,11 +177,21 @@ describe("the assistant's settings", () => {
     ]);
   });
 
-  it("accepts single braces", async () => {
-    const { app } = createTestApp();
+  it.each([
+    ["single braces", 'Answer {{{business_name}}} like {"tone": "warm"}.', 'Answer {Janua Spa} like {"tone": "warm"}.'],
+    [
+      "an example in JSON that ends in two braces",
+      'Work for {{business_name}}. Think of {"a":{"b":1}}.',
+      'Work for Janua Spa. Think of {"a":{"b":1}}.',
+    ],
+  ])("accepts %s, and the model gets them as they are", async (_case, system, sent) => {
+    const llm = new RecordingLlm();
+    const { app } = createTestApp({ llm });
 
-    const system = 'Answer {{{business_name}}} like {"tone": "warm"}.';
     expect((await save(app, withPrompt({ system }))).status).toBe(200);
+
+    await chat(app, "Hello");
+    expect(llm.prompts[1]).toContain(sent);
   });
 
   it("accepts a placeholder with spaces in it", async () => {
@@ -285,6 +290,8 @@ describe("old prompts and trigger words", () => {
         value: {
           "prompt.system": "Old concierge for {{business_name}}.",
           "prompt.knowledge_injection": "Without the placeholder",
+          "prompt.anti_hallucination": 'Never answer {"price":{"from":1}}',
+          "prompt.lead_capture": "Ask for {{business_name}",
           "prompt.handoff": DEFAULTS.prompts.handoff,
         },
       },
@@ -306,9 +313,12 @@ describe("old prompts and trigger words", () => {
     const db = openDatabase(":memory:");
     const { app } = createTestApp({ db, config: { oldSettings } });
 
-    // The one without its placeholder is left out. The one that equals the default is not stored.
+    // Those that break a rule are left out. The one that equals the default is not stored.
     expect(JSON.parse(createSettingsDao(db).get(KEY)!)).toEqual({
-      prompts: { system: "Old concierge for {{business_name}}." },
+      prompts: {
+        system: "Old concierge for {{business_name}}.",
+        antiHallucination: 'Never answer {"price":{"from":1}}',
+      },
       triggerWords: ["massage"],
     });
 
@@ -320,6 +330,7 @@ describe("old prompts and trigger words", () => {
       "JANUA_INTENT_TRIGGER_WORDS: copied",
       "JANUA_INTENT_TRIGGER_WORDS: ignored",
       "agent-config.json: prompts.prompt.knowledge_injection: invalid",
+      "agent-config.json: prompts.prompt.lead_capture: invalid",
       "agent-config.json: prompts: copied",
       "agent-config.json: prompts: ignored",
     ]);
