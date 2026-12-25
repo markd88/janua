@@ -48,7 +48,7 @@ Janua has no compatibility guarantees yet. Check these before upgrading.
 - The JSON sent to the lead webhook no longer has `notificationStatus` and `lastNotifyError` in its `lead`. They are Janua's own record of the delivery.
 - Janua now tries again by itself to send a lead to the lead webhook, after a network error, a timeout, or HTTP 408, 429 or 5xx: after 10 seconds, 1 minute, 5 minutes and 30 minutes. Meanwhile the lead is `pending`, and `lastNotifyError` says why the last attempt failed. After the fifth attempt, or at once after any other refusal such as a 404, it is `failed`. What is still to be sent survives a restart. After a crash, a receiver can get a lead twice. When the visitor submits the form again, the new details are sent at once and get five attempts of their own.
 - `POST /api/admin/leads/:id/notify` now also returns 409 `CONFLICT` while the lead is `pending`.
-- Leads are sent one at a time, in the order they came.
+- Leads are sent one at a time, the one that is due first.
 - Docker Compose now starts Janua with `init: true`, so that it ends at once after it has stopped its work.
 - `lastNotifyError` on a lead is now a fixed text with an HTTP status or error code, such as `Webhook delivery failed: HTTP 500`. It no longer holds the raw error, which could contain the webhook URL.
 - A malformed Admin session cookie now returns 401 `AUTH_INVALID` instead of 500.

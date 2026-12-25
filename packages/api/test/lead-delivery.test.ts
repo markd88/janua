@@ -325,6 +325,25 @@ describe("Lead delivery queue", () => {
     expect(leads()[0].lastNotifyError).toBeUndefined();
   });
 
+  it("starts the newer details from the first attempt when they come during a later one", async () => {
+    muteErrorLog();
+    const { deliveries, notify } = holdDeliveries();
+    const { app, time, leads, queue } = createDeliveryApp(notify);
+    const { leadId } = await submitLead(app, form);
+    deliveries[0].reject(http(503));
+    await nextTurn();
+    await time.advance(10 * SECOND);
+    expect(deliveries).toHaveLength(2);
+
+    await submitLead(app, { ...form, message: "Call me tomorrow" });
+    deliveries[1].reject(http(503));
+    await nextTurn();
+
+    expect(deliveries.map(({ lead }) => lead.message)).toEqual(["Call me", "Call me", "Call me tomorrow"]);
+    expect(queue()).toEqual([{ leadId, attempts: 0 }]);
+    expect(leads()).toMatchObject([{ notificationStatus: "pending" }]);
+  });
+
   it.each([
     ["succeeds", undefined],
     ["may be tried again", http(503)],
