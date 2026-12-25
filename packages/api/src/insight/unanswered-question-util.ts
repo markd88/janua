@@ -5,45 +5,78 @@ const MAX_QUESTION_CHARACTERS = 300;
 const ID_CHARACTERS = 32;
 const EMAIL_PLACEHOLDER = "[email]";
 const NUMBER_PLACEHOLDER = "[number]";
+const LINK_PLACEHOLDER = "[link]";
+const PLACEHOLDERS = /\[(?:email|number|link)\]/g;
+/** What a cut can leave of a placeholder at the end. */
+const PART_OF_PLACEHOLDER = /\[[a-z]{0,6}$/;
 
-/** Characters that do not show, which a copied phone number often has around it or inside. */
-const INVISIBLE = /[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
+/** Characters that do not show, which a copied phone number often has around it or inside, and the frame of a keycap. */
+const INVISIBLE = /[\p{Cf}\p{Default_Ignorable_Code_Point}\u20E3]/gu;
 const SPACES = /[\s\p{Cc}]+/gu;
 
-// Visitors choose the text, up to 4,000 characters, so each part of these has a limit and none can match in many ways.
-/** Leaves the punctuation after the address, so that a question mark survives. */
+// Visitors choose the text, up to 4,000 characters, and NFKC can make it 18 times as long. So each part of these has a
+// limit, or can begin only after a fixed text, and none can match in many ways.
+/** With its scheme or "www.", or a host with a path. Leaves the punctuation after it, so that a question mark survives. */
+const LINK =
+  /(?:\bhttps?:\/\/|\bwww\.)\S*[^\s.,;:!?)]|(?<![\w.@-])(?:[\w-]{1,63}\.){1,4}[a-z]{2,24}\/(?:\S*[^\s.,;:!?)])?/giu;
+/** Leaves the punctuation after the address too. */
 const EMAIL = /[^\s@]{1,64}@{1,3}[^\s@]{0,252}[^\s@.,;:!?)]/gu;
 /** Such as "ada @ example.com". The dot tells it from "open @ noon". */
 const SPACED_EMAIL = /[^\s@]{1,64} ?@ ?[^\s@.]{1,63}\.[^\s@]{0,252}[^\s@.,;:!?)]/gu;
+/**
+ * Such as "ada(at)example.com", "ada [at] example [dot] com" and "ada at example dot com". Without brackets around "at"
+ * it needs a written "dot", because "Can I pay at shop.example" is no address.
+ */
+const WRITTEN_EMAIL = writtenEmail();
 /** Seven digits or more, of any script, with what people write between the digits of a phone number. */
-const LONG_NUMBER = /\+?\(?\p{Nd}(?:[\s()./\p{Pd}\u2212\u00B7\u2022]{0,5}\p{Nd}){6,}/gu;
+const LONG_NUMBER = /\+?\(?\p{Nd}(?:[\s()./_*~|\p{Pd}\u2212\u00B7\u2022]{0,5}\p{Nd}){6,}/gu;
 
-const QUESTION_MARK = /[?\u061F]/;
+/** Not one inside a link, as in "profile.php?id=100". */
+const QUESTION_MARK = /[?\u061F](?![\w=&])/;
 const BEGINS_AS_QUESTION =
   /^(?:(?:hi|hello|hey)\b[^\p{L}\p{N}]*)?(?:what|when|where|which|who|whom|whose|why|how|can|could|do|does|did|is|are|was|were|will|would|should|may|has|have|any)\b/iu;
 
 /**
  * What may be stored of a message that nothing covered, or undefined if it does not read as a question or says nothing
- * by itself. Email addresses and long numbers are masked first, before anything is cut. The ID is the same for the same
- * words.
+ * by itself. Links, email addresses and long numbers are masked first, before anything is cut. The ID is the same for
+ * the same words.
  */
 export function toUnansweredQuestion(message: string): { id: string; question: string } | undefined {
   const text = message.normalize("NFKC").replace(INVISIBLE, "").replace(SPACES, " ").trim();
   const masked = text
+    .replace(LINK, LINK_PLACEHOLDER)
     .replace(EMAIL, EMAIL_PLACEHOLDER)
     .replace(SPACED_EMAIL, EMAIL_PLACEHOLDER)
+    .replace(WRITTEN_EMAIL, EMAIL_PLACEHOLDER)
     .replace(LONG_NUMBER, NUMBER_PLACEHOLDER);
   // With something masked, "Can you call Ada at [number]" is a wish for contact and holds a name.
   const isQuestion = QUESTION_MARK.test(masked) || (masked === text && BEGINS_AS_QUESTION.test(masked));
   if (!isQuestion) return undefined;
-  const ownWords = masked.replaceAll(EMAIL_PLACEHOLDER, " ").replaceAll(NUMBER_PLACEHOLDER, " ");
-  if (questionWords(ownWords).length === 0) return undefined;
 
-  // Not half of a character that takes two, such as an emoji.
-  const question = masked
-    .slice(0, MAX_QUESTION_CHARACTERS)
-    .replace(/[\uD800-\uDBFF]$/, "")
-    .trimEnd();
+  // Cut before its words are looked at, because the text can be far longer than the message.
+  const question = cut(masked);
+  if (questionWords(question.replace(PLACEHOLDERS, " ")).length === 0) return undefined;
   const id = createHash("sha256").update(wordsOf(question).join(" ")).digest("hex").slice(0, ID_CHARACTERS);
   return { id, question };
+}
+
+/** Leaves no half of a placeholder, or of a character that takes two, such as an emoji. */
+function cut(masked: string): string {
+  if (masked.length <= MAX_QUESTION_CHARACTERS) return masked;
+  return masked
+    .slice(0, MAX_QUESTION_CHARACTERS)
+    .replace(/[\uD800-\uDBFF]$/, "")
+    .replace(PART_OF_PLACEHOLDER, "")
+    .trimEnd();
+}
+
+function writtenEmail(): RegExp {
+  const label = String.raw`[\p{L}\p{N}_%+-]{1,63}`;
+  // Tried once a word, and not again at each of its letters.
+  const wordStart = String.raw`(?<![\p{L}\p{N}_%+-])`;
+  const inBrackets = (word: string) => String.raw` ?[(\[{] ?${word} ?[)\]}] ?`;
+  const dotWord = `(?:${inBrackets("dot")}| dot )`;
+  const dot = String.raw`(?:\.|${dotWord})`;
+  const host = `(?:${inBrackets("at")}${label}(?:${dot}${label}){1,4}| at ${label}(?:${dot}${label}){0,3}${dotWord}${label})`;
+  return new RegExp(`${wordStart}(?:${label}${dot}){0,3}${label}${host}`, "giu");
 }

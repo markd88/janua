@@ -95,7 +95,8 @@ export const unansweredQuestionSchema = z
         "Made from the words of the question, so it is the same on every day and says nothing about who asked.",
     }),
     question: z.string().meta({
-      description: "Its newest text. Email addresses are replaced by `[email]`, and long numbers by `[number]`.",
+      description:
+        "Its newest text. Email addresses are replaced by `[email]`, long numbers by `[number]` and web addresses by `[link]`.",
     }),
     count: countSchema.meta({ description: "How often it was asked in the last 30 days." }),
     lastAskedOn: daySchema.meta({ description: "In UTC." }),

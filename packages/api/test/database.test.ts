@@ -211,6 +211,47 @@ describe("openDatabase", () => {
     expect(db.$client.prepare("SELECT name FROM sqlite_master WHERE name = 'lead_deliveries'").all()).toEqual([]);
   });
 
+  it("leaves nothing readable of what was deleted, in the file or in a backup", async () => {
+    const directory = temporaryDirectory();
+    const file = join(directory, "janua.db");
+    const db = open(file);
+    const marker = "MARKER-5550101234";
+    // One that shares its page with others, and one that needs pages of its own.
+    const texts = [marker, `${marker} `.repeat(1_000)];
+    const insertLead = db.$client.prepare(
+      `INSERT INTO leads (id, name, message, source, status, notification_status, created_at)
+       VALUES (?, 'Ada', ?, 'janua-widget', 'new', 'sent', '')`,
+    );
+    const insertQuestion = db.$client.prepare("INSERT INTO unanswered_questions VALUES ('2026-01-01', ?, ?, 1)");
+    const insertMessage = db.$client.prepare(
+      "INSERT INTO messages (id, conversation_id, role, content, sources, created_at) VALUES (?, ?, 'user', ?, '[]', '')",
+    );
+    for (const kept of ["kept_1", "deleted", "kept_2"]) {
+      db.$client.prepare("INSERT INTO conversations VALUES (?, 'visitor', '', '', '')").run(kept);
+      texts.forEach((text, index) => {
+        const content = kept === "deleted" ? text : `Kept text ${index}`;
+        for (const insert of [insertLead, insertQuestion]) insert.run(`${kept}_${index}`, content);
+        insertMessage.run(`${kept}_${index}`, kept, content);
+      });
+    }
+    db.$client.pragma("wal_checkpoint(TRUNCATE)");
+    expect(readFileSync(file).includes(marker)).toBe(true);
+
+    db.$client.exec(`
+      DELETE FROM leads WHERE id LIKE 'deleted%';
+      DELETE FROM unanswered_questions WHERE id LIKE 'deleted%';
+      DELETE FROM conversations WHERE id = 'deleted';
+    `);
+    const backup = join(directory, "backup.db");
+    await db.$client.backup(backup);
+    db.$client.pragma("wal_checkpoint(TRUNCATE)");
+
+    for (const path of [file, backup]) {
+      expect(readFileSync(path).includes("Kept text 0")).toBe(true);
+      expect(readFileSync(path).includes(marker)).toBe(false);
+    }
+  });
+
   it("enforces foreign keys", () => {
     const db = openDatabase(":memory:");
 

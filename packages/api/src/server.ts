@@ -6,7 +6,6 @@ import { NewerDatabaseError, openDatabase, OutdatedDatabaseError, type Database 
 import { recommendOllamaModel } from "./clients/llm/hardware-util.js";
 import { createApp, createServices, type AppDependencies } from "./app.js";
 import { ConfigError, loadConfig, type AppConfig } from "./common/config/config.js";
-import { logFailure } from "./common/error/log-failure.js";
 import { runFirstRunSetup } from "./site/first-run-service.js";
 
 const INSIGHT_CLEANUP_INTERVAL_MS = 60 * 60 * 1000;
@@ -193,10 +192,6 @@ function startInsightCleanup(): void {
 }
 
 function runInsightCleanup(): void {
-  try {
-    const result = insightService.cleanupExpired();
-    console.log(JSON.stringify({ ts: new Date().toISOString(), level: "info", event: "insight.cleanup", ...result }));
-  } catch (error) {
-    logFailure("insight.failed", error, { step: "cleanup" });
-  }
+  const result = insightService.cleanupExpired();
+  console.log(JSON.stringify({ ts: new Date().toISOString(), level: "info", event: "insight.cleanup", ...result }));
 }

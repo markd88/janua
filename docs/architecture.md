@@ -176,15 +176,16 @@ Right after an answer of the model is saved, `insight/insight-service.ts` record
 
 1. The search found no match, by words or by meaning.
 2. The business info does not cover it (`knowledge/business-info-match-util.ts`). It does if each word of the question is in a filled field, or is one of a few words that ask for that field, such as `close` or `sunday` for the opening hours. "How much", "how many", "how long", "how often" and "how far" are never covered. While the demo is left out, nothing is.
-3. It reads as a question: it has a question mark, or begins with a word such as "what" or "do", also after "hi".
+3. It reads as a question: it has a question mark, or begins with a word such as "what" or "do", also after "hi". A question mark inside a web address, as in `profile.php?id=100`, does not count.
 4. It has a word to search for. "How much is it?" has none.
 
 This does not look at the answer. The model may still have answered, from an FAQ that did not match or from the conversation. And a page can match without holding the answer.
 
 - **What is stored** (`insight/unanswered-question-util.ts`): the text, up to 300 characters, the day in UTC and how often it was asked that day. No conversation, visitor, address or time. The ID is a hash of the words, so the same question has the same one on every day.
-- **What is masked**, before anything is stored: what looks like an email address becomes `[email]`, and seven digits or more, also with spaces, dots, slashes, hyphens and brackets between them, become `[number]`. That hides some dates and long order numbers too. A message with something masked is only stored if it has a question mark, because "Can you call Ada at 555 010 1234" holds a name. Names cannot be recognised, nor can an address that is written out, such as "ada at example dot com".
+- **What is masked**, before anything is stored: a web address becomes `[link]`, because it can lead to a person and does not help to write an FAQ. What looks like an email address becomes `[email]`, also one that is written out, such as "ada at example dot com". Seven digits or more, also with spaces, dots, slashes, hyphens, brackets, `_`, `*`, `~` and `|` between them, become `[number]`. That hides some dates and long order numbers too. A comma or a colon ends a number, because of prices and times. A message with something masked is only stored if it has a question mark, because "Can you call Ada at 555 010 1234" holds a name. Names cannot be recognised, nor can every way of writing an address: "ada at example.com" stays, because "Can I pay at shop.example?" looks the same.
+- **Long messages.** A message can have 4,000 characters, and Unicode's normal form of one can be 18 times as long. The words are looked for only in the 300 characters that are stored, and every expression on the way takes time in proportion to the text, because the server answers nobody meanwhile.
 - **At most 200 different questions a day** are stored, so that a script cannot fill the table. Those that are there are still counted.
-- **For how long.** Questions are kept for 30 days and the counts of matches for 90, today included. `server.ts` deletes older ones at the start and then every hour, also with `JANUA_CONVERSATION_CLEANUP_ENABLED=false`, and logs `insight.cleanup` with the numbers. [Backups](#backups) hold what was there when they were made.
+- **For how long.** Questions are kept for 30 days and the counts of matches for 90, today included. `server.ts` deletes older ones at the start and then every hour, also with `JANUA_CONVERSATION_CLEANUP_ENABLED=false`, and logs `insight.cleanup` with the numbers. If one of the two cannot be deleted, that is logged as `insight.failed`, the other is deleted all the same, and the next hour tries again. [Backups](#backups) hold what was there when they were made.
 - **The log** never has any part of a question.
 
 ### Reading a period
@@ -250,6 +251,13 @@ All data is in one SQLite file, defined in `db/schema.ts`.
 | `admin_sessions`         | Signed-in sessions, stored as token hashes. Expire after 7 days                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | `admin-auth/`                                                                                                                                                                                     |
 
 A lead outlives its conversation: when the conversation is deleted, `conversation_id` becomes null. Deleting a lead (`DELETE /api/admin/leads/{id}`) leaves its conversation to expire as any other. The Admin API filters, searches and sorts the leads in SQL (`lead/lead-dao.ts`), before the page is cut. Search and the order by name use `toSearchText` (`common/text/search-text.ts`), which `db/database.ts` registers as an SQL function, because SQLite itself ignores case only for the letters A to Z. The export has all leads that match: `lead/lead-csv-util.ts` writes it and keeps visitors' values from running as spreadsheet formulas. A cleanup timer in `server.ts` deletes expired conversations and sessions at startup and then every hour by default. Another one deletes [old questions and counts of matches](#what-questions-match-and-which-have-no-answer), whatever the settings of the first.
+
+**What is deleted is overwritten.** `db/database.ts` turns on SQLite's `secure_delete`, so the text of a deleted lead, conversation or question is replaced by zeros in the file, and is not in a backup that is downloaded afterwards. Without it, the text stays readable in the file until something else needs the space. It does not cover:
+
+- What was deleted before this version. It stays until its space is used again.
+- The write-ahead log, `janua.db-wal`. It can hold the text until SQLite writes over that part of the log. A downloaded backup does not have the log; a copy of the files by hand does.
+- The full-text index of the merchant's own sources, which can keep single words of a deleted passage for a while.
+- Backups made earlier, and what the disk itself or its snapshots keep.
 
 ## Backups
 

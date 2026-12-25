@@ -1323,7 +1323,7 @@
             "type": "string"
           },
           "question": {
-            "description": "Its newest text. Email addresses are replaced by `[email]`, and long numbers by `[number]`.",
+            "description": "Its newest text. Email addresses are replaced by `[email]`, long numbers by `[number]` and web addresses by `[link]`.",
             "type": "string"
           }
         },

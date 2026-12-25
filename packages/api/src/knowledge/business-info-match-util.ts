@@ -9,7 +9,8 @@ const ASKING_WORDS: Record<Exclude<keyof BusinessInfo, "customFields">, string> 
   address: "address located location place street city directions find",
   storeHours:
     "open opening close closed closing hours today tomorrow tonight weekend weekday weekdays " +
-    "monday tuesday wednesday thursday friday saturday sunday morning afternoon evening",
+    "monday tuesday wednesday thursday friday saturday sunday morning afternoon evening " +
+    "days late work available",
   services: "service services offer offers sell provide products",
 };
 

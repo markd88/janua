@@ -469,7 +469,7 @@ export type UnansweredQuestion = {
      */
     lastAskedOn: string;
     /**
-     * Its newest text. Email addresses are replaced by `[email]`, and long numbers by `[number]`.
+     * Its newest text. Email addresses are replaced by `[email]`, long numbers by `[number]` and web addresses by `[link]`.
      */
     question: string;
 };

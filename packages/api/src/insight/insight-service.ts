@@ -133,11 +133,16 @@ export function createInsightService({
       if (!unansweredQuestionDao.delete(id)) throw new NotFoundError("Question not found");
     },
 
-    /** Deletes what is older than its limit. */
-    cleanupExpired(): { questionsDeleted: number; matchesDeleted: number } {
+    /**
+     * Deletes what is older than its limit, and says how many rows that were. A step that fails is logged, has no
+     * number, and does not keep the other from running. Never throws.
+     */
+    cleanupExpired(): { questionsDeleted?: number; matchesDeleted?: number } {
       return {
-        questionsDeleted: unansweredQuestionDao.deleteBefore(firstDayOf(QUESTION_DAYS)),
-        matchesDeleted: knowledgeMatchDao.deleteBefore(firstDayOf(MATCH_DAYS)),
+        questionsDeleted: cleanUp("cleanup_questions", () =>
+          unansweredQuestionDao.deleteBefore(firstDayOf(QUESTION_DAYS)),
+        ),
+        matchesDeleted: cleanUp("cleanup_matches", () => knowledgeMatchDao.deleteBefore(firstDayOf(MATCH_DAYS))),
       };
     },
   };
@@ -145,6 +150,15 @@ export function createInsightService({
 
 function dayOf(date: Date): string {
   return date.toISOString().slice(0, "YYYY-MM-DD".length);
+}
+
+function cleanUp(step: string, work: () => number): number | undefined {
+  try {
+    return work();
+  } catch (error) {
+    logFailure("insight.failed", error, { step });
+    return undefined;
+  }
 }
 
 function bucketOf(ms: number): number {

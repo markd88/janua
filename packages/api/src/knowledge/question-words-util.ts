@@ -13,8 +13,11 @@ const STOP_WORDS = new Set(
 /** On their own, these times say something, as in "evening appointments" and "open at the weekend". */
 const GREETINGS = /\b(good|great|nice)\s+(morning|afternoon|evening|night|weekend)\b/gi;
 
-/** Such as "don't". Of others, such as "let's" and "massage's", the word before the apostrophe is looked at. */
-const NEGATIONS = /\p{L}+n['`\u2018\u2019\u2032]t(?!\p{L})/giu;
+/**
+ * Such as "don't". Of others, such as "let's" and "massage's", the word before the apostrophe is looked at. The limit keeps
+ * the search linear in a text without spaces, which a visitor can send.
+ */
+const NEGATIONS = /\p{L}{1,20}n['`\u2018\u2019\u2032]t(?!\p{L})/giu;
 
 /** Endings such as "s" and "ing". */
 const MAX_ENDING_CHARACTERS = 3;

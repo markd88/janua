@@ -360,3 +360,22 @@ it("deletes questions after 30 days and matches after 90", () => {
   expect(matchesOf(db)).toHaveLength(4);
   expect(service.cleanupExpired()).toEqual({ questionsDeleted: 0, matchesDeleted: 0 });
 });
+
+it.each([
+  ["unanswered_questions", "cleanup_questions", { matchesDeleted: 1 }],
+  ["knowledge_match_counts", "cleanup_matches", { questionsDeleted: 1 }],
+])("still cleans up the rest when %s cannot be cleaned up", (table, step, result) => {
+  const errorLog = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  let now = new Date("2025-01-01T12:00:00Z");
+  const { db, service } = setUp({ now: () => now });
+  const answered = { message: "Do you ship to Canada?", isCoveredByBusinessInfo: false };
+  service.recordAnswered({ ...answered, bestMatch: null });
+  service.recordAnswered({ ...answered, bestMatch: { kind: "faq", key: "qa_1", label: "Shipping" } });
+  now = NOON();
+  db.$client.exec(`CREATE TRIGGER refuse BEFORE DELETE ON ${table} BEGIN SELECT RAISE(ABORT, 'full'); END`);
+
+  expect(service.cleanupExpired()).toEqual(result);
+
+  expect(errorLog).toHaveBeenCalledTimes(1);
+  expect(JSON.parse(errorLog.mock.calls[0][0])).toMatchObject({ event: "insight.failed", step });
+});
