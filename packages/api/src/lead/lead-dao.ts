@@ -67,7 +67,7 @@ export function createLeadDao(db: Database) {
   }
 
   return {
-    /** Runs the work in one transaction, so that writes to leads and their deliveries happen together or not at all. */
+    /** Runs the work in one transaction, so that writes to leads and their jobs happen together or not at all. */
     inTransaction<T>(work: () => T): T {
       return db.transaction(work);
     },
@@ -146,6 +146,17 @@ export function createLeadDao(db: Database) {
         .returning()
         .get();
       return row && toLeadRecord(row);
+    },
+
+    /** The leads whose notification is still owed, oldest first. */
+    listPendingIds(): string[] {
+      return db
+        .select({ id: leads.id })
+        .from(leads)
+        .where(eq(leads.notificationStatus, "pending"))
+        .orderBy(asc(leads.createdAt))
+        .all()
+        .map(({ id }) => id);
     },
 
     /** For when no webhook is configured any more: no lead stays pending. */

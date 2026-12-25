@@ -2,12 +2,13 @@ import { setImmediate as nextTurn } from "node:timers/promises";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { UnsafeWebhookUrlError, WebhookResponseError } from "../src/clients/webhook/webhook-client.js";
 import { closeDatabase, openDatabase, type Database } from "../src/db/database.js";
+import { createJobDao } from "../src/job/job-dao.js";
+import { createJobService } from "../src/job/job-service.js";
 import { createLeadDao } from "../src/lead/lead-dao.js";
-import { createLeadDeliveryDao } from "../src/lead/lead-delivery-dao.js";
 import { createLeadDeliveryService } from "../src/lead/lead-delivery-service.js";
 import { createLeadNotificationService } from "../src/lead/lead-notification-service.js";
 import type { LeadNotifier, LeadRecord } from "../src/lead/lead-types.js";
-import { createFakeDeliveryClock } from "./fake-delivery-clock.js";
+import { createFakeJobClock } from "./fake-job-clock.js";
 import { leadRecord, submitLead } from "./lead-fixtures.js";
 import { adminHeaders, createTestApp } from "./test-app.js";
 
@@ -25,17 +26,23 @@ const muteErrorLog = () => vi.spyOn(console, "error").mockImplementation(() => u
 
 /** An app whose receiver is `notify`, on a clock that the test moves. */
 function createDeliveryApp(notify: LeadNotifier, { db, ...rest }: { db?: Database; env?: NodeJS.ProcessEnv } = {}) {
-  const time = createFakeDeliveryClock();
-  const { app, services, db: usedDb } = createTestApp({ env, notify, db, ...rest, deliveryClock: time.clock });
+  const time = createFakeJobClock();
+  const { app, services, db: usedDb } = createTestApp({ env, notify, db, ...rest, jobClock: time.clock });
   return {
     app,
     db: usedDb,
     time,
-    worker: services.leadDeliveryService,
+    worker: {
+      start: () => services.jobService.start(),
+      stop: () => services.jobService.stop(),
+      whenIdle: () => services.jobService.whenIdle("lead_delivery"),
+    },
     leads: () => createLeadDao(usedDb).list(),
-    /** What the queue holds, without the ids. */
+    /** What the queue holds. */
     queue: () =>
-      usedDb.$client.prepare("SELECT lead_id AS leadId, attempts FROM lead_deliveries ORDER BY rowid").all() as Array<{
+      usedDb.$client
+        .prepare("SELECT key AS leadId, attempts FROM jobs WHERE kind = 'lead_delivery' ORDER BY rowid")
+        .all() as Array<{
         leadId: string;
         attempts: number;
       }>,
@@ -63,57 +70,6 @@ function failWith(...errors: unknown[]) {
 const http = (status: number) => new WebhookResponseError(status);
 const sentLead = (notify: ReturnType<typeof failWith>, call: number) =>
   (notify.mock.calls[call][1] as { lead: LeadRecord }).lead;
-
-describe("LeadDeliveryDao", () => {
-  const at = (second: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, second)).toISOString();
-
-  function createDaos(...leadIds: string[]) {
-    const db = openDatabase(":memory:");
-    for (const id of leadIds) createLeadDao(db).upsert(leadRecord({ id, conversationId: null }));
-    return { leadDao: createLeadDao(db), dao: createLeadDeliveryDao(db) };
-  }
-
-  it("holds one delivery per lead, and starts it over when the lead is added again", () => {
-    const { dao } = createDaos("lead_1");
-    dao.add({ leadId: "lead_1", now: at(0) });
-    const first = dao.next();
-    expect(first).toMatchObject({ leadId: "lead_1", attempts: 0, nextAttemptAt: at(0), createdAt: at(0) });
-
-    dao.reschedule(first!.id, { attempts: 2, nextAttemptAt: at(60) });
-
-    dao.add({ leadId: "lead_1", now: at(5) });
-
-    expect(dao.next()).toEqual({ ...first, nextAttemptAt: at(5) });
-    dao.delete(first!.id);
-    expect(dao.next()).toBeUndefined();
-  });
-
-  it("gives the delivery that is due first, and of several the one added first", () => {
-    const { dao } = createDaos("lead_1", "lead_2", "lead_3");
-    for (const leadId of ["lead_3", "lead_1", "lead_2"]) dao.add({ leadId, now: at(0) });
-    const order: string[] = [];
-
-    dao.reschedule(dao.next()!.id, { attempts: 1, nextAttemptAt: at(10) });
-    for (let next = dao.next(); next; next = dao.next()) {
-      order.push(next.leadId);
-      dao.delete(next.id);
-    }
-
-    expect(order).toEqual(["lead_1", "lead_2", "lead_3"]);
-  });
-
-  it("loses the delivery with its lead", () => {
-    const { leadDao, dao } = createDaos("lead_1", "lead_2");
-    dao.add({ leadId: "lead_1", now: at(0) });
-    dao.add({ leadId: "lead_2", now: at(1) });
-    expect(dao.has("lead_1")).toBe(true);
-
-    leadDao.delete("lead_1");
-
-    expect(dao.has("lead_1")).toBe(false);
-    expect(dao.next()?.leadId).toBe("lead_2");
-  });
-});
 
 describe("Lead delivery queue", () => {
   it("answers the visitor before the delivery ends", async () => {
@@ -146,9 +102,7 @@ describe("Lead delivery queue", () => {
     muteErrorLog();
     const notify = failWith();
     const { app, db, leads } = createDeliveryApp(notify);
-    db.$client.exec(
-      "CREATE TRIGGER refuse BEFORE INSERT ON lead_deliveries BEGIN SELECT RAISE(ABORT, 'disk full'); END",
-    );
+    db.$client.exec("CREATE TRIGGER refuse BEFORE INSERT ON jobs BEGIN SELECT RAISE(ABORT, 'disk full'); END");
 
     const response = await app.request("/api/lead", {
       method: "POST",
@@ -397,13 +351,17 @@ describe("Lead delivery queue", () => {
     const errorLog = muteErrorLog();
     const notify = failWith();
     const { app, db, time, worker, leads, queue } = createDeliveryApp(notify);
-    db.$client.exec("CREATE TRIGGER refuse BEFORE DELETE ON lead_deliveries BEGIN SELECT RAISE(ABORT, 'full'); END");
+    db.$client.exec("CREATE TRIGGER refuse BEFORE DELETE ON jobs BEGIN SELECT RAISE(ABORT, 'full'); END");
 
     const { leadId } = await submitLead(app, form);
     await worker.whenIdle();
     expect(leads()).toMatchObject([{ notificationStatus: "pending" }]);
     expect(errorLog).toHaveBeenCalledTimes(1);
-    expect(JSON.parse(errorLog.mock.calls[0][0])).toMatchObject({ event: "lead.delivery_interrupted", leadId });
+    expect(JSON.parse(errorLog.mock.calls[0][0])).toMatchObject({
+      event: "job.interrupted",
+      kind: "lead_delivery",
+      key: leadId,
+    });
 
     // Another lead does not make it try earlier, and is sent once the result is stored.
     await submitLead(app, { ...form, name: "Ben", conversationId: "conv_2" });
@@ -424,10 +382,8 @@ describe("Lead delivery queue", () => {
     const { leadId } = await submitLead(app, form);
     await worker.whenIdle();
     errorLog.mockClear();
-    // As the sqlite3 command does it, which leaves the delivery.
-    db.$client.exec("PRAGMA foreign_keys = OFF");
+    // As another program does it, which leaves the job.
     createLeadDao(db).delete(leadId);
-    db.$client.exec("PRAGMA foreign_keys = ON");
     expect(queue()).toHaveLength(1);
     await time.advance(10 * SECOND);
 
@@ -439,13 +395,30 @@ describe("Lead delivery queue", () => {
     expect(errorLog).not.toHaveBeenCalled();
   });
 
+  it("takes the job of a lead with it when the merchant deletes the lead", async () => {
+    muteErrorLog();
+    const notify = failWith(http(503));
+    const { app, time, worker, queue } = createDeliveryApp(notify);
+    const { leadId } = await submitLead(app, form);
+    await worker.whenIdle();
+    expect(queue()).toEqual([{ leadId, attempts: 1 }]);
+
+    const response = await app.request(`/api/admin/leads/${leadId}`, { method: "DELETE", headers: adminHeaders() });
+
+    expect(response.status).toBe(204);
+    expect(queue()).toEqual([]);
+    await time.advance(60 * MINUTE);
+    expect(notify).toHaveBeenCalledTimes(1);
+  });
+
   it("tries a lead that cannot be read again as after a failed attempt, and sends the others meanwhile", async () => {
     const errorLog = muteErrorLog();
     const db = openDatabase(":memory:");
-    const time = createFakeDeliveryClock();
+    const time = createFakeJobClock();
     const leadDao = createLeadDao(db);
     const notify = failWith();
-    const worker = createLeadDeliveryService({
+    const jobService = createJobService({ jobDao: createJobDao(db), clock: time.clock });
+    const deliveryService = createLeadDeliveryService({
       leadDao: {
         ...leadDao,
         get(id) {
@@ -453,29 +426,29 @@ describe("Lead delivery queue", () => {
           return leadDao.get(id);
         },
       },
-      leadDeliveryDao: createLeadDeliveryDao(db),
       leadNotificationService: createLeadNotificationService({
         notify,
         webhookUrl: env.JANUA_LEAD_WEBHOOK_URL,
         publicBaseUrl: "",
       }),
-      clock: time.clock,
+      jobService,
     });
     for (const id of ["lead_1", "lead_2"]) {
       leadDao.upsert(leadRecord({ id, conversationId: null, notificationStatus: "pending" }));
-      worker.enqueue(id);
+      deliveryService.enqueue(id);
     }
 
-    worker.start();
-    await worker.whenIdle();
+    jobService.start();
+    await jobService.whenIdle("lead_delivery");
     expect(leadDao.get("lead_2")).toMatchObject({ notificationStatus: "sent" });
     expect(leadDao.get("lead_1")).toMatchObject({
       notificationStatus: "pending",
       lastNotifyError: "Webhook delivery failed: RangeError",
     });
     expect(JSON.parse(errorLog.mock.calls[0][0])).toMatchObject({
-      event: "lead.delivery_interrupted",
-      leadId: "lead_1",
+      event: "job.interrupted",
+      kind: "lead_delivery",
+      key: "lead_1",
     });
 
     await time.advance(60 * MINUTE);
@@ -490,10 +463,9 @@ describe("Lead delivery queue", () => {
     const { app, db, worker, leads } = createDeliveryApp(notify);
     await submitLead(app, form);
     await worker.whenIdle();
-    db.$client.exec("UPDATE lead_deliveries SET next_attempt_at = ''");
+    db.$client.exec("UPDATE jobs SET run_at = ''");
 
-    worker.wake();
-    await worker.whenIdle();
+    await createDeliveryApp(notify, { db }).worker.whenIdle();
 
     expect(leads()).toMatchObject([{ notificationStatus: "sent" }]);
   });
@@ -506,7 +478,7 @@ describe("Lead delivery queue", () => {
     await worker.whenIdle();
     db.$client.exec("ALTER TABLE leads RENAME TO unreadable");
     await time.advance(10 * SECOND);
-    expect(errorLog.mock.calls.join()).toContain("lead.delivery_interrupted");
+    expect(errorLog.mock.calls.join()).toContain("job.interrupted");
     db.$client.exec("ALTER TABLE unreadable RENAME TO leads");
 
     createLeadDao(db).delete(leadId);
@@ -570,7 +542,7 @@ describe("Lead delivery at startup and shutdown", () => {
     lead("queued", { notificationStatus: "pending" });
     lead("failed", { notificationStatus: "failed" });
     lead("not configured", { notificationStatus: "not_configured" });
-    createLeadDeliveryDao(db).add({ leadId: "queued", now: "2026-01-01T00:00:10.000Z" });
+    createJobDao(db).putDue("lead_delivery", "queued", "2026-01-01T00:00:10.000Z");
     const notify = failWith();
 
     const { time, worker, leads, queue } = createDeliveryApp(notify, { db });
@@ -598,6 +570,25 @@ describe("Lead delivery at startup and shutdown", () => {
     expect(leads()).toMatchObject([{ notificationStatus: "not_configured" }]);
   });
 
+  it("sends nothing without a webhook when the queue could not be emptied at the start", async () => {
+    muteErrorLog();
+    const first = createDeliveryApp(failWith(http(503)));
+    await submitLead(first.app, form);
+    await first.worker.stop();
+    first.db.$client.exec("CREATE TRIGGER refuse BEFORE DELETE ON jobs BEGIN SELECT RAISE(ABORT, 'full'); END");
+    const notify = failWith();
+
+    const second = createDeliveryApp(notify, { db: first.db, env: {} });
+    expect(second.leads()).toMatchObject([{ notificationStatus: "pending" }]);
+    first.db.$client.exec("DROP TRIGGER refuse");
+    await second.time.advance(10 * SECOND);
+
+    expect(second.leads()).toMatchObject([{ notificationStatus: "not_configured" }]);
+    expect(second.leads()[0].lastNotifyError).toBeUndefined();
+    expect(second.queue()).toEqual([]);
+    expect(notify).not.toHaveBeenCalled();
+  });
+
   it.each([env, {}])("logs a database error at the start, and does not throw (%o)", async (env) => {
     const errorLog = muteErrorLog();
     const { db, worker } = createDeliveryApp(failWith(), { env });
@@ -606,7 +597,7 @@ describe("Lead delivery at startup and shutdown", () => {
     expect(() => worker.start()).not.toThrow();
     await worker.whenIdle();
 
-    expect(errorLog.mock.calls.join()).toContain("lead.delivery_interrupted");
+    expect(errorLog.mock.calls.join()).toContain("job.interrupted");
   });
 
   it("waits for the attempt in flight when it stops, and starts no other", async () => {

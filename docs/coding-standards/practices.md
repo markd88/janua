@@ -60,7 +60,7 @@ Do not write tests for:
 - **One-off checks**, such as that a file was moved or a name is gone. They can never fail again for a useful reason.
 - **Implementation details**, such as which private function was called. They fail on refactoring and miss real bugs.
 
-In API tests, replace only what leaves the process: pass `llm` or `notify` to `createTestApp`. For what happens after a wait, pass a `deliveryClock` that the test moves (`fake-delivery-clock.ts`). The database is real SQLite, so constraints and migrations are tested too.
+In API tests, replace only what leaves the process: pass `llm` or `notify` to `createTestApp`. For what happens after a wait, pass a `jobClock` that the test moves (`fake-job-clock.ts`). The database is real SQLite, so constraints and migrations are tested too.
 
 ## Comments
 

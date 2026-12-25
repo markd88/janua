@@ -1,4 +1,4 @@
-import { blob, index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { blob, index, integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
 export const settings = sqliteTable("settings", {
   key: text("key").primaryKey(),
@@ -99,18 +99,20 @@ export const leads = sqliteTable("leads", {
   createdAt: text("created_at").notNull(),
 });
 
-/** The leads that still have to reach the webhook. A row is deleted once its delivery has succeeded or finally failed. */
-export const leadDeliveries = sqliteTable("lead_deliveries", {
-  id: text("id").primaryKey(),
-  leadId: text("lead_id")
-    .notNull()
-    .unique()
-    .references(() => leads.id, { onDelete: "cascade" }),
-  /** How many attempts have failed. */
-  attempts: integer("attempts").notNull().default(0),
-  nextAttemptAt: text("next_attempt_at").notNull(),
-  createdAt: text("created_at").notNull(),
-});
+/** The work that is owed, of every kind. A row is deleted once its work is done or has finally failed. */
+export const jobs = sqliteTable(
+  "jobs",
+  {
+    kind: text("kind", { enum: ["lead_delivery", "source_read", "embedding"] }).notNull(),
+    /** What the job is about. Not a foreign key, because each kind points to another table. */
+    key: text("key").notNull(),
+    /** How many attempts have failed. */
+    attempts: integer("attempts").notNull().default(0),
+    runAt: text("run_at").notNull(),
+    createdAt: text("created_at").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.kind, table.key] })],
+);
 
 export const adminUsers = sqliteTable("admin_users", {
   username: text("username").primaryKey(),

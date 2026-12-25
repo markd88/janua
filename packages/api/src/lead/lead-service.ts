@@ -52,7 +52,7 @@ export function createLeadService({
 
   function capture(input: LeadFormInput): LeadCaptureResult {
     const hasWebhook = kind !== "none";
-    // Together, so that no lead is pending without a delivery that is owed.
+    // Together, so that no lead is pending without a job. The job starts after the transaction.
     const result = leadDao.inTransaction(() => {
       const stored = leadDao.upsert({
         id: crypto.randomUUID(),
@@ -71,7 +71,6 @@ export function createLeadService({
       return stored;
     });
     for (const resend of resends) if (resend.leadId === result.id) resend.isOutdated = true;
-    if (hasWebhook) leadDeliveryService.wake();
     return result;
   }
 
@@ -125,7 +124,12 @@ export function createLeadService({
     },
 
     delete(id: string): void {
-      if (!leadDao.delete(id)) throw new NotFoundError("Lead not found");
+      const isDeleted = leadDao.inTransaction(() => {
+        const hadLead = leadDao.delete(id);
+        leadDeliveryService.cancel(id);
+        return hadLead;
+      });
+      if (!isDeleted) throw new NotFoundError("Lead not found");
     },
 
     updateStatus(id: string, status: LeadStatus): LeadRecord {

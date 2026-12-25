@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import SqliteDatabase from "better-sqlite3";
@@ -111,6 +111,40 @@ describe("openDatabase", () => {
     expect(existsSync(`${file}-wal`)).toBe(false);
   });
 
+  it("turns the deliveries of an earlier version into jobs, in their order", () => {
+    const file = join(temporaryDirectory(), "janua.db");
+    const earlier = openEarlierVersion(file, 3);
+    earlier.$client.exec(`
+      INSERT INTO leads (id, name, message, source, status, notification_status, created_at) VALUES
+        ('lead_b', 'Ben', 'Hi', 'janua-widget', 'new', 'pending', '2026-01-01T00:00:00.000Z'),
+        ('lead_a', 'Ada', 'Hi', 'janua-widget', 'new', 'pending', '2026-01-01T00:00:01.000Z');
+      INSERT INTO lead_deliveries (id, lead_id, attempts, next_attempt_at, created_at) VALUES
+        ('1', 'lead_b', 2, '2026-01-01T00:05:00.000Z', '2026-01-01T00:00:00.000Z'),
+        ('2', 'lead_a', 0, '2026-01-01T00:05:00.000Z', '2026-01-01T00:00:01.000Z');
+    `);
+    closeDatabase(earlier);
+
+    const db = open(file);
+
+    expect(db.$client.prepare("SELECT * FROM jobs ORDER BY rowid").all()).toEqual([
+      {
+        kind: "lead_delivery",
+        key: "lead_b",
+        attempts: 2,
+        run_at: "2026-01-01T00:05:00.000Z",
+        created_at: "2026-01-01T00:00:00.000Z",
+      },
+      {
+        kind: "lead_delivery",
+        key: "lead_a",
+        attempts: 0,
+        run_at: "2026-01-01T00:05:00.000Z",
+        created_at: "2026-01-01T00:00:01.000Z",
+      },
+    ]);
+    expect(db.$client.prepare("SELECT name FROM sqlite_master WHERE name = 'lead_deliveries'").all()).toEqual([]);
+  });
+
   it("enforces foreign keys", () => {
     const db = openDatabase(":memory:");
 
@@ -143,4 +177,14 @@ function open(file: string): Database {
   const db = openDatabase(file);
   onTestFinished(() => closeDatabase(db));
   return db;
+}
+
+/** A database file as an earlier version left it, whose schema ended with this many migrations. */
+function openEarlierVersion(file: string, migrationCount: number): Database {
+  const migrationsDir = join(temporaryDirectory(), "migrations");
+  cpSync(new URL("../src/db/migrations", import.meta.url), migrationsDir, { recursive: true });
+  const journalFile = join(migrationsDir, "meta/_journal.json");
+  const journal = JSON.parse(readFileSync(journalFile, "utf8")) as { entries: unknown[] };
+  writeFileSync(journalFile, JSON.stringify({ ...journal, entries: journal.entries.slice(0, migrationCount) }));
+  return openDatabase(file, { migrationsDir });
 }

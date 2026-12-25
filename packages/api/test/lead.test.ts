@@ -200,7 +200,7 @@ describe("Lead API", () => {
       }),
       headers: { "Content-Type": "application/json" },
     });
-    await services.leadDeliveryService.whenIdle();
+    await services.jobService.whenIdle("lead_delivery");
 
     expect(response.status).toBe(201);
     expect(createLeadDao(db).list()).toMatchObject([{ notificationStatus: "sent" }]);
@@ -233,7 +233,7 @@ describe("Lead API", () => {
       headers: { "Content-Type": "application/json" },
     });
 
-    await services.leadDeliveryService.whenIdle();
+    await services.jobService.whenIdle("lead_delivery");
 
     expect(response.status).toBe(201);
     expect(delivered[0]?.url).toBe("https://hooks.example/startup-configured");
@@ -254,7 +254,7 @@ describe("Lead API", () => {
     });
 
     const result = await submitLead(app, { conversationId: "conv_webhook_local", name: "Ada", message: "Call me" });
-    await services.leadDeliveryService.whenIdle();
+    await services.jobService.whenIdle("lead_delivery");
 
     expect(createLeadDao(db).list()).toMatchObject([{ notificationStatus: "sent" }]);
     expect(JSON.parse(received.join(""))).toEqual({
@@ -278,7 +278,7 @@ describe("Lead API", () => {
     const { app, services } = createTestApp({ env: { JANUA_LEAD_WEBHOOK_URL: "https://hooks.example/leads" }, notify });
     const post = (path: string) => app.request(path, { method: "POST", headers: adminHeaders() });
     const { leadId } = await submitLead(app, { conversationId: "conv_state", name: "Ada", message: "Call me" });
-    await services.leadDeliveryService.whenIdle();
+    await services.jobService.whenIdle("lead_delivery");
 
     await post(`/api/admin/leads/${leadId}/notify`);
     await post("/api/admin/lead-notifications/test");
@@ -313,7 +313,7 @@ describe("Lead API", () => {
       headers: { "Content-Type": "application/json" },
     });
     const body = await response.json();
-    await services.leadDeliveryService.whenIdle();
+    await services.jobService.whenIdle("lead_delivery");
     const leadsResponse = await app.request("/api/admin/leads", { headers: adminHeaders() });
     const leadsBody = await leadsResponse.json();
 
@@ -345,7 +345,7 @@ describe("Lead API", () => {
       },
     });
     await submitLead(app, { conversationId: "conv_webhook_secret", name: "Ada", message: "Call me" });
-    await services.leadDeliveryService.whenIdle();
+    await services.jobService.whenIdle("lead_delivery");
 
     const [lead] = createLeadDao(db).list();
     expect(errorLog).toHaveBeenCalledTimes(1);
@@ -471,7 +471,7 @@ describe("Lead message in a chat", () => {
     const { app, db, services } = createAppWithReceiver("slack");
 
     await submitLead(app, { conversationId: "conv_slack", ...typed });
-    await services.leadDeliveryService.whenIdle();
+    await services.jobService.whenIdle("lead_delivery");
 
     expect(createLeadDao(db).list()).toMatchObject([{ notificationStatus: "sent" }]);
     expect(fetch.mock.calls[0][0]).toBe(RECEIVERS.slack);
@@ -490,7 +490,7 @@ describe("Lead message in a chat", () => {
     const { app, db, services } = createAppWithReceiver("discord");
 
     await submitLead(app, { conversationId: "conv_discord", ...typed });
-    await services.leadDeliveryService.whenIdle();
+    await services.jobService.whenIdle("lead_delivery");
 
     expect(createLeadDao(db).list()).toMatchObject([{ notificationStatus: "sent" }]);
     expect(sentBody(fetch)).toEqual({
@@ -582,7 +582,7 @@ describe("Admin lead notifications", () => {
       requestLogging: true,
     });
     const { leadId } = await submitLead(app, { conversationId: "conv_resend", name: "Ada", message: "Call me" });
-    await services.leadDeliveryService.whenIdle();
+    await services.jobService.whenIdle("lead_delivery");
 
     fetch.mockImplementation(async () => new Response(null, { status: 204 }));
     const sent = await resend(app, leadId);

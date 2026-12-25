@@ -16,8 +16,7 @@ const dependencies: AppDependencies = {
   requestLogging: true,
 };
 const services = createServices(dependencies);
-const { adminAuthService, conversationService, leadDeliveryService, retrievalService, siteService, sourceService } =
-  services;
+const { adminAuthService, conversationService, jobService, retrievalService, siteService, sourceService } = services;
 const ollamaRuntime = createOllamaRuntime(config.llm);
 const hardwareRecommendation = detectHardwareRecommendation();
 const adminAccount = adminAuthService.ensureAccount();
@@ -93,7 +92,7 @@ const server = serve(
     // Not waited for: until it is done, what has no vector of the current model is found by words only.
     void retrievalService.reembedOutdated();
     sourceService.resumeUnfinished();
-    leadDeliveryService.start();
+    jobService.start();
     console.log(
       JSON.stringify({
         ts: new Date().toISOString(),
@@ -116,7 +115,7 @@ function stopOnShutdown(): void {
       sourceService.stop();
       retrievalService.stop();
       server.close();
-      await leadDeliveryService.stop();
+      await jobService.stop();
       process.kill(process.pid, signal);
     });
   }

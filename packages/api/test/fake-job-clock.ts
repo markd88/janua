@@ -1,11 +1,11 @@
 import { setImmediate as nextTurn } from "node:timers/promises";
-import type { DeliveryClock } from "../src/lead/lead-delivery-service.js";
+import type { JobClock } from "../src/job/job-types.js";
 
 /** A clock that only moves when the test says so. */
-export function createFakeDeliveryClock(start = Date.UTC(2026, 0, 1)) {
+export function createFakeJobClock(start = Date.UTC(2026, 0, 1)) {
   let time = start;
   const timers = new Set<{ work: () => void; due: number }>();
-  const clock: DeliveryClock = {
+  const clock: JobClock = {
     now: () => time,
     setTimer(work, delayMs) {
       const timer = { work, due: time + delayMs };

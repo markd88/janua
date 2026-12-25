@@ -26,6 +26,9 @@ import { createConversationApi } from "./conversation/conversation-api.js";
 import { createConversationDao } from "./conversation/conversation-dao.js";
 import { createConversationService } from "./conversation/conversation-service.js";
 import type { Database } from "./db/database.js";
+import { createJobDao } from "./job/job-dao.js";
+import { createJobService } from "./job/job-service.js";
+import type { JobClock } from "./job/job-types.js";
 import { createBusinessInfoDao } from "./knowledge/business-info-dao.js";
 import { createKnowledgeApi } from "./knowledge/knowledge-api.js";
 import { createKnowledgeDao } from "./knowledge/knowledge-dao.js";
@@ -37,8 +40,7 @@ import type { Crawler } from "./knowledge/source-job-service.js";
 import { createSourceService } from "./knowledge/source-service.js";
 import { createLeadApi } from "./lead/lead-api.js";
 import { createLeadDao } from "./lead/lead-dao.js";
-import { createLeadDeliveryDao } from "./lead/lead-delivery-dao.js";
-import { createLeadDeliveryService, type DeliveryClock } from "./lead/lead-delivery-service.js";
+import { createLeadDeliveryService } from "./lead/lead-delivery-service.js";
 import { createLeadNotificationService } from "./lead/lead-notification-service.js";
 import { createLeadService } from "./lead/lead-service.js";
 import type { LeadNotifier } from "./lead/lead-types.js";
@@ -53,8 +55,8 @@ export interface AppDependencies {
   llm: LlmClient;
   /** Posts leads to the configured webhook. Tests replace it. */
   notify?: LeadNotifier;
-  /** When leads are sent, and tried again. Tests replace it. */
-  deliveryClock?: DeliveryClock;
+  /** When background work runs, and is tried again. Tests replace it. */
+  jobClock?: JobClock;
   /** Reads the pages of websites. Tests replace it. */
   crawler?: Crawler;
   requestLogging?: boolean;
@@ -69,7 +71,7 @@ export function createServices({
   llm,
   notify = (url, payload) =>
     deliverWebhook(url, payload, { allowPrivateNetwork: config.leadCapture.webhookAllowPrivateNetwork }),
-  deliveryClock,
+  jobClock,
   crawler = createCrawler({ ...config.crawl, userAgent: crawlerUserAgent() }),
 }: AppDependencies) {
   const trace = new AgentTraceLogger({
@@ -77,6 +79,7 @@ export function createServices({
     includeRaw: config.trace.raw,
     logPath: config.trace.path,
   });
+  const jobService = createJobService({ jobDao: createJobDao(db), clock: jobClock });
   const adminAuthService = createAdminAuthService({ adminAuthDao: createAdminAuthDao(db), config });
   const knowledgeDao = createKnowledgeDao(db);
   const passageDao = createPassageDao(db);
@@ -104,12 +107,7 @@ export function createServices({
     webhookUrl: config.leadCapture.webhookUrl,
     publicBaseUrl: config.publicBaseUrl,
   });
-  const leadDeliveryService = createLeadDeliveryService({
-    leadDao,
-    leadDeliveryDao: createLeadDeliveryDao(db),
-    leadNotificationService,
-    clock: deliveryClock,
-  });
+  const leadDeliveryService = createLeadDeliveryService({ leadDao, leadNotificationService, jobService });
   const leadService = createLeadService({
     leadDao,
     siteService,
@@ -119,6 +117,7 @@ export function createServices({
   });
   const chatService = createChatService({ llm, siteService, knowledgeService, conversationService, config, trace });
   return {
+    jobService,
     adminAuthService,
     knowledgeService,
     retrievalService,
@@ -126,7 +125,6 @@ export function createServices({
     siteService,
     conversationService,
     leadService,
-    leadDeliveryService,
     chatService,
   };
 }
