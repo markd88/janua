@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { formatDay, utcNote } from "../src/lib/format-day.js";
-import { createFakeServer, makeInsights, makeUnansweredQuestion } from "./fake-server.js";
+import { createFakeServer, makeInsights, makeLead, makeUnansweredQuestion } from "./fake-server.js";
 import { holdAnswer } from "./hold-answer.js";
 import { renderAdmin } from "./render-admin.js";
 
@@ -133,6 +133,42 @@ describe("the page Activity", () => {
     await waitFor(() => expect(screen.queryByText("No numbers")).not.toBeInTheDocument());
     expect(await screen.findByText("No conversations yet")).toBeVisible();
     expect(screen.getByRole("heading", { name: "Conversations and leads" })).toHaveFocus();
+  });
+
+  it("leaves no message in the error bar, which other pages would show", async () => {
+    const { failNext } = createFakeServer({ leads: [makeLead()] });
+    const { user } = renderAdmin({ route: "/activity" });
+    // No other request is left whose success would clear the error bar.
+    await screen.findByText("No conversations yet");
+    await screen.findByText("No open questions");
+    await screen.findByText(/^Version/);
+    await screen.findByRole("link", { name: "Lead Inbox, 1 new" });
+    failNext("GET", INSIGHTS, 500, "SERVER_ERROR", "No numbers");
+    window.dispatchEvent(new Event("visibilitychange"));
+    expect(await screen.findAllByText("No numbers")).toHaveLength(3);
+
+    // This page sends no request.
+    await user.click(screen.getByRole("link", { name: "Backup" }));
+
+    expect(await screen.findByRole("link", { name: "Download backup" })).toBeVisible();
+    expect(screen.queryByText("No numbers")).not.toBeInTheDocument();
+  });
+
+  it("keeps the numbers on the page while those of another period load", async () => {
+    const { server, state } = createFakeServer({ insights: countedInsights() });
+    const { user } = renderAdmin({ route: "/activity" });
+    await screen.findByText("42");
+    state.insights = { ...state.insights, totals: { ...state.insights.totals, conversations: 7 } };
+    const { release } = holdAnswer(server, "get", INSIGHTS);
+
+    try {
+      await user.click(screen.getByRole("button", { name: "7 days" }));
+      expect(screen.getByText("42").closest("[aria-busy]")).toHaveAttribute("aria-busy", "true");
+    } finally {
+      release();
+    }
+
+    expect((await screen.findByText("7")).closest("[aria-busy]")).toHaveAttribute("aria-busy", "false");
   });
 
   it("keeps the numbers when the questions fail, and loads them again", async () => {
