@@ -187,9 +187,9 @@ export type Lead = {
     message: string;
     name: string;
     /**
-     * Delivery to the lead webhook.
+     * Delivery to the lead webhook. `pending` until the first delivery after a submission has ended.
      */
-    notificationStatus: 'not_configured' | 'sent' | 'failed';
+    notificationStatus: 'not_configured' | 'pending' | 'sent' | 'failed';
     phone?: string;
     source: 'janua-widget';
     status: 'new' | 'contacted' | 'not_interested';

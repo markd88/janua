@@ -208,13 +208,13 @@ Janua has one address for leads, so they then go to that service instead of Slac
     "message": "Can someone call me?",
     "source": "janua-widget",
     "status": "new",
-    "notificationStatus": "not_configured",
+    "notificationStatus": "pending",
     "createdAt": "2026-01-01T09:00:00.000Z"
   }
 }
 ```
 
-`email`, `phone` and `company` are missing when the visitor did not give them. `notificationStatus` is the state before this delivery. A test also has `"test": true`. For a service on your own machine or network, see [Configuration](#configuration).
+`email`, `phone` and `company` are missing when the visitor did not give them. `notificationStatus` is the state before this delivery: `pending`, or the last result when you send a lead again. A test also has `"test": true`. For a service on your own machine or network, see [Configuration](#configuration).
 
 ## Work Through Your Leads
 

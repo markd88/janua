@@ -4,7 +4,7 @@ import { createLeadDao } from "../src/lead/lead-dao.js";
 import { createTestApp } from "./test-app.js";
 
 describe("LeadCaptureFlow", () => {
-  it("detects trigger words and deduplicates same email within 24h", async () => {
+  it("detects trigger words and deduplicates same email within 24h", () => {
     const { db, services } = createTestApp();
     const { leadService } = services;
     const flow = new LeadCaptureFlow({ triggerWords: parseTriggerWords('["get a quote"]') });
@@ -12,13 +12,13 @@ describe("LeadCaptureFlow", () => {
 
     expect(flow.shouldCapture("I want to get a quote")).toBe(true);
 
-    const first = await leadService.submit({
+    const first = leadService.submit({
       ...visitor,
       name: "Ada",
       email: "ada@example.com",
       message: "Need pricing",
     });
-    const second = await leadService.submit({
+    const second = leadService.submit({
       ...visitor,
       name: "Ada Lovelace",
       email: "ada@example.com",

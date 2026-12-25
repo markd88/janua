@@ -48,8 +48,10 @@ export function createLeadService({
   publicBaseUrl,
 }: LeadServiceDependencies) {
   const kind = webhookKind(webhookUrl);
+  /** The deliveries in the background that have not ended. */
+  const deliveries = new Set<Promise<void>>();
 
-  async function capture(input: LeadFormInput): Promise<LeadCaptureResult> {
+  function capture(input: LeadFormInput): LeadCaptureResult {
     const { lead, ...result } = leadDao.upsert({
       id: crypto.randomUUID(),
       conversationId: input.conversationId,
@@ -60,12 +62,33 @@ export function createLeadService({
       message: input.message,
       source: "janua-widget",
       status: "new",
-      notificationStatus: "not_configured",
+      notificationStatus: kind === "none" ? "not_configured" : "pending",
       createdAt: new Date().toISOString(),
     });
+    if (kind !== "none") startDelivery(lead);
+    return result;
+  }
+
+  /**
+   * Sends the stored lead in the background. When a visitor submits again before the first delivery has ended, both
+   * go on, and the lead keeps the result of the one that ends last. In between it has the result of the other one, so
+   * it is not pending any more.
+   */
+  function startDelivery(lead: LeadRecord): void {
+    const delivery = deliver(lead).finally(() => deliveries.delete(delivery));
+    deliveries.add(delivery);
+  }
+
+  /** Never rejects. */
+  async function deliver(lead: LeadRecord): Promise<void> {
     const { status, error } = await send(lead);
-    leadDao.updateNotification(result.id, status, error);
-    return { ...result, notificationStatus: status };
+    try {
+      // Changes nothing when the lead was deleted in the meantime.
+      leadDao.updateNotification(lead.id, status, error);
+    } catch (cause) {
+      // The lead stays pending, so it is sent again at the next start.
+      logFailure("lead.notification_not_saved", cause, { leadId: lead.id });
+    }
   }
 
   /** Never rejects: a failure is logged and returned, without the webhook URL. */
@@ -88,14 +111,17 @@ export function createLeadService({
   }
 
   return {
-    /** Saves the visitor's form, notifies the webhook and notes the submission in the conversation. */
-    async submit(input: LeadFormInput & { siteToken: string; visitorId: string }): Promise<LeadCaptureResult> {
+    /**
+     * Saves the visitor's form and notes the submission in the conversation. The webhook is notified in the background,
+     * so that a slow receiver does not keep the visitor waiting.
+     */
+    submit(input: LeadFormInput & { siteToken: string; visitorId: string }): LeadCaptureResult {
       const { siteToken, conversationId, visitorId } = input;
       siteService.assertSiteToken(siteToken);
       const fields = applyLeadForm(input, buildLeadForm(siteService.getWidgetSettings().leadForm));
       conversationService.ensure({ conversationId, visitorId });
 
-      const result = await capture(fields);
+      const result = capture(fields);
       conversationService.appendMessage({
         conversationId,
         visitorId,
@@ -107,6 +133,27 @@ export function createLeadService({
         message: { role: "assistant", content: SUBMITTED_ASSISTANT_MESSAGE, createdAt: new Date().toISOString() },
       });
       return result;
+    },
+
+    /**
+     * Call at startup: sends the leads whose delivery had not ended when the server stopped, in the background. The
+     * receiver may get one of them twice, which is better than never. Never throws: the server can do without them
+     * until its next start.
+     */
+    resumePendingDeliveries(): void {
+      try {
+        for (const lead of leadDao.listPending()) {
+          if (kind === "none") leadDao.updateNotification(lead.id, "not_configured");
+          else startDelivery(lead);
+        }
+      } catch (error) {
+        logFailure("lead.resume_failed", error);
+      }
+    },
+
+    /** Resolves once no delivery is running in the background, also none that started while waiting. Never rejects. */
+    async whenDeliveriesSettle(): Promise<void> {
+      while (deliveries.size > 0) await Promise.all(deliveries);
     },
 
     listPage(query: LeadFilter & LeadSort, pagination: PaginationInput): Page<LeadRecord> {
@@ -168,7 +215,7 @@ function sampleLead(): LeadRecord {
     message: "This is a test from Janua.",
     source: "janua-widget",
     status: "new",
-    notificationStatus: "not_configured",
+    notificationStatus: "pending",
     createdAt: new Date().toISOString(),
   };
 }

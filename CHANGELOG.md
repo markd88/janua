@@ -43,6 +43,8 @@ Janua has no compatibility guarantees yet. Check these before upgrading.
 - The startup log no longer prints the Admin API key source, and reports the Admin password source as `password` or `password-hash`.
 - The `error` event of `POST /api/chat` now has a fixed message instead of the model provider's error text.
 - The demo FAQ is now added once, to a new installation. It no longer comes back after a restart when every FAQ is deleted.
+- `POST /api/lead` now answers as soon as the lead is stored and sends it to the lead webhook in the background. Before, a slow receiver made the visitor wait for up to 5 seconds. The answer no longer has `notificationStatus`.
+- `notificationStatus` on a lead, also in the CSV file and the JSON sent to the webhook, can now be `pending`: the delivery has not ended. Janua waits for running deliveries when it stops, and sends leads that are still `pending` at the next start, so a receiver can get a lead twice after a crash. The Lead Inbox checks every 3 seconds while a lead it shows is `pending`.
 - `lastNotifyError` on a lead is now a fixed text with an HTTP status or error code, such as `Webhook delivery failed: HTTP 500`. It no longer holds the raw error, which could contain the webhook URL.
 - A malformed Admin session cookie now returns 401 `AUTH_INVALID` instead of 500.
 - The agent trace now records the reason for an intent decision only with `JANUA_AGENT_TRACE_RAW`, because it can repeat the visitor's message.

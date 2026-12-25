@@ -13,7 +13,6 @@ import {
   leadNotificationsSchema,
   leadSchema,
   leadSortSchema,
-  NOTIFICATION_STATUSES,
 } from "./lead-types.js";
 
 const leadSubmissionSchema = visitorRequestSchema
@@ -34,7 +33,8 @@ const submitLeadRoute = createRoute({
   summary: "Submit the widget's lead form",
   description:
     "A visitor who submits again in the same conversation, or with the same email within 24 hours, " +
-    "updates the earlier lead. The response is the same as for a new lead.",
+    "updates the earlier lead. The response is the same as for a new lead. It does not wait for the delivery to the " +
+    "lead webhook.",
   request: { body: jsonBody(leadSubmissionSchema) },
   responses: {
     201: jsonResponse(
@@ -42,7 +42,6 @@ const submitLeadRoute = createRoute({
       z.object({
         success: z.literal(true),
         leadId: z.string(),
-        notificationStatus: z.enum(NOTIFICATION_STATUSES),
       }),
     ),
     ...errorResponses(400, 401, 413),
@@ -159,9 +158,9 @@ const testLeadNotificationRoute = createRoute({
 export function createLeadApi({ leadService }: { leadService: LeadService }): OpenAPIHono {
   const api = createApiRouter();
 
-  api.openapi(submitLeadRoute, async (c) => {
-    const { id, notificationStatus } = await leadService.submit(c.req.valid("json"));
-    return c.json({ success: true as const, leadId: id, notificationStatus }, 201);
+  api.openapi(submitLeadRoute, (c) => {
+    const { id } = leadService.submit(c.req.valid("json"));
+    return c.json({ success: true as const, leadId: id }, 201);
   });
 
   api.openapi(listLeadsRoute, (c) => {

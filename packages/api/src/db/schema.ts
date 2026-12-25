@@ -94,7 +94,7 @@ export const leads = sqliteTable("leads", {
   message: text("message").notNull(),
   source: text("source", { enum: ["janua-widget"] }).notNull(),
   status: text("status", { enum: ["new", "contacted", "not_interested"] }).notNull(),
-  notificationStatus: text("notification_status", { enum: ["not_configured", "sent", "failed"] }).notNull(),
+  notificationStatus: text("notification_status", { enum: ["not_configured", "pending", "sent", "failed"] }).notNull(),
   lastNotifyError: text("last_notify_error"),
   createdAt: text("created_at").notNull(),
 });

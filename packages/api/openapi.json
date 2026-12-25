@@ -572,9 +572,10 @@
             "type": "string"
           },
           "notificationStatus": {
-            "description": "Delivery to the lead webhook.",
+            "description": "Delivery to the lead webhook. `pending` until the first delivery after a submission has ended.",
             "enum": [
               "not_configured",
+              "pending",
               "sent",
               "failed"
             ],
@@ -4168,7 +4169,7 @@
     },
     "/api/lead": {
       "post": {
-        "description": "A visitor who submits again in the same conversation, or with the same email within 24 hours, updates the earlier lead. The response is the same as for a new lead.",
+        "description": "A visitor who submits again in the same conversation, or with the same email within 24 hours, updates the earlier lead. The response is the same as for a new lead. It does not wait for the delivery to the lead webhook.",
         "operationId": "submitLead",
         "requestBody": {
           "content": {
@@ -4189,14 +4190,6 @@
                     "leadId": {
                       "type": "string"
                     },
-                    "notificationStatus": {
-                      "enum": [
-                        "not_configured",
-                        "sent",
-                        "failed"
-                      ],
-                      "type": "string"
-                    },
                     "success": {
                       "enum": [
                         true
@@ -4206,8 +4199,7 @@
                   },
                   "required": [
                     "success",
-                    "leadId",
-                    "notificationStatus"
+                    "leadId"
                   ],
                   "type": "object"
                 }

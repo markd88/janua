@@ -49,7 +49,7 @@ export const leadCountsSchema = z
 
 export type LeadCounts = z.infer<typeof leadCountsSchema>;
 
-export const NOTIFICATION_STATUSES = ["not_configured", "sent", "failed"] as const;
+export const NOTIFICATION_STATUSES = ["not_configured", "pending", "sent", "failed"] as const;
 
 export type NotificationStatus = (typeof NOTIFICATION_STATUSES)[number];
 
@@ -67,7 +67,9 @@ export const leadSchema = z
     message: z.string(),
     source: z.literal("janua-widget"),
     status: z.enum(LEAD_STATUSES),
-    notificationStatus: z.enum(NOTIFICATION_STATUSES).meta({ description: "Delivery to the lead webhook." }),
+    notificationStatus: z.enum(NOTIFICATION_STATUSES).meta({
+      description: "Delivery to the lead webhook. `pending` until the first delivery after a submission has ended.",
+    }),
     lastNotifyError: z.string().optional(),
     createdAt: z.iso.datetime(),
   })
@@ -78,7 +80,6 @@ export type LeadRecord = z.infer<typeof leadSchema>;
 export interface LeadCaptureResult {
   id: string;
   isUpdate: boolean;
-  notificationStatus: NotificationStatus;
 }
 
 export const leadNotificationsSchema = z
@@ -89,7 +90,7 @@ export type LeadNotifications = z.infer<typeof leadNotificationsSchema>;
 
 export const leadDeliverySchema = z
   .object({
-    status: z.enum(NOTIFICATION_STATUSES),
+    status: z.enum(NOTIFICATION_STATUSES).exclude(["pending"]),
     error: z.string().optional().meta({ description: "Why it failed. Never holds the webhook URL." }),
   })
   .meta({ id: "LeadDelivery" });

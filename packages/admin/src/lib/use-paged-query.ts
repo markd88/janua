@@ -29,6 +29,8 @@ const JUST_LOADED_MS = 1_000;
  *
  * When a page no longer exists because the list got shorter, the last existing one takes its place.
  *
+ * `refetchInterval` says after how many milliseconds the page is loaded again by itself, if at all.
+ *
  * The query key of a page is `[...queryKey, page]`. Pages start at 1. The hook remembers the page itself, unless
  * `pageState` does, for example in the address.
  */
@@ -36,10 +38,12 @@ export function usePagedQuery<T extends Page>({
   queryKey,
   queryFn,
   pageState,
+  refetchInterval = () => false,
 }: {
   queryKey: QueryKey;
   queryFn: (page: number) => Promise<T>;
   pageState?: PageState;
+  refetchInterval?: (data: T) => number | false;
 }) {
   const queryClient = useQueryClient();
   const [ownPage, setOwnPage] = useState(1);
@@ -50,8 +54,12 @@ export function usePagedQuery<T extends Page>({
     queryFn: (context: QueryFunctionContext) => loadPage(number, context),
   });
 
+  const intervalFor = (loaded: T | undefined) => (loaded ? refetchInterval(loaded) : false);
   const { data, isPending, isPlaceholderData, refetch } = useQuery({
     ...pageQuery(page),
+    refetchInterval: ({ state }) => intervalFor(state.data),
+    // Only while that is so: at other times, loading the page again is something the merchant has asked for.
+    meta: { isPolled: intervalFor(queryClient.getQueryData<T>([...queryKey, page])) !== false },
     // changePage has just loaded the page it switches to, which must not be loaded twice. A page or filter that was
     // shown earlier is loaded again.
     staleTime: JUST_LOADED_MS,

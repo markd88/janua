@@ -65,7 +65,7 @@ A conversation has pages too, but is shown as a whole. `use-conversation-message
 ## Errors and the session
 
 - **A failed request shows its message in the error bar**, without any code in the feature. The message goes away when a request sent later succeeds. Do not add `onError` to repeat it.
-- **A query that is asked for again and again by itself** sets `meta: { isPolled: true }`, as `use-sources.ts` and `lib/use-lead-counts.ts` do. Once it has loaded, its successes clear only the message of its own failure. Without this, polling would take the message of a failed action off the page within seconds.
+- **A query that is asked for again and again by itself** sets `meta: { isPolled: true }`, as `use-sources.ts` and `lib/use-lead-counts.ts` do. `usePagedQuery` sets it itself while its `refetchInterval` asks for the page again. Once it has loaded, its successes clear only the message of its own failure. Without this, polling would take the message of a failed action off the page within seconds.
 - **A dialog covers the error bar, so it has to show its own failures.** Render the `error` of its hook in the dialog, as `add-faq-dialog.tsx` does. The error bar may show the message as well.
 - **If a failure should stay out of the error bar**, set `meta: { showsOwnError: true }`, as `use-conversation-messages.ts` does. The component then has to show it, because nothing else will.
 - **A success that the page does not make obvious gets a toast**: call `showToast` from `useToast()` in the mutation's `onSuccess`.

@@ -118,6 +118,17 @@ export function createLeadDao(db: Database) {
       return row && toLeadRecord(row);
     },
 
+    /** The leads whose delivery to the webhook has not ended, oldest first. */
+    listPending(): LeadRecord[] {
+      return db
+        .select()
+        .from(leads)
+        .where(eq(leads.notificationStatus, "pending"))
+        .orderBy(asc(leads.createdAt), asc(leads.id))
+        .all()
+        .map(toLeadRecord);
+    },
+
     countByStatus(): LeadCounts {
       const rows = db.select({ status: leads.status, total: count() }).from(leads).groupBy(leads.status).all();
       const totalOf = (status: LeadStatus) => rows.find((row) => row.status === status)?.total ?? 0;

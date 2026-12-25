@@ -1060,13 +1060,57 @@ describe("a lead whose notification failed", () => {
     expect(screen.getByRole("heading", { name: "Lead Center" })).toHaveFocus();
   });
 
-  it.each(["sent", "not_configured"] as const)("says nothing about a notification that is %s", async (status) => {
-    createFakeServer({ leads: [makeLead({ name: "Ada Park", notificationStatus: status })] });
+  it.each(["sent", "not_configured", "pending"] as const)(
+    "says nothing about a notification that is %s",
+    async (status) => {
+      createFakeServer({ leads: [makeLead({ name: "Ada Park", notificationStatus: status })] });
+      renderAdmin();
+      await screen.findByText("Ada Park");
+
+      expect(screen.queryByText("Notification failed")).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /Send again/ })).not.toBeInTheDocument();
+    },
+  );
+});
+
+describe("a lead whose notification is on its way", () => {
+  const pendingLead = makeLead({ id: "lead_7", name: "Ada Park", notificationStatus: "pending" });
+  const reason = "Webhook delivery failed: HTTP 404";
+  const listRequests = (requests: RecordedRequest[]) => requests.filter(({ path }) => path === "/api/admin/leads");
+
+  it("is asked for every 3 seconds, until a failure shows without a reload", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { state, requests } = createFakeServer({ leads: [pendingLead], notificationKind: "slack" });
     renderAdmin();
     await screen.findByText("Ada Park");
-
     expect(screen.queryByText("Notification failed")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Send again/ })).not.toBeInTheDocument();
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(listRequests(requests)).toHaveLength(1);
+
+    state.leads = [{ ...pendingLead, notificationStatus: "failed", lastNotifyError: reason }];
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(await screen.findByText("Notification failed")).toBeVisible();
+    expect(screen.getByText(reason)).toBeVisible();
+
+    const asked = listRequests(requests).length;
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(listRequests(requests)).toHaveLength(asked);
+  });
+
+  it("does not take the error of a failed action away while it is asked for", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const failedLead = makeLead({ id: "lead_8", name: "Ben Ortiz", notificationStatus: "failed" });
+    const { requests, failNext } = createFakeServer({ leads: [pendingLead, failedLead], notificationKind: "slack" });
+    failNext("POST", "/api/admin/leads/lead_8/notify", 500, "SERVER_ERROR", "Internal server error");
+    const { user } = renderAdmin();
+    await user.click(await screen.findByRole("button", { name: "Send again the notification about Ben Ortiz" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Internal server error");
+    const asked = listRequests(requests).length;
+
+    await vi.advanceTimersByTimeAsync(7_000);
+
+    expect(listRequests(requests).length).toBeGreaterThan(asked);
+    expect(screen.getByRole("alert")).toHaveTextContent("Internal server error");
   });
 });
 
