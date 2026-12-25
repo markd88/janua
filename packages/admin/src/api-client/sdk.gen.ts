@@ -63,7 +63,7 @@ export const saveAssistantSettings = <ThrowOnError extends boolean = true>(optio
 /**
  * Download a copy of the database
  *
- * Holds secrets: visitors' details, the address that leads are sent to, and the Admin's password hash. The answer starts when the copy is complete. Answers 409 while another backup is being made or downloaded.
+ * Holds secrets: visitors' details, the address that leads are sent to, and the Admin's password hash. The answer starts when the copy is complete. Answers 409 while another backup is being made or downloaded. The connection is closed if the client reads nothing for about 5 minutes.
  */
 export const downloadBackup = <ThrowOnError extends boolean = true>(options?: Options<DownloadBackupData, ThrowOnError>): RequestResult<DownloadBackupResponses, DownloadBackupErrors, ThrowOnError, 'data'> => (options?.client ?? client).get<DownloadBackupResponses, DownloadBackupErrors, ThrowOnError, 'data'>({
     responseStyle: 'data',

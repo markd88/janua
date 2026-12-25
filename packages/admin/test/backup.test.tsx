@@ -14,6 +14,15 @@ describe("the Backup page", () => {
     expect(link).toHaveAttribute("download");
   });
 
+  it("says how long a paused download keeps another backup from being made", async () => {
+    createFakeServer();
+    renderAdmin({ route: "/backup" });
+
+    expect(await screen.findByText(/only one backup can be made at a time/i)).toHaveTextContent(
+      "A download that you pause counts too, until you cancel it or it ends by itself after about 5 minutes.",
+    );
+  });
+
   it("says that the file holds secrets, and what it does not hold", async () => {
     createFakeServer();
     renderAdmin({ route: "/backup" });

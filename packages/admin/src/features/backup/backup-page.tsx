@@ -20,8 +20,9 @@ export function BackupPage() {
           </a>
           <p className="text-sm text-muted-foreground">
             The download starts when the copy is complete, and the chat on your website goes on meanwhile. Only one
-            backup can be made at a time. If your browser reports that the download failed, try again in a minute. If it
-            fails again, the server's disk may be full.
+            backup can be made at a time. A download that you pause counts too, until you cancel it or it ends by itself
+            after about 5 minutes. If your browser reports that a download failed, start it again. If it fails again
+            after 5 minutes, the server's disk may be full.
           </p>
         </div>
         <Section title="Keep the file as safe as a password">

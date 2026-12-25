@@ -1,7 +1,8 @@
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import http, { type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { serve } from "@hono/node-server";
 import SqliteDatabase from "better-sqlite3";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
@@ -47,8 +48,10 @@ function watchCopy(db: Database, onStep: (progress: Progress) => number | void) 
 
 const isHalfway = ({ totalPages, remainingPages }: Progress) => remainingPages < totalPages / 2;
 
+/** Everything next to the database that is not the database. */
 function temporaryFiles({ dataDir }: AppConfig): string[] {
-  return existsSync(join(dataDir, "tmp")) ? readdirSync(join(dataDir, "tmp")) : [];
+  if (!existsSync(dataDir)) return [];
+  return readdirSync(dataDir).filter((name) => !/^janua\.db(-wal|-shm)?$/.test(name));
 }
 
 function openCopy(content: ArrayBuffer | Buffer): SqliteDatabase.Database {
@@ -75,6 +78,13 @@ function captureLog() {
   vi.spyOn(console, "error").mockImplementation((line: unknown) => void lines.push(String(line)));
   onTestFinished(() => void vi.restoreAllMocks());
   return lines;
+}
+
+/** Reads it to the end, so that it does not go on into the next test. */
+async function expectBackup(app: ReturnType<typeof createTestApp>["app"]) {
+  const response = await app.request(PATH, init);
+  expect(response.status).toBe(200);
+  await response.arrayBuffer();
 }
 
 async function listen(app: ReturnType<typeof createTestApp>["app"]): Promise<number> {
@@ -133,7 +143,7 @@ describe("the backup", () => {
     expect(response.status).toBe(401);
     expect((await response.json()).error.code).toBe("AUTH_INVALID");
     expect(copy).not.toHaveBeenCalled();
-    expect(existsSync(join(config.dataDir, "tmp"))).toBe(false);
+    expect(temporaryFiles(config)).toEqual([]);
   });
 
   it("is not made for a request that wants only the headers", async () => {
@@ -145,7 +155,7 @@ describe("the backup", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(copy).not.toHaveBeenCalled();
-    expect((await app.request(PATH, init)).status).toBe(200);
+    await expectBackup(app);
   });
 });
 
@@ -156,8 +166,13 @@ describe("a second request for a backup", () => {
     const responses = await Promise.all([app.request(PATH, init), app.request(PATH, init)]);
 
     expect(responses.map(({ status }) => status)).toEqual([200, 409]);
+    await responses[0].arrayBuffer();
     expect(await responses[1].json()).toEqual({
-      error: { code: "CONFLICT", message: "Another backup is being made or downloaded. Try again when it is done." },
+      error: {
+        code: "CONFLICT",
+        message:
+          "Another backup is being made or downloaded. Try again when it is done. A download that is paused ends by itself after about 5 minutes.",
+      },
     });
   });
 
@@ -169,7 +184,7 @@ describe("a second request for a backup", () => {
     expect(temporaryFiles(config)).toHaveLength(1);
 
     await first.arrayBuffer();
-    expect((await app.request(PATH, init)).status).toBe(200);
+    await expectBackup(app);
   });
 });
 
@@ -185,7 +200,7 @@ describe("the temporary file of a backup", () => {
     request.destroy();
 
     await vi.waitFor(() => expect(temporaryFiles(config)).toEqual([]));
-    expect((await app.request(PATH, init)).status).toBe(200);
+    await expectBackup(app);
   });
 
   it("is removed when the client goes away while the backup is made, which ends the copy", async () => {
@@ -204,7 +219,7 @@ describe("the temporary file of a backup", () => {
 
     await vi.waitFor(() => expect(temporaryFiles(config)).toEqual([]));
     vi.mocked(db.$client.backup).mockRestore();
-    expect((await app.request(PATH, init)).status).toBe(200);
+    await expectBackup(app);
     expect(log).toEqual([]);
   });
 
@@ -234,18 +249,108 @@ describe("the temporary file of a backup", () => {
     ]);
 
     vi.mocked(db.$client.backup).mockRestore();
-    expect((await app.request(PATH, init)).status).toBe(200);
+    await expectBackup(app);
   });
 
   it("is removed at startup when the last run left it, and nothing else is", async () => {
     const config = testConfig();
-    const folder = join(config.dataDir, "tmp");
-    mkdirSync(join(folder, "janua-backup-a1b2c3"), { recursive: true });
-    writeFileSync(join(folder, "janua-backup-a1b2c3", "janua.db"), "half a copy");
-    writeFileSync(join(folder, "notes.txt"), "not Janua's");
+    const { dataDir } = config;
+    const elsewhere = testConfig().dataDir;
+    const downloadName = "janua-backup-20260304-050607.db";
+    for (const folder of [join(dataDir, "tmp"), elsewhere]) mkdirSync(folder, { recursive: true });
+    for (const name of ["unfinished-backup-a1B2c3", "unfinished-backup-of-mine", "janua-backup-a1B2c3"]) {
+      mkdirSync(join(dataDir, name));
+      writeFileSync(join(dataDir, name, "janua.db"), "a copy");
+    }
+    // What a merchant can have put there: downloads, a file with the name of a temporary folder, and a link.
+    writeFileSync(join(dataDir, downloadName), "a backup");
+    writeFileSync(join(dataDir, "tmp", downloadName), "a backup");
+    writeFileSync(join(dataDir, "unfinished-backup-d4E5f6"), "a file");
+    writeFileSync(join(elsewhere, "janua.db"), "another database");
+    symlinkSync(elsewhere, join(dataDir, "unfinished-backup-g7H8i9"));
 
     createTestApp({ config });
 
-    expect(temporaryFiles(config)).toEqual(["notes.txt"]);
+    expect(readdirSync(join(dataDir, "tmp"))).toEqual([downloadName]);
+    expect(temporaryFiles(config).sort()).toEqual([
+      downloadName,
+      "janua-backup-a1B2c3",
+      "tmp",
+      "unfinished-backup-d4E5f6",
+      "unfinished-backup-g7H8i9",
+      "unfinished-backup-of-mine",
+    ]);
+    expect(readFileSync(join(elsewhere, "janua.db"), "utf8")).toBe("another database");
+  });
+});
+
+describe("a download that the client does not read", () => {
+  const MINUTE_MS = 60_000;
+
+  function useFakeTimers() {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    onTestFinished(() => void vi.useRealTimers());
+  }
+
+  /** Until the server has the next piece ready. `vi.waitFor` would set a timer of its own. */
+  async function serverWaitsForClient() {
+    do await nextTurn();
+    while (vi.getTimerCount() === 0);
+  }
+
+  it("ends after 5 minutes, and the next backup can be made", async () => {
+    const { app, config } = createServer();
+    const log = captureLog();
+    useFakeTimers();
+    const reader = (await app.request(PATH, init)).body!.getReader();
+    await reader.read();
+    await serverWaitsForClient();
+
+    await vi.advanceTimersByTimeAsync(5 * MINUTE_MS - 1);
+    expect((await app.request(PATH, init)).status).toBe(409);
+    expect(temporaryFiles(config)).toHaveLength(1);
+
+    await vi.advanceTimersByTimeAsync(1);
+    await vi.waitFor(() => expect(temporaryFiles(config)).toEqual([]));
+    await expect(reader.read()).rejects.toThrow("stopped reading");
+    expect(log.map((line) => JSON.parse(line))).toEqual([
+      { ts: expect.any(String), level: "error", event: "backup.download_stalled", errorType: "Error" },
+    ]);
+    await expectBackup(app);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("has its connection closed, so that the browser sees a failed download", async () => {
+    const { app, config } = createServer();
+    captureLog();
+    const port = await listen(app);
+    useFakeTimers();
+    const request = http.get({ port, host: "127.0.0.1", path: PATH, headers: adminHeaders() });
+    const response = await new Promise<IncomingMessage>((resolve) => request.once("response", resolve));
+    const failure = new Promise((resolve) => response.once("error", resolve));
+    await serverWaitsForClient();
+
+    // Each round lets the server fill what the network still takes, then nothing moves any more.
+    await vi.waitFor(async () => {
+      await vi.advanceTimersByTimeAsync(5 * MINUTE_MS);
+      expect(temporaryFiles(config)).toEqual([]);
+    });
+    response.resume();
+
+    expect(await failure).toMatchObject({ code: "ECONNRESET" });
+  });
+
+  it("goes on for as long as it takes when the client reads slowly", async () => {
+    const { app } = createServer();
+    useFakeTimers();
+    const response = await app.request(PATH, init);
+    const pieces: Uint8Array[] = [];
+    for await (const piece of response.body!) {
+      pieces.push(piece);
+      await vi.advanceTimersByTimeAsync(4 * MINUTE_MS);
+    }
+
+    expect(pieces.length).toBeGreaterThan(10);
+    expect(Buffer.concat(pieces).length).toBe(Number(response.headers.get("content-length")));
   });
 });

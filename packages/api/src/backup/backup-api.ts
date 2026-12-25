@@ -12,7 +12,8 @@ const downloadBackupRoute = createRoute({
   summary: "Download a copy of the database",
   description:
     "Holds secrets: visitors' details, the address that leads are sent to, and the Admin's password hash. " +
-    "The answer starts when the copy is complete. Answers 409 while another backup is being made or downloaded.",
+    "The answer starts when the copy is complete. Answers 409 while another backup is being made or downloaded. " +
+    "The connection is closed if the client reads nothing for about 5 minutes.",
   security: ADMIN_SECURITY,
   responses: {
     200: {
