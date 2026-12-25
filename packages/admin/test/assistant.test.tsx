@@ -65,17 +65,36 @@ describe("the Assistant page", () => {
     expect(saves()).toMatchObject([{ dailyAnswerLimit: null }]);
   });
 
-  it.each(["0", "1.5", "many", "1000001"])("does not send the limit %s", async (limit) => {
+  it.each([
+    ["1,000", 1_000],
+    ["1,000,000", 1_000_000],
+  ])("takes the limit %s, as the page writes numbers", async (limit, dailyAnswerLimit) => {
     const { user, saves } = await openPage();
 
     await user.clear(field("Answers per day"));
     await user.type(field("Answers per day"), limit);
     await user.click(button("Save"));
 
-    expect(await screen.findByText("Enter a whole number from 1 to 1,000,000, or nothing for no limit")).toBeVisible();
-    expect(field("Answers per day")).toBeInvalid();
-    expect(saves()).toHaveLength(0);
+    expect(await screen.findByText(`0 of ${limit} answers today. The count starts again at 00:00 UTC.`)).toBeVisible();
+    expect(saves()).toMatchObject([{ dailyAnswerLimit }]);
   });
+
+  it.each(["0", "0,000", "-5", "1.5", "1,5", ",", "many", "1000001", "1,000,001"])(
+    "does not send the limit %s",
+    async (limit) => {
+      const { user, saves } = await openPage();
+
+      await user.clear(field("Answers per day"));
+      await user.type(field("Answers per day"), limit);
+      await user.click(button("Save"));
+
+      expect(
+        await screen.findByText("Enter a whole number from 1 to 1,000,000, or nothing for no limit"),
+      ).toBeVisible();
+      expect(field("Answers per day")).toBeInvalid();
+      expect(saves()).toHaveLength(0);
+    },
+  );
 
   it("does not send a prompt that lost its knowledge", async () => {
     const { user, saves } = await openPage();
@@ -155,7 +174,9 @@ describe("the Assistant page", () => {
     await user.type(field("Role and tone"), " More.");
     await user.click(button("Save"));
 
-    expect(await screen.findByText("prompts.system: Not this one")).toBeVisible();
+    expect(
+      await screen.findByText("The assistant's settings could not be saved: prompts.system: Not this one"),
+    ).toBeVisible();
     expect(button("Save")).toBeEnabled();
   });
 
@@ -319,6 +340,116 @@ describe("the Assistant page", () => {
     expect(await screen.findByRole("textbox", { name: "Role and tone" })).toHaveValue(
       `${makeAssistantSettings().prompts.system} More.`,
     );
+  });
+
+  it("says on another page what failed when a save fails after the page was left", async () => {
+    const { server, user, failNext } = await openPage();
+    const { release } = holdAnswer(server, "put", PATH);
+    failNext("PUT", PATH, 500, "SERVER_ERROR", "The database is unavailable");
+    await user.type(field("Role and tone"), " More.");
+    await user.click(button("Save"));
+    await user.click(screen.getByRole("link", { name: "Lead Inbox" }));
+    release();
+
+    expect(
+      await screen.findByText("The assistant's settings could not be saved: The database is unavailable"),
+    ).toBeVisible();
+  });
+
+  it("does not say on another page that the settings were not saved when the connection broke", async () => {
+    const { server, user } = await openPage();
+    server.use(http.put(PATH, () => HttpResponse.error()));
+    const { release } = holdAnswer(server, "put", PATH);
+    await user.type(field("Role and tone"), " More.");
+    await user.click(button("Save"));
+    await user.click(screen.getByRole("link", { name: "Lead Inbox" }));
+    release();
+
+    expect(
+      await screen.findByText(/^The assistant's settings may not have been saved: Could not reach the server\./),
+    ).toBeVisible();
+  });
+
+  it("says next to Save that fields have to be corrected, until they are", async () => {
+    const { user, saves } = await openPage({ assistantSettings: makeAssistantSettings({ triggerWords: ["quote"] }) });
+    const reason = "Not saved. Check the fields marked in red.";
+    await user.click(field("Role and tone"));
+    await user.paste(" Work for {{busines_name}}.");
+    await user.click(button("Add word"));
+    expect(screen.queryByText(reason)).not.toBeInTheDocument();
+
+    await user.click(button("Save"));
+    expect(await screen.findByText(reason)).toBeVisible();
+    expect(screen.queryByText("You have unsaved changes.")).not.toBeInTheDocument();
+    expect(saves()).toHaveLength(0);
+
+    await user.type(field("Word 2"), "book");
+    expect(field("Word 2")).toBeValid();
+    expect(screen.getByText(reason)).toBeVisible();
+    await user.clear(field("Role and tone"));
+    await user.type(field("Role and tone"), "Be kind.");
+    expect(await screen.findByText("You have unsaved changes.")).toBeVisible();
+    expect(screen.queryByText(reason)).not.toBeInTheDocument();
+  });
+
+  it("says next to Save that a refused field has to be corrected, until it is", async () => {
+    const { user, failNext } = await openPage();
+    failNext("PUT", PATH, 400, "REQUEST_INVALID", "prompts.system: Not this one");
+    await user.type(field("Role and tone"), " More.");
+    await user.click(button("Save"));
+    expect(await screen.findByText("Not saved. Check the fields marked in red.")).toBeVisible();
+
+    await user.type(field("Role and tone"), " Less.");
+
+    expect(await screen.findByText("You have unsaved changes.")).toBeVisible();
+    expect(screen.queryByText(/^Not saved/)).not.toBeInTheDocument();
+  });
+
+  it("shows what is wrong with a prompt above its text, which can be longer than the screen", async () => {
+    const { user } = await openPage();
+    await user.clear(field("Role and tone"));
+    await user.click(button("Save"));
+
+    const message = await screen.findByText("Enter a text, or reset it to the default");
+    expect(message.compareDocumentPosition(field("Role and tone"))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it("keeps the focus and what is typed in a word when a save finishes", async () => {
+    const { server, user } = await openPage({ assistantSettings: makeAssistantSettings({ triggerWords: ["quote"] }) });
+    const { release } = holdAnswer(server, "put", PATH);
+    await user.type(field("Role and tone"), " More.");
+    await user.click(button("Save"));
+    await waitFor(() => expect(button("Save")).toBeDisabled());
+
+    await user.click(field("Word 1"));
+    await user.keyboard("ab");
+    release();
+    await screen.findByText("Assistant settings saved");
+    await user.keyboard("cd");
+
+    expect(words()).toEqual(["quoteabcd"]);
+    expect(field("Word 1")).toHaveFocus();
+    expect(button("Save")).toBeEnabled();
+    await user.click(button("Discard changes"));
+    expect(words()).toEqual(["quote"]);
+    expect(button("Save")).toBeDisabled();
+  });
+
+  it("keeps the focus in the word whose Enter saved the form, and shows it as it was saved", async () => {
+    const { user, saves } = await openPage({ assistantSettings: makeAssistantSettings({ triggerWords: ["quote"] }) });
+
+    await user.click(button("Add word"));
+    await user.keyboard("sauna {Enter}");
+    await screen.findByText("Assistant settings saved");
+
+    expect(saves()).toMatchObject([{ triggerWords: ["quote", "sauna"] }]);
+    expect(field("Word 2")).toHaveFocus();
+    // The server trims it.
+    expect(words()).toEqual(["quote", "sauna"]);
+    expect(button("Save")).toBeDisabled();
+    // As before the first save: nothing is wrong until the next one.
+    await user.click(button("Add word"));
+    expect(field("Word 3")).toBeValid();
   });
 
   it("shows why the settings could not be loaded, without a form", async () => {

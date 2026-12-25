@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { saveWidgetSettings, type WidgetSettings } from "../../lib/api.js";
-import { unreadableResponseError } from "../../lib/api-error.js";
+import { toShownError, unreadableResponseError } from "../../lib/api-error.js";
 import { useToast } from "../../lib/toast.js";
 import { storedSettingsSchema } from "./widget-settings-schema.js";
 
@@ -11,7 +11,7 @@ export const saveWidgetSettingsKey = ["save-widget-settings"] as const;
 export function useSaveWidgetSettings() {
   const queryClient = useQueryClient();
   const showToast = useToast();
-  const { mutate, isPending } = useMutation({
+  const { mutate, isPending, error, reset } = useMutation({
     mutationKey: saveWidgetSettingsKey,
     mutationFn: sendWidgetSettings,
     onSuccess: () => showToast("Widget settings saved"),
@@ -23,7 +23,7 @@ export function useSaveWidgetSettings() {
     if (!queryClient.isMutating({ mutationKey: saveWidgetSettingsKey })) mutate(settings, { onSuccess: onSaved });
   }
 
-  return { save, isPending };
+  return { save, isPending, error: error && toShownError(error), forgetError: reset };
 }
 
 async function sendWidgetSettings(body: WidgetSettings): Promise<WidgetSettings> {

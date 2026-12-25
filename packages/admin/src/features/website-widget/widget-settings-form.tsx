@@ -1,11 +1,12 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useEffect } from "react";
 import { useForm, useWatch } from "react-hook-form";
-import { Button } from "../../components/ui/button.js";
+import { FormActions } from "../../components/form-actions.js";
 import { Checkbox } from "../../components/ui/checkbox.js";
 import { Label } from "../../components/ui/label.js";
 import { Textarea } from "../../components/ui/textarea.js";
 import type { WidgetSettings } from "../../lib/api.js";
+import { takeOverSaved } from "../../lib/take-over-saved.js";
 import { ColorField } from "./color-field.js";
 import { FieldError } from "../../components/field-error.js";
 import { FormSection } from "../../components/form-section.js";
@@ -44,22 +45,22 @@ export function WidgetSettingsForm({
     defaultValues: toFormValues(savedSettings),
   });
   const { control, register, handleSubmit, getValues, reset, formState } = form;
-  const { save, isPending } = useSaveWidgetSettings();
+  const { save, isPending, error, forgetError } = useSaveWidgetSettings();
   // Stays the same object until a value changes.
   const settings = useWatch({ control, compute: toSettings });
   const greetingError = formState.errors.greeting?.message;
-  const cannotSubmit = !formState.isDirty || isPending;
 
   useEffect(() => onChange(settings), [settings, onChange]);
 
   function submit(values: WidgetSettingsFormValues): void {
-    const before = toSettings(getValues());
-    save(toSettings(values), (saved) => {
-      const typedSince = changedSettings(before, toSettings(getValues()));
-      reset(toFormValues(saved));
-      // An edit made while the save was running is kept, as a change that is not saved yet.
-      reset(toFormValues({ ...saved, ...typedSince }), { keepDefaultValues: true });
-    });
+    // A copy, because the form library changes its values in place.
+    const sent = structuredClone(getValues());
+    save(toSettings(values), (saved) => takeOverSaved(form, sent, toFormValues(saved)));
+  }
+
+  function discard(): void {
+    reset();
+    forgetError();
   }
 
   return (
@@ -96,23 +97,13 @@ export function WidgetSettingsForm({
           Link the pages an answer is based on
         </label>
       </FormSection>
-      <div className="flex flex-wrap gap-2">
-        <Button type="submit" disabled={cannotSubmit}>
-          Save
-        </Button>
-        <Button variant="outline" disabled={cannotSubmit} onClick={() => reset()}>
-          Discard changes
-        </Button>
-      </div>
+      <FormActions
+        isDirty={formState.isDirty}
+        hasFieldErrors={Object.keys(formState.errors).length > 0}
+        isSaving={isPending}
+        failure={error?.message}
+        onDiscard={discard}
+      />
     </form>
-  );
-}
-
-/** The settings of `after` that are not the same in `before`. */
-function changedSettings(before: WidgetSettings, after: WidgetSettings): Partial<WidgetSettings> {
-  return Object.fromEntries(
-    Object.entries(after).filter(
-      ([key, value]) => JSON.stringify(value) !== JSON.stringify(before[key as keyof WidgetSettings]),
-    ),
   );
 }

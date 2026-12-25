@@ -1,10 +1,11 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
+import { FormActions } from "../../components/form-actions.js";
 import { FormSection } from "../../components/form-section.js";
-import { Button } from "../../components/ui/button.js";
 import type { AssistantSettingsAnswer } from "../../lib/api.js";
 import type { ApiError } from "../../lib/api-error.js";
+import { takeOverSaved } from "../../lib/take-over-saved.js";
 import {
   assistantSettingsFormSchema,
   PLACEHOLDERS,
@@ -59,19 +60,16 @@ export function AssistantSettingsForm({ loaded }: { loaded: AssistantSettingsAns
   });
   const { handleSubmit, getValues, reset, setError, formState } = form;
   const { save, isPending, error, forgetError } = useSaveAssistantSettings();
-  const cannotSubmit = !formState.isDirty || isPending;
+  // What is about fields is shown there, and is settled once they are corrected.
+  const failure = error && !isAboutFields(error) ? error.message : undefined;
 
   function submit(values: AssistantSettingsFormValues): void {
     // Copies, because the form library changes its values in place.
-    const before = structuredClone(getValues());
+    const sent = structuredClone(getValues());
     save(toSettings(values), {
       onSaved: (answer) => {
-        const now = structuredClone(getValues());
-        const savedValues = toFormValues(answer.settings);
         setAnswer(answer);
-        reset(savedValues);
-        // An edit made while the save was running is kept, as a change that is not saved yet.
-        reset(keepEdits(savedValues, before, now), { keepDefaultValues: true });
+        takeOverSaved(form, sent, toFormValues(answer.settings));
       },
       onFailed: showRefusal,
     });
@@ -108,53 +106,17 @@ export function AssistantSettingsForm({ loaded }: { loaded: AssistantSettingsAns
           ))}
         </div>
       </FormSection>
-      {/* Always in view, because the form is long. A little wider than the fields, to cover their focus ring. */}
-      <div
-        data-sticky-actions
-        className="sticky bottom-0 -mx-1 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-border bg-card px-1 py-3"
-      >
-        <Button type="submit" disabled={cannotSubmit}>
-          Save
-        </Button>
-        <Button
-          variant="outline"
-          className="h-auto min-h-9 shrink whitespace-normal"
-          disabled={cannotSubmit}
-          onClick={discard}
-        >
-          Discard changes
-        </Button>
-        {/* The error bar has the message too, but at the top of the page. */}
-        {error ? (
-          <p className="text-destructive">{describeFailure(error)}</p>
-        ) : formState.isDirty ? (
-          <p className="text-muted-foreground">You have unsaved changes.</p>
-        ) : null}
-      </div>
+      <FormActions
+        isDirty={formState.isDirty}
+        hasFieldErrors={Object.keys(formState.errors).length > 0}
+        isSaving={isPending}
+        failure={failure}
+        onDiscard={discard}
+      />
     </form>
   );
 }
 
-function describeFailure({ status, message }: ApiError): string {
-  const isAtFields = status === 400 && readRefusedFields(message).length > 0;
-  return isAtFields ? "Not saved. Check the fields marked in red." : `Not saved: ${message}`;
-}
-
-/** What was saved, with every field that changed between `before` and `now` as it is now. */
-function keepEdits(
-  saved: AssistantSettingsFormValues,
-  before: AssistantSettingsFormValues,
-  now: AssistantSettingsFormValues,
-): AssistantSettingsFormValues {
-  const pick = <T,>(savedValue: T, valueBefore: T, valueNow: T): T =>
-    JSON.stringify(valueBefore) === JSON.stringify(valueNow) ? savedValue : valueNow;
-  const prompts = { ...saved.prompts };
-  for (const { name } of promptFields) {
-    prompts[name] = pick(saved.prompts[name], before.prompts[name], now.prompts[name]);
-  }
-  return {
-    prompts,
-    triggerWords: pick(saved.triggerWords, before.triggerWords, now.triggerWords),
-    dailyAnswerLimit: pick(saved.dailyAnswerLimit, before.dailyAnswerLimit, now.dailyAnswerLimit),
-  };
+function isAboutFields({ status, message }: ApiError): boolean {
+  return status === 400 && readRefusedFields(message).length > 0;
 }

@@ -49,6 +49,8 @@ export function PromptField({
       <p id={`${id}-help`} className="text-muted-foreground wrap-anywhere">
         {help}
       </p>
+      {/* Above the text, which can be longer than the screen. */}
+      <FieldError id={`${id}-error`} message={message} />
       <Textarea
         id={id}
         // As high as its text. A browser that cannot do that shows these rows, and scrolls.
@@ -58,7 +60,6 @@ export function PromptField({
         aria-describedby={`${id}-error ${id}-help`}
         {...register(`prompts.${name}`)}
       />
-      <FieldError id={`${id}-error`} message={message} />
     </div>
   );
 }

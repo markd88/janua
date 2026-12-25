@@ -244,6 +244,68 @@ describe("the widget settings", () => {
     expect(saves()).toHaveLength(1);
   });
 
+  it("keep the focus and what is typed in a question when a save finishes", async () => {
+    const { server, user } = await openForm(makeWidgetSettings({ suggestedQuestions: ["Open"] }));
+    const { release } = holdAnswer(server, "put", "/api/admin/widget-settings");
+    await user.click(screen.getByRole("radio", { name: "Left" }));
+    await user.click(saveButton());
+    await waitFor(() => expect(saveButton()).toBeDisabled());
+
+    await user.click(questions()[0]!);
+    await user.keyboard("ab");
+    release();
+    await screen.findByText("Widget settings saved");
+    await user.keyboard("cd");
+
+    expect(questions().map(({ value }) => value)).toEqual(["Openabcd"]);
+    expect(questions()[0]).toHaveFocus();
+    expect(saveButton()).toBeEnabled();
+    await user.click(discardButton());
+    expect(questions().map(({ value }) => value)).toEqual(["Open"]);
+    expect(saveButton()).toBeDisabled();
+  });
+
+  it("keep the focus in the question whose Enter saved them", async () => {
+    const { user } = await openForm();
+
+    await user.click(addQuestion()!);
+    await user.keyboard("Open today? {Enter}");
+    await screen.findByText("Widget settings saved");
+
+    expect(questions()[0]).toHaveFocus();
+    // The server trims it.
+    expect(questions()[0]).toHaveValue("Open today?");
+    expect(saveButton()).toBeDisabled();
+  });
+
+  it("say next to Save that there are unsaved changes, or fields to correct", async () => {
+    const { user, saves } = await openForm();
+    const reason = "Not saved. Check the fields marked in red.";
+    expect(screen.queryByText("You have unsaved changes.")).not.toBeInTheDocument();
+
+    await user.clear(greeting());
+    expect(screen.getByText("You have unsaved changes.")).toBeVisible();
+    await user.click(saveButton());
+    expect(await screen.findByText(reason)).toBeVisible();
+    expect(screen.queryByText("You have unsaved changes.")).not.toBeInTheDocument();
+    expect(saves()).toHaveLength(0);
+
+    await user.type(greeting(), "Hello");
+    expect(await screen.findByText("You have unsaved changes.")).toBeVisible();
+    expect(screen.queryByText(reason)).not.toBeInTheDocument();
+  });
+
+  it("say next to Save why they were not saved, until the changes are discarded", async () => {
+    const { user, failNext } = await openForm();
+    failNext("PUT", "/api/admin/widget-settings", 500, "SERVER_ERROR", "The database is unavailable");
+    await user.type(greeting(), "!");
+    await user.click(saveButton());
+
+    expect(await screen.findByText("Not saved: The database is unavailable")).toBeVisible();
+    await user.click(discardButton());
+    expect(screen.queryByText(/^Not saved/)).not.toBeInTheDocument();
+  });
+
   it("are loaded after a save that was still running when the page was left", async () => {
     const { server, user } = await openForm();
     const { release } = holdAnswer(server, "put", "/api/admin/widget-settings");

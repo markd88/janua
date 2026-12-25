@@ -8,6 +8,9 @@ export const PLACEHOLDERS = ["business_name", "business_info_json", "knowledge_c
 
 const MAX_LIMIT = 1_000_000;
 
+/** Digits, also with commas between the thousands, as the page writes numbers. */
+const WHOLE_NUMBER = /^(\d+|\d{1,3}(,\d{3})+)$/;
+
 export type PromptName = keyof AssistantSettings["prompts"];
 
 /** What the server has to send. Saving sends everything back, so a missing field would be lost. */
@@ -98,7 +101,7 @@ export const assistantSettingsFormSchema = z.object({
     .string()
     .trim()
     .refine(
-      (limit) => limit === "" || (/^\d+$/.test(limit) && Number(limit) >= 1 && Number(limit) <= MAX_LIMIT),
+      (limit) => limit === "" || (WHOLE_NUMBER.test(limit) && toNumber(limit) >= 1 && toNumber(limit) <= MAX_LIMIT),
       "Enter a whole number from 1 to 1,000,000, or nothing for no limit",
     ),
 });
@@ -126,8 +129,12 @@ export function toSettings({
   return {
     prompts,
     triggerWords: triggerWords.map(({ text }) => text),
-    dailyAnswerLimit: dailyAnswerLimit === "" ? null : Number(dailyAnswerLimit),
+    dailyAnswerLimit: dailyAnswerLimit === "" ? null : toNumber(dailyAnswerLimit),
   };
+}
+
+function toNumber(text: string): number {
+  return Number(text.replaceAll(",", ""));
 }
 
 type FieldName = `prompts.${PromptName}` | "triggerWords" | `triggerWords.${number}.text` | "dailyAnswerLimit";

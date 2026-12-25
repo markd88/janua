@@ -4,17 +4,17 @@ How code in `packages/admin` is organised, and where new code goes. Paths are re
 
 ## Folders
 
-| Folder                  | Holds                                                                                                                                                 |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `routes/`               | Which address shows which page, and the check for a session around them                                                                               |
-| `features/<name>/`      | One area of the Admin, with its page, components, hooks and schemas: `admin-login`, `lead-inbox`, `business-knowledge`, `assistant`, `website-widget` |
-| `components/ui/`        | Basic controls in the style of shadcn/ui, built on Radix where one needs behaviour: `button`, `dialog`, `table`                                       |
-| `components/app-shell/` | The frame around every page: providers, sidebar, error bar, toast                                                                                     |
-| `components/`           | Other components that several features use: `card.tsx`, `table-pagination.tsx`, and for forms `form-section.tsx` and `field-error.tsx`                |
-| `lib/`                  | Shared code that renders nothing: the configured API client, the query client, `use-paged-query.ts`, `use-lead-counts.ts`                             |
-| `api-client/`           | The generated API client. Never edit it                                                                                                               |
-| `app.tsx` / `main.tsx`  | `app.tsx` is the whole Admin without a router, which tests render; `main.tsx` puts it on the page                                                     |
-| `styles.css`            | The theme. Its colours have the names that shadcn/ui components use, so a component added from there fits in                                          |
+| Folder                  | Holds                                                                                                                                                      |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `routes/`               | Which address shows which page, and the check for a session around them                                                                                    |
+| `features/<name>/`      | One area of the Admin, with its page, components, hooks and schemas: `admin-login`, `lead-inbox`, `business-knowledge`, `assistant`, `website-widget`      |
+| `components/ui/`        | Basic controls in the style of shadcn/ui, built on Radix where one needs behaviour: `button`, `dialog`, `table`                                            |
+| `components/app-shell/` | The frame around every page: providers, sidebar, error bar, toast                                                                                          |
+| `components/`           | Other components that several features use: `card.tsx`, `table-pagination.tsx`, and for forms `form-section.tsx`, `field-error.tsx` and `form-actions.tsx` |
+| `lib/`                  | Shared code that renders nothing: the configured API client, the query client, `use-paged-query.ts`, `use-lead-counts.ts`                                  |
+| `api-client/`           | The generated API client. Never edit it                                                                                                                    |
+| `app.tsx` / `main.tsx`  | `app.tsx` is the whole Admin without a router, which tests render; `main.tsx` puts it on the page                                                          |
+| `styles.css`            | The theme. Its colours have the names that shadcn/ui components use, so a component added from there fits in                                               |
 
 **A feature has one exit, its `index.ts`.** It exports only what `routes/` needs, usually the page. Everything else in the folder can then change without looking for users elsewhere.
 
@@ -49,7 +49,7 @@ The other rules in this document are for review to catch.
 
 **The types say what the server should send, not what arrived.** If a page would crash or lose data without a field, check it in the query function and throw `unreadableResponseError()`. `use-business-info.ts` does this because the form sends every field back, so a missing one would be erased. `usePagedQuery` checks that an answer has a list and its pagination, but not the fields of the entries.
 
-**After a mutation, invalidate the queries it affects.** The hook that loads a list exports the start of its query key, such as `sourcesQueryKey`, and the mutations of that list use it. Every mutation of a lead calls `reloadLeads` in `features/lead-inbox/lead-cache.ts`, which also covers the counts in the sidebar. The business info form is an exception, see [Forms](#forms). So are the forms for the widget settings and the assistant's settings, which take over the settings that the server returns. The address for leads puts the server's answer into the cache with `setQueryData`, and first cancels a load that is running, whose answer could be older.
+**After a mutation, invalidate the queries it affects.** The hook that loads a list exports the start of its query key, such as `sourcesQueryKey`, and the mutations of that list use it. Every mutation of a lead calls `reloadLeads` in `features/lead-inbox/lead-cache.ts`, which also covers the counts in the sidebar. The business info form is an exception, see [Forms](#forms). So are the forms for the widget settings and the assistant's settings, which take over the settings that the server returns with `takeOverSaved` from `lib/take-over-saved.ts`. It keeps what was typed while the save was running, and the focus, which `reset()` with the saved settings would lose in a list. The address for leads puts the server's answer into the cache with `setQueryData`, and first cancels a load that is running, whose answer could be older.
 
 **A mutation that sends a secret must not leave it in the cache.** TanStack Query keeps what a mutation was called with for five minutes. So do not call it with the secret: keep that in a ref, and let the mutation function take it from there once, as `use-save-lead-notifications.ts` does. `gcTime: 0` is no way out: when the component is gone while the request runs, TanStack Query sets a timer of 0 ms again and again until the answer arrives.
 
@@ -69,6 +69,7 @@ A conversation has pages too, but is shown as a whole. `use-conversation-message
 - **A failed request shows its message in the error bar**, without any code in the feature. The message goes away when a request sent later succeeds. Do not add `onError` to repeat it.
 - **A query that is asked for again and again by itself** sets `meta: { isPolled: true }`, as `use-sources.ts` and `lib/use-lead-counts.ts` do. `usePagedQuery` sets it itself while its `refetchInterval` asks for the page again. Once it has loaded, its successes clear only the message of its own failure. Without this, polling would take the message of a failed action off the page within seconds.
 - **A dialog covers the error bar, so it has to show its own failures.** Render the `error` of its hook in the dialog, as `add-faq-dialog.tsx` does. The error bar may show the message as well, and has to if the merchant can close the dialog while the request is running and needs to know that it failed. The message then says by itself what failed, as that of `use-save-lead-notifications.ts` does.
+- **A save that can still be running when the merchant leaves the page** names in its message what failed, because the error bar is on another page by then, as `use-save-assistant-settings.ts` does. If the connection broke (`status` 0), do not say that the server did not do it: nobody knows.
 - **If a failure should stay out of the error bar**, set `meta: { showsOwnError: true }`, as `use-conversation-messages.ts` does. The component then has to show it, because nothing else will.
 - **A success that the page does not make obvious gets a toast**: call `showToast` from `useToast()` in the mutation's `onSuccess`.
 - **Features do not handle the 401 of an expired session.** On a 401 `AUTH_INVALID`, the query client brings up the sign-in page and removes the loaded data. Only `features/admin-login/` treats a 401 differently: there it means that nobody is signed in yet, or that the password is wrong. Code that sends a request later, without a click, can ask `isSignedOut` from `lib/session.ts` first: `use-save-business-info.ts` does so to skip a save that would be refused.
@@ -92,7 +93,7 @@ Forms use React Hook Form with a zod schema.
 
 No other form saves by itself. Leaving the page discards what was typed there.
 
-**A form that is longer than the screen** keeps its buttons in view at the bottom, as `assistant-settings-form.tsx` does, and says there that there are unsaved changes or why they were not saved, because the error bar is out of view. Mark the element with `data-sticky-actions`: `styles.css` then keeps the focused field and the line that is typed from being hidden behind it.
+**A form that is longer than the screen** has `FormActions` from `components/form-actions.tsx` at its end, as the forms for the assistant's settings and the widget settings do. It keeps the buttons in view at the bottom and says there that there are unsaved changes or why they were not saved, also when a field has to be corrected, because the error bar and that field can be out of view. The error of a field that can be longer than the screen itself, such as a prompt, goes above it. The element is marked with `data-sticky-actions`: `styles.css` then keeps the focused field and the line that is typed from being hidden behind it.
 
 ## Tests
 
