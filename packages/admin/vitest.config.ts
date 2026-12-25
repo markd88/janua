@@ -7,5 +7,7 @@ export default defineConfig({
     include: ["test/**/*.test.{ts,tsx}"],
     setupFiles: ["test/setup.ts"],
     restoreMocks: true,
+    // Above the 5 seconds a test may wait for the page, see test/setup.ts.
+    testTimeout: 15_000,
   },
 });
